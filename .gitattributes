@@ -186,6 +186,7 @@ tests/fixtures/natural_level4_bridge_access/** -text
 docs/recovery/evidence/natural_level4_bridge_access_20261103/** -text
 tests/fixtures/natural_level4_bridge_escape/** -text
 tests/fixtures/natural_level4_far_span/** -text
+tests/fixtures/natural_level5_entry/** -text
 tests/fixtures/natural_level4_left_return/** -text
 tests/fixtures/collapse_magnitude_wrap_original.json.gz -text
 docs/recovery/evidence/natural_level4_bridge_escape_20261103/** -text

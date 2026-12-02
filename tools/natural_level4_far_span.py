@@ -24,7 +24,7 @@ RECORD = struct.Struct('<HHHBBbbHBBB')
 require = fidelity.require
 
 
-def original_window():
+def original_rows():
     raw = (FIXTURE / 'digests.json.gz').read_bytes()
     require(hashlib.sha256(raw).hexdigest() == DIGESTS_SHA, 'far-span DOS fixture fingerprint differs')
     data = fidelity.strict_json(gzip.decompress(raw).decode('ascii'))
@@ -32,9 +32,15 @@ def original_window():
             data['full_game_claim'] is False and data['route_sha256'] == ROUTE_SHA and
             (data['first'], data['last']) == (FIRST, LAST) and len(data['rows']) == LAST - FIRST + 1,
             'far-span DOS window differs')
-    expected = {}
     for tick, row in enumerate(data['rows'], FIRST):
         require(row['tick'] == tick, 'far-span DOS tick differs')
+    return data['rows']
+
+
+def original_window():
+    expected = {}
+    for row in original_rows():
+        tick = row['tick']
         for phase in ('present', 'post_update'):
             expected[tick, phase] = dict(row[phase], tick=tick, phase=phase, rgb_sha256=row['rgb_sha256'])
     return expected

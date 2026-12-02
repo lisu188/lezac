@@ -1,11 +1,64 @@
 import copy
 import hashlib
+import struct
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 
 import natural_level4_far_span as span
+import recapture_level4_far_span as capture
 
 
 class FarSpanTest(unittest.TestCase):
+    def test_pinned_observer_and_prefix(self):
+        session = capture.campaign_session(dict(handoffs=[]))
+        self.assertTrue(issubclass(session, capture.original.OriginalSession))
+        self.assertNotIn('observe', vars(session))
+        self.assertNotIn('walk', vars(session))
+        initial, inputs = span.fidelity.read_route(span.ROOT / 'tests/fixtures/level1_original/completion_gate/route.txt')
+        settings, events = span.fidelity.read_route(span.FIXTURE / 'far-span.route')
+        self.assertEqual(settings, dict(initial, ticks=span.LAST))
+        self.assertEqual({t:r for t,r in events.items() if t < initial['ticks']}, inputs)
+
+    def test_private_shard_rollover(self):
+        class FakeSession:
+            ds = 0
+            tick = span.FIRST - 1
+
+            def wait(self, stage):
+                if stage == 2:
+                    self.tick += 1
+
+            def release(self, stage):
+                pass
+
+            def native_state(self):
+                ds = bytearray(65536)
+                struct.pack_into('<H', ds, 0x78c2, self.tick - 1623)
+                ds[0x79b7] = 4
+                ds[0x78c8:0x78ca] = struct.pack('<H', 286)
+                return dict(tiles='01', words='0200'), bytes(ds), None, None
+
+            def read(self, address, length):
+                return self.native_state()[1][address:address + length]
+
+            def screenshot(self):
+                return bytes(320 * 200 * 3)
+
+        with tempfile.TemporaryDirectory() as temp:
+            out, rows = Path(temp), []
+            capture.gameplay(FakeSession(), {}, out, rows, span.FIRST, span.FIRST + 100, 4, 1623)
+            self.assertEqual([r['tick'] for r in rows], list(range(span.FIRST, span.FIRST + 101)))
+            for start, n in ((span.FIRST, 100), (span.FIRST + 100, 1)):
+                with zipfile.ZipFile(out / f'private-ds-{start}.zip') as z:
+                    self.assertEqual(z.namelist(), [f'ds-{t}-{ph}.bin' for t in range(start, start + n)
+                                                    for ph in ('present', 'post_update')])
+                    self.assertIsNone(z.testzip())
+            wrong = FakeSession()
+            with self.assertRaisesRegex(span.fidelity.EvidenceError, 'tick differs'):
+                capture.observe(wrong, span.FIRST, 'present', None)
+
     def test_route_and_dos_window(self):
         route = span.FIXTURE / 'far-span.route'
         self.assertEqual(span.fidelity.sha256(route), span.ROUTE_SHA)

@@ -111,11 +111,13 @@ if(WIN32)
     endif()
     find_file(LEZAC_SDL2_RUNTIME_DLL NAMES SDL2.dll HINTS ${LEZAC_SDL2_RUNTIME_HINTS})
     if(LEZAC_SDL2_RUNTIME_DLL)
+        include(tools/windows_sdl_companion.cmake)
+        lezac_windows_sdl_companion(LEZAC_SDL3_RUNTIME_DLL "${LEZAC_SDL2_RUNTIME_DLL}")
         add_custom_command(
             TARGET lezac_cpp POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    ${LEZAC_SDL2_RUNTIME_DLL}
-                    $<TARGET_FILE_DIR:lezac_cpp>/SDL2.dll
+                    ${LEZAC_SDL2_RUNTIME_DLL} ${LEZAC_SDL3_RUNTIME_DLL}
+                    $<TARGET_FILE_DIR:lezac_cpp>
             VERBATIM
         )
     else()
@@ -177,8 +179,17 @@ endforeach()
 foreach(resource IN LISTS LEZAC_ORIGINAL_RESOURCES)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/${resource} DESTINATION .)
 endforeach()
-if(WIN32 AND MINGW)
-    get_filename_component(LEZAC_MINGW_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+if(WIN32 AND (MINGW OR LEZAC_SDL3_RUNTIME_DLL))
+    get_filename_component(LEZAC_RUNTIME_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(CMAKE_OBJDUMP AND EXISTS "${CMAKE_OBJDUMP}")
+        set(LEZAC_PE_TOOL objdump)
+        set(LEZAC_PE_COMMAND "${CMAKE_OBJDUMP}")
+    else()
+        get_filename_component(linker_dir "${CMAKE_LINKER}" DIRECTORY)
+        find_program(LEZAC_DUMPBIN NAMES dumpbin HINTS "${linker_dir}" "${LEZAC_RUNTIME_COMPILER_DIR}" REQUIRED)
+        set(LEZAC_PE_TOOL dumpbin)
+        set(LEZAC_PE_COMMAND "${LEZAC_DUMPBIN}")
+    endif()
     configure_file(tools/install_windows_runtime.cmake.in install_windows_runtime.cmake @ONLY)
     install(CODE "set(LEZAC_RUNTIME_EXECUTABLE \"$<TARGET_FILE:lezac_cpp>\")\ninclude(\"${CMAKE_CURRENT_BINARY_DIR}/install_windows_runtime.cmake\")")
 elseif(WIN32 AND LEZAC_SDL2_RUNTIME_DLL)
@@ -845,6 +856,8 @@ if(BUILD_TESTING)
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME windows_sdl_companion_policy COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_windows_sdl_companion.py ${CMAKE_COMMAND})
         add_test(NAME frame_transient_queues_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_transient_queues_fixture.py
             --out ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues.bin

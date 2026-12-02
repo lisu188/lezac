@@ -1,11 +1,11 @@
 set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM windows+pe)
-set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL objdump)
-set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND [==[@CMAKE_OBJDUMP@]==])
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL [==[@LEZAC_PE_TOOL@]==])
+set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND [==[@LEZAC_PE_COMMAND@]==])
 set(runtime_hints [==[@LEZAC_SDL2_RUNTIME_HINTS@]==])
-list(APPEND runtime_hints [==[@LEZAC_MINGW_COMPILER_DIR@]==])
+list(APPEND runtime_hints [==[@LEZAC_RUNTIME_COMPILER_DIR@]==])
 
 if(NOT EXISTS "${CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND}")
-    message(FATAL_ERROR "MinGW runtime dependency scanner not found: ${CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND}")
+    message(FATAL_ERROR "Windows runtime dependency scanner not found: ${CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND}")
 endif()
 if(NOT DEFINED ENV{SystemRoot} OR "$ENV{SystemRoot}" STREQUAL "")
     message(FATAL_ERROR "SystemRoot is required to distinguish Windows system DLLs")
@@ -14,8 +14,10 @@ endif()
 include([==[@CMAKE_CURRENT_SOURCE_DIR@/tools/windows_runtime_policy.cmake]==])
 lezac_windows_runtime_policy(system_root system_regex "$ENV{SystemRoot}")
 
+set(sdl_companion [==[@LEZAC_SDL3_RUNTIME_DLL@]==])
 file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${LEZAC_RUNTIME_EXECUTABLE}"
+    LIBRARIES ${sdl_companion}
     DIRECTORIES ${runtime_hints}
     RESOLVED_DEPENDENCIES_VAR resolved
     UNRESOLVED_DEPENDENCIES_VAR unresolved
@@ -29,6 +31,9 @@ endif()
 if(unresolved)
     message(FATAL_ERROR "Unresolved Windows runtime DLLs: ${unresolved}")
 endif()
+# The scanner returns dependencies of its inputs, not the inputs themselves.
+list(APPEND resolved ${sdl_companion})
+list(REMOVE_DUPLICATES resolved)
 foreach(dependency IN LISTS resolved)
     string(REPLACE "\\" "/" normalized_dependency "${dependency}")
     string(TOLOWER "${normalized_dependency}" normalized_dependency)

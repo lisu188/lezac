@@ -8664,6 +8664,18 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 120 LABELS "level4;original;fixture-guard;bridge-access"
             PASS_REGULAR_EXPRESSION "OK")
+        add_test(NAME natural_level4_far_span_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level4_far_span.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level4_far_span_out)
+        set_tests_properties(natural_level4_far_span_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 600 LABELS "level4;campaign;original;fullframe;natural-route;far-span")
+        add_test(NAME natural_level4_far_span_fixture
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level4_far_span.py)
+        set_tests_properties(natural_level4_far_span_fixture PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 90 LABELS "level4;original;fixture-guard;far-span")
+
         add_test(NAME natural_level4_bridge_escape_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level4_bridge_escape.py replay

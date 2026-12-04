@@ -148,7 +148,15 @@ def threshold_gate(ds):
                 original_flags=list(ds[0x79C5:0x79C7]))
 
 
-def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=()):
+def hud_completion_oracle(segment):
+    if segment == FALLEN:
+        return lambda tick: [int(tick >= 14347), 0]
+    if segment in (FALLING_FLOOR, EASTERN_DROP, WEST_THRESHOLD):
+        return lambda tick: [0, int(tick >= 15263)]
+    return None
+
+
+def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=(), hud_completion=None):
     # Player 1's original actor is at DS:1B88: idle byte +2, drop countdown word +14.
     archive = source / 'private-level5-entry.zip'
     with archive.open('rb') as f:
@@ -168,6 +176,10 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
                         'turnback DOS snapshot boundary differs')
                 state['idle_ticks'] = data[0x1B8A]
                 state['drop_ticks'] = int.from_bytes(data[0x1B96:0x1B98], 'little')
+                if hud_completion is not None:
+                    tick = entry.FIRST + row['index'] - 1
+                    require(list(data[0x79C5:0x79C7]) == hud_completion(tick),
+                            f'{tick} {phase}: original HUD completion flags differ')
                 if row['index'] in gate_indices:
                     state['threshold_gate'] = threshold_gate(data)
 
@@ -196,7 +208,7 @@ def export(source, destination, segment=TURNBACK):
         if segment == WEST_THRESHOLD:
             gate_indices.update(r['index'] for r in tail)
         add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN,
-                         gate_indices=gate_indices)
+                         gate_indices=gate_indices, hud_completion=hud_completion_oracle(segment))
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
@@ -246,7 +258,7 @@ def replay_offset(segment):
 
 def run_case(exe, case, segment=TURNBACK):
     entry.run_pinned_route(exe, case, entry.FIXTURE / (segment.stem + '.route'), segment.route_sha,
-                           first=entry.FIRST + replay_offset(segment))
+                           first=entry.FIRST + replay_offset(segment), hud_completion=hud_completion_oracle(segment) is not None)
 
 
 def check_descent_state(state, want):
@@ -262,8 +274,7 @@ def check_descent_state(state, want):
 
 
 def check_threshold_state(state, gate, tick, phase):
-    # The stock trace exposes the HUD cache and flow, not the two original
-    # latch bytes. Test their observed transition separately in the DOS fixture.
+    # The two live flags are tested separately from the caches and flow.
     require(state['hud'][:3] == gate['hud'] and len(state['collapse']) == gate['collapse'] and
             state['progress'][2:4] == [8, 65] and state['flow'][3:5] == [0, 0],
             f'{tick} {phase}: threshold HUD, collapse count or gameplay flow differs')
@@ -338,7 +349,7 @@ def compare_case(case, segment=TURNBACK):
 
     offset = replay_offset(segment)
     return entry.compare_rows(case, reference(segment)[offset:], segment.route_sha, compare_state=check,
-                              first=entry.FIRST + offset)
+                              first=entry.FIRST + offset, hud_completion=hud_completion_oracle(segment))
 
 
 def add_segment_arg(parser):

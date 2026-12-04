@@ -6,7 +6,14 @@ import level1_fidelity as fidelity
 require = fidelity.require
 
 
-def compare_window(case, *, first, last, settings, events, expected, asset_root, compare_state):
+def check_hud_completion(actual, expected, tick, phase):
+    require(isinstance(actual, list) and len(actual) == 2 and
+            all(type(v) is int and v in (0, 1) for v in actual) and actual == expected,
+            f'{tick} {phase}: live HUD completion flags differ')
+
+
+def compare_window(case, *, first, last, settings, events, expected, asset_root, compare_state,
+                   hud_completion=None):
     require(fidelity.integer(first, 1, last), 'natural window range differs')
     frames = count = boundaries = 0
     previous = footer = None
@@ -14,7 +21,11 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
         first_line = stream.readline()
         require(bool(first_line), 'natural window header missing')
         header = fidelity.strict_json(first_line)
-        require(isinstance(header, dict) and set(header) == fidelity.HEADER_KEYS | {'capture_from_tick', 'candidate_only'} and
+        header_keys = fidelity.HEADER_KEYS | {'capture_from_tick', 'candidate_only'}
+        if hud_completion is not None:
+            header_keys.add('hud_completion_source')
+        require(isinstance(header, dict) and set(header) == header_keys and
+            (hud_completion is None or header['hud_completion_source'] == 'live-presentation-state-v1') and
             header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1' and
             header['source'] == 'cpp' and header['candidate_only'] is True and
             header['ticks'] == last and header['capture_from_tick'] == first and
@@ -50,6 +61,9 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
             phase = ('input', 'present', 'after_nonplayers', 'post_update')[count % 4]
             keys = {'kind', 'seq', 'tick', 'phase', 'time_ms', 'events', 'state'} | (
                 {'frame', 'rgb_fnv1a64'} if phase == 'present' else set())
+            observe_hud = hud_completion is not None and phase in ('present', 'post_update')
+            if observe_hud:
+                keys.add('hud_completion')
             require(set(row) == keys and row['kind'] == 'checkpoint' and
                 (row['tick'], row['phase']) == (tick, phase) and tick <= last and
                 type(row['tick']) is int and type(row['time_ms']) is int and
@@ -59,6 +73,8 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
                 row['time_ms'] == (tick - 1) * settings['step_us'] // 1000,
                 'natural window C++ phase/input/time differs')
             fidelity.validate_state(row['state'])
+            if observe_hud:
+                check_hud_completion(row['hud_completion'], hud_completion(tick), tick, phase)
             if phase in ('present', 'post_update'):
                 compare_state(row['state'], expected[tick, phase])
                 boundaries += 1

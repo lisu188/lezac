@@ -7,11 +7,27 @@ import zlib
 from pathlib import Path
 
 import natural_level5_turnback as turnback
+from natural_route_window import check_hud_completion
 
 entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_live_hud_flags_have_independent_delayed_edges(self):
+        for segment, edge, enabled in ((turnback.FALLEN, 14347, [1,0]),
+                                       (turnback.WEST_THRESHOLD, 15263, [0,1])):
+            oracle = turnback.hud_completion_oracle(segment)
+            for tick, flags in ((edge-1,[0,0]), (edge,enabled), (edge+1,enabled)):
+                self.assertEqual(oracle(tick), flags)
+                for phase in ('present','post_update'):
+                    check_hud_completion(flags, oracle(tick), tick, phase)
+                    for wrong in (None, [], [2,0], [1,1], list(map(bool,flags)),
+                                  [1-flags[0],flags[1]], [flags[0],1-flags[1]]):
+                        with self.subTest(segment=segment.stem,tick=tick,phase=phase,wrong=wrong), \
+                                self.assertRaisesRegex(entry.fidelity.EvidenceError, f'{tick} {phase}'):
+                            check_hud_completion(wrong, oracle(tick), tick, phase)
+        self.assertIsNone(turnback.hud_completion_oracle(turnback.WEST))
+
     def test_demolition_continuation_keeps_input_and_dos_overlaps(self):
         for parent, child, shared in ((turnback.FALLEN, turnback.FALLING_FLOOR, 14294),
                                       (turnback.FALLING_FLOOR, turnback.EASTERN_DROP, 14455),

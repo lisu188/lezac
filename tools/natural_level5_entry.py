@@ -44,7 +44,7 @@ def run_case(exe, case, first_objective=False):
     run_pinned_route(exe, case, source, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
 
 
-def run_pinned_route(exe, case, source, route_sha, *, first=FIRST):
+def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completion=False):
     route = case / 'route.txt'
     shutil.copyfile(source, route)
     require(fidelity.sha256(route) == route_sha, 'Level 5 campaign input differs')
@@ -53,7 +53,8 @@ def run_pinned_route(exe, case, source, route_sha, *, first=FIRST):
     assets = read_canonical_assets(ROOT)
     for name in fidelity.ASSETS:
         (runtime / name).write_bytes(assets[name])
-    cmd = [str(exe.resolve(strict=True)), '--replay-level1-scout', str(route), str(case / 'run'),
+    mode = '--replay-level1-hud-scout' if hud_completion else '--replay-level1-scout'
+    cmd = [str(exe.resolve(strict=True)), mode, str(route), str(case / 'run'),
            str(first), '--original-intro-wait', '--result-reels']
     with (case / 'child.log').open('wb') as log:
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT, cwd=runtime, timeout=550,
@@ -110,13 +111,14 @@ def compare_case(case, first_objective=False):
     return compare_rows(case, rows, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
 
 
-def compare_rows(case, rows, route_sha, *, compare_state=check_state, first=FIRST):
+def compare_rows(case, rows, route_sha, *, compare_state=check_state, first=FIRST, hud_completion=None):
     expected = {(first+i, phase): dict(tick=first+i, phase=phase, projection=r[phase], rgb_sha256=r['rgb'])
                 for i, r in enumerate(rows) for phase in ('present', 'post_update')}
     require(fidelity.sha256(case / 'route.txt') == route_sha, 'replayed route differs')
     settings, events = fidelity.read_route(case / 'route.txt')
     result = compare_window(case, first=first, last=first+len(rows)-1, settings=settings, events=events,
-                            expected=expected, asset_root=ROOT, compare_state=compare_state)
+                            expected=expected, asset_root=ROOT, compare_state=compare_state,
+                            hud_completion=hud_completion)
     result['result_reels_by_level'] = check_reels(case / 'run/result_reels.jsonl', entry_reference()['score_reels'])
     return result
 

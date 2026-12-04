@@ -130,3 +130,25 @@ python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE"
 The exporter verifies the private archive of 858 snapshots before reading
 the counters. Its SHA-256 is
 `08c13d736f303f8c995a9acb87dce9c66227e6984e1562887a9e2aa4f51773e5`.
+
+### Eastern fork to the fifth pickup
+
+The eastern route agrees with the descent inputs through tick 12784, then
+crosses to the opposite side of the upper room. The fifth pickup is at tile
+(63,28). On tick 12960 its removal awards 500 points (65740 to 66240).
+The pickup is **not** the only map change on that update: tile 71 also moves
+from (24,28) to (25,28). Both full tile maps and all three cell changes are
+checked. At tick 13072 the player still has 8 HP, three medium bombs, 77
+destroyed cells, and five of eight objectives.
+
+The eastern CTest plays from the ordinary Level 1 start. It retains ticks
+12784 through 13072: 289 gameplay frames, 578 mapped states and 176 preceding
+score-reel samples. The first row, including its idle and drop counters,
+must match the independently captured descent route. Only the 288 new
+original rows are stored in `east.json.gz`. The two routes diverge, so the
+longer descent test is retained independently.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --east
+ctest --test-dir build --output-on-failure -R '^natural_level5_(east_original|turnback_fixture)$'
+```

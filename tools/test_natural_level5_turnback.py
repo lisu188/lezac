@@ -9,6 +9,40 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_eastern_fork(self):
+        source = entry.FIXTURE / 'east.route'
+        self.assertEqual(entry.fidelity.sha256(source), turnback.EAST.route_sha)
+        settings, inputs = entry.fidelity.read_route(source)
+        old_settings, old = entry.fidelity.read_route(entry.FIXTURE / 'descent.route')
+        self.assertEqual(settings, dict(old_settings, ticks=13072))
+        self.assertEqual({t:v for t,v in inputs.items() if t<=12784},
+                         {t:v for t,v in old.items() if t<=12784})
+        self.assertNotEqual(inputs.get(12785), old.get(12785))
+        rows = turnback.reference(turnback.EAST)
+        self.assertEqual(len(rows), 802)
+        self.assertEqual(rows[:514], turnback.reference(turnback.DESCENT)[:514])
+        self.assertEqual(turnback.replay_offset(turnback.EAST), 513)
+        pickup = rows[12960-entry.FIRST]
+        self.assertEqual([(pickup[p]['collected'], pickup[p]['score']) for p in ('present','post_update')],
+                         [(4,65740), (5,66240)])
+        self.assertEqual([rows[-1]['post_update'][k] for k in ('collected','destroyed','health')], [5,77,8])
+        raw = gzip.decompress((entry.FIXTURE / 'east.json.gz').read_bytes())
+        with self.assertRaisesRegex(entry.fidelity.EvidenceError, 'tail fingerprint'):
+            turnback.validate(raw[:-1], turnback.EAST)
+
+    def test_eastern_pickup_and_remote_tile_move_are_both_required(self):
+        before = bytearray(110*62)
+        a, b, pickup = (28*110+x for x in (24,25,63))
+        before[a], before[pickup] = 71, 107
+        after = bytearray(before)
+        after[a], after[b], after[pickup] = 0, 71, 0
+        turnback.check_east_tiles(before, after)
+        for index in (a, b, pickup, pickup+1):
+            changed = after.copy()
+            changed[index] ^= 1
+            with self.subTest(index=index), self.assertRaisesRegex(entry.fidelity.EvidenceError, 'tile changes'):
+                turnback.check_east_tiles(before, changed)
+
     def test_descent_route_preserves_turnback(self):
         source = entry.FIXTURE / 'descent.route'
         self.assertEqual(entry.fidelity.sha256(source), turnback.DESCENT.route_sha)

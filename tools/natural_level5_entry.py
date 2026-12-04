@@ -44,7 +44,7 @@ def run_case(exe, case, first_objective=False):
     run_pinned_route(exe, case, source, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
 
 
-def run_pinned_route(exe, case, source, route_sha):
+def run_pinned_route(exe, case, source, route_sha, *, first=FIRST):
     route = case / 'route.txt'
     shutil.copyfile(source, route)
     require(fidelity.sha256(route) == route_sha, 'Level 5 campaign input differs')
@@ -54,7 +54,7 @@ def run_pinned_route(exe, case, source, route_sha):
     for name in fidelity.ASSETS:
         (runtime / name).write_bytes(assets[name])
     cmd = [str(exe.resolve(strict=True)), '--replay-level1-scout', str(route), str(case / 'run'),
-           str(FIRST), '--original-intro-wait', '--result-reels']
+           str(first), '--original-intro-wait', '--result-reels']
     with (case / 'child.log').open('wb') as log:
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT, cwd=runtime, timeout=550,
                        env=dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy',
@@ -110,12 +110,12 @@ def compare_case(case, first_objective=False):
     return compare_rows(case, rows, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
 
 
-def compare_rows(case, rows, route_sha, *, compare_state=check_state):
-    expected = {(FIRST+i, phase): dict(tick=FIRST+i, phase=phase, projection=r[phase], rgb_sha256=r['rgb'])
+def compare_rows(case, rows, route_sha, *, compare_state=check_state, first=FIRST):
+    expected = {(first+i, phase): dict(tick=first+i, phase=phase, projection=r[phase], rgb_sha256=r['rgb'])
                 for i, r in enumerate(rows) for phase in ('present', 'post_update')}
     require(fidelity.sha256(case / 'route.txt') == route_sha, 'replayed route differs')
     settings, events = fidelity.read_route(case / 'route.txt')
-    result = compare_window(case, first=FIRST, last=FIRST+len(rows)-1, settings=settings, events=events,
+    result = compare_window(case, first=first, last=first+len(rows)-1, settings=settings, events=events,
                             expected=expected, asset_root=ROOT, compare_state=compare_state)
     result['result_reels_by_level'] = check_reels(case / 'run/result_reels.jsonl', entry_reference()['score_reels'])
     return result

@@ -35,6 +35,8 @@ class Segment:
     size: int
     digest: str
     ds_sha: str | None = None
+    parent: Segment | None = None
+    replay_from_overlap: bool = False
 
 
 TURNBACK = Segment('turnback', ROUTE_SHA, PINS['capture.json'], PINS['level5-entry.json'],
@@ -47,6 +49,17 @@ DESCENT = Segment(
     238, 239, 666, 345987,
     '194fe4574ce6d996a2bac5aa4ba41197d1b53fefcbdd7917407b5146f4cd1168',
     '08c13d736f303f8c995a9acb87dce9c66227e6984e1562887a9e2aa4f51773e5',
+    parent=TURNBACK,
+)
+EAST = Segment(
+    'east',
+    '99e3a8968a0c3c776d8b47e6e0191a90fa4acced289321e62e0fcd1fb6ce005c',
+    '684d4d2bc5cda934c9d0aa9c52a612347df1a7f4875902aaa188b1dd517072dd',
+    'cf917324d219bcb1f33b98f37e01d66262a2bdfeedee7ae04d99d7bb8895fc33',
+    514, 515, 802, 232838,
+    '6a676597a5f1cd6dcd775e39d5c775485b586ef107770140a4df42fcd19ba6ae',
+    '26277394fcc8e7e9fceabf735e9dd08c74c5b012d36521ad0a76c7e4905f0301',
+    parent=DESCENT, replay_from_overlap=True,
 )
 
 
@@ -89,17 +102,21 @@ def export(source, destination, segment=TURNBACK):
         return entry.fidelity.strict_json(raw.decode('ascii'))
     report = read('capture.json', segment.capture_sha)
     rows = read('level5-entry.json', segment.rows_sha)
-    prior = prefix() if segment == TURNBACK else reference()
+    prior = shared_prefix(segment)
     overlap = prior[segment.capture_first - 1:]
     require(report['status'] == 'original_observed' and report['restored'] is True and
             report['child_terminal'] is True and report['level5_route_sha256'] == segment.route_sha and
             [(h['from_level'], h['to_level']) for h in report['handoffs']] == [(1,2),(2,3),(3,4),(4,5)] and
             [h['reels'] for h in report['handoffs']] == entry.entry_reference()['score_reels'] and
-            len(prior) + 1 == segment.tail_first and overlap and rows[:len(overlap)] == overlap,
+            len(prior) + 1 == segment.tail_first and overlap and len(rows) >= len(overlap),
             'turnback DOS prefix or handoffs differ')
     tail = rows[len(overlap):]
     if segment.ds_sha is not None:
-        add_motion_bytes(source, tail, segment.ds_sha)
+        # A fork inside an already instrumented parent must also match both
+        # original motion counters on its shared boundary.
+        motion_overlap = [r for r, old in zip(rows, overlap) if 'idle_ticks' in old['present']]
+        add_motion_bytes(source, motion_overlap + tail, segment.ds_sha)
+    require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     raw = (json.dumps(tail, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
     validate(raw, segment)
     with destination.open('xb') as f, gzip.GzipFile(filename='', mode='wb', fileobj=f, mtime=0) as compressed:
@@ -111,13 +128,22 @@ def read_tail(segment):
         return validate(f.read(segment.size + 1), segment)
 
 
+def shared_prefix(segment):
+    rows = prefix() if segment.parent is None else reference(segment.parent)
+    return rows[:segment.tail_first-1]
+
+
 def reference(segment=TURNBACK):
-    rows = prefix() + read_tail(TURNBACK)
-    return rows if segment == TURNBACK else rows + read_tail(segment)
+    return shared_prefix(segment) + read_tail(segment)
+
+
+def replay_offset(segment):
+    return segment.capture_first-1 if segment.replay_from_overlap else 0
 
 
 def run_case(exe, case, segment=TURNBACK):
-    entry.run_pinned_route(exe, case, entry.FIXTURE / (segment.stem + '.route'), segment.route_sha)
+    entry.run_pinned_route(exe, case, entry.FIXTURE / (segment.stem + '.route'), segment.route_sha,
+                           first=entry.FIRST + replay_offset(segment))
 
 
 def check_descent_state(state, want):
@@ -130,9 +156,40 @@ def check_descent_state(state, want):
     entry.check_state(state, want)
 
 
+def check_east_tiles(before, after):
+    require(len(before) == len(after) == 110*62, 'eastern pickup map dimensions differ')
+    changes = [(i % 110, i // 110, a, b) for i, (a, b) in enumerate(zip(before, after)) if a != b]
+    require(changes == [(24, 28, 71, 0), (25, 28, 0, 71), (63, 28, 107, 0)],
+            'eastern pickup simultaneous tile changes differ')
+
+
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
-    return entry.compare_rows(case, reference(segment), segment.route_sha, compare_state=checker)
+    before = None
+
+    def check(state, want):
+        nonlocal before
+        checker(state, want)
+        if segment == EAST and want['tick'] == 12960:
+            tiles = bytes.fromhex(state['tiles_hex'])
+            if want['phase'] == 'present':
+                before = tiles
+            else:
+                require(before is not None, 'missing eastern pickup presentation')
+                check_east_tiles(before, tiles)
+
+    offset = replay_offset(segment)
+    return entry.compare_rows(case, reference(segment)[offset:], segment.route_sha, compare_state=check,
+                              first=entry.FIRST + offset)
+
+
+def add_segment_arg(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--descent', action='store_const', dest='segment', const=DESCENT,
+                       help='continue through the third and fourth pickups')
+    group.add_argument('--east', action='store_const', dest='segment', const=EAST,
+                       help='follow the eastern fork through the fifth pickup')
+    parser.set_defaults(segment=TURNBACK)
 
 
 if __name__ == '__main__':
@@ -141,13 +198,13 @@ if __name__ == '__main__':
     replay = subs.add_parser('replay')
     replay.add_argument('--exe', type=Path, required=True)
     replay.add_argument('--out', type=Path, required=True)
-    replay.add_argument('--descent', action='store_true', help='continue through the third and fourth pickups')
+    add_segment_arg(replay)
     extract = subs.add_parser('export')
     extract.add_argument('capture', type=Path)
     extract.add_argument('destination', type=Path)
-    extract.add_argument('--descent', action='store_true', help='export the additional DOS rows and drop counters')
+    add_segment_arg(extract)
     args = parser.parse_args()
-    segment = DESCENT if args.descent else TURNBACK
+    segment = args.segment
     if args.command == 'export':
         export(args.capture, args.destination, segment)
     else:

@@ -248,3 +248,36 @@ The cause of every differing byte has not been established.
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --west
 ctest --test-dir build --output-on-failure -R '^natural_level5_(west_original|turnback_fixture)$'
 ```
+
+### Falling objective in the central room
+
+The final Level 5 object starts at (38,48). On the independent no-pickup
+control, the floor collapses below it: at tick 14336 it is at (38,50), at
+14343 it is at (38,53), and at 14344 it is at (38,54). By 14455 it is at
+(37,54). The player has 8 HP, seven objects and 316 destruction credits.
+The muted stock Linux and Windows replays each match the 581 DOS images,
+1162 mapped states and 176 earlier score-reel samples on this control.
+This is not the same route as collecting all eight objects.
+
+On the pickup route the player approaches before the debris settles. At tick
+14346 the original credits the eighth object at (38,54), increases the
+score from 75390 to 75890, and retains 3 HP. During that same update an
+eight-cell-wide roof section moves down one row and the neighboring item
+advances from tile 118 to 119. The exporter and replay check the full tile
+plane against that transformation. At 14360 the score is 79090, health is
+3 and 234 of the required 643 destruction credits have been earned. All
+objects are gone, but Level 5 has not been cleared.
+
+The independent original and both native stock releases agree on all 486
+complete presentations, 972 mapped states and four prior score reels in
+the capture. The two new DOS routes agree on their 420 common frames and
+mapped states, not their complete 64 KiB data segments. Relative to the
+seventh-pickup fixture, input first differs at 13876 and takes effect on
+the next update. Only 484 new reference rows are stored; the registered
+test replays from Level 1 and compares the last shared frame and that tail.
+Raw memory and screenshots are not included.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --fallen
+ctest --test-dir build --output-on-failure -R '^natural_level5_(fallen_original|turnback_fixture)$'
+```

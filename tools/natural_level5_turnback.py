@@ -82,6 +82,16 @@ LOWER = Segment(
     'd5bbee85f0186cc0203acd3d222acbb02c21b275260496860f590c1945000930',
     parent=EAST, replay_from_overlap=True,
 )
+WEST = Segment(
+    'west',
+    '423c10b97902695f92157d7528cfae5709bf5dac00a5259fd4cf6fdd4a082ede',
+    'de35cfa6b1b414b79cd6457b75cfedbe4a95a4e821a31a45c959b25dbef54721',
+    '8ff492f03c0832a419cb2a79eacfba8f582a83bd12f62ff631d7806a9285c290',
+    691, 1412, 1626, 174776,
+    'ed1162a9833b999600a48df0dcc1851c34c0f7adcb04cd9ae279ca03b2908d24',
+    'e240f3d9d623d0794af3d91ab91c05090957857a19c20743e54cc650d51e0772',
+    parent=LOWER, replay_from_overlap=True,
+)
 
 
 def prefix():
@@ -140,12 +150,13 @@ def export(source, destination, segment=TURNBACK):
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
-    if segment == LOWER:
-        row = rows[13677 - (12270 + segment.capture_first)]
-        require(12270 + row['index'] == 13677, 'missing lower pickup capture boundary')
-        check_lower_tiles(*(demolition.original_plane(source / f'original-13677-{ph}-tiles.z',
+    pickups = {LOWER: [(13677,(56,45))], WEST: [(13677,(56,45)), (13875,(29,48))]}
+    for tick, cell in pickups.get(segment, []):
+        row = rows[tick - (12270 + segment.capture_first)]
+        require(12270 + row['index'] == tick, 'missing lower pickup capture boundary')
+        check_lower_tiles(*(demolition.original_plane(source / f'original-{tick}-{ph}-tiles.z',
                                                       110*62, row[ph]['tiles'])
-                            for ph in ('present', 'post_update')))
+                            for ph in ('present', 'post_update')), cell=cell)
     raw = (json.dumps(tail, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
     validate(raw, segment)
     with destination.open('xb') as f, gzip.GzipFile(filename='', mode='wb', fileobj=f, mtime=0) as compressed:
@@ -168,7 +179,9 @@ def reference(segment=TURNBACK):
 
 def replay_offset(segment):
     if segment.replay_from_overlap:
-        return segment.capture_first - 1
+        # A fresh original may repeat a longer prefix for independent verification.
+        # Retain its last shared frame and the entire new tail in the registered replay.
+        return segment.tail_first - 2
     return replay_offset(segment.parent) if segment.parent is not None else 0
 
 
@@ -197,8 +210,8 @@ def check_east_tiles(before, after):
             'eastern pickup simultaneous tile changes differ')
 
 
-def check_lower_tiles(before, after):
-    require(tile_changes(before, after) == [(56, 45, 107, 0)], 'lower pickup tile changes differ')
+def check_lower_tiles(before, after, *, cell=(56,45)):
+    require(tile_changes(before, after) == [(*cell, 107, 0)], 'lower pickup tile changes differ')
 
 
 def compare_case(case, segment=TURNBACK):
@@ -211,13 +224,17 @@ def compare_case(case, segment=TURNBACK):
         checker(state, want)
         east_pickup = segment in (EAST, DEMOLITION) and want['tick'] == 12960
         lower_pickup = segment == LOWER and want['tick'] == 13677
-        if east_pickup or lower_pickup:
+        west_pickup = segment == WEST and want['tick'] == 13875
+        if east_pickup or lower_pickup or west_pickup:
             tiles = bytes.fromhex(state['tiles_hex'])
             if want['phase'] == 'present':
                 before = tiles
             else:
                 require(before is not None, 'missing pickup presentation')
-                (check_east_tiles if east_pickup else check_lower_tiles)(before, tiles)
+                if east_pickup:
+                    check_east_tiles(before, tiles)
+                else:
+                    check_lower_tiles(before, tiles, cell=(29,48) if west_pickup else (56,45))
         if segment == DEMOLITION and want['phase'] == 'post_update' and want['tick'] in (demolition.FIRST, demolition.LAST):
             planes = {k:bytes.fromhex(state[k + '_hex']) for k in ('tiles', 'words')}
             if want['tick'] == demolition.FIRST:
@@ -241,6 +258,8 @@ def add_segment_arg(parser):
                        help='continue the eastern fork through seven destruction updates')
     group.add_argument('--lower', action='store_const', dest='segment', const=LOWER,
                        help='pass under the eastern wall and take the sixth objective')
+    group.add_argument('--west', action='store_const', dest='segment', const=WEST,
+                       help='turn west and take the seventh objective')
     parser.set_defaults(segment=TURNBACK)
 
 

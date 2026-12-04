@@ -218,3 +218,33 @@ come from the independent DOS execution.
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --lower
 ctest --test-dir build --output-on-failure -R '^natural_level5_(lower_original|turnback_fixture)$'
 ```
+
+### Seventh pickup in the western room
+
+The western route repeats the lower-room controls through tick 13681, four
+updates after pickup six. It then crosses the upper platform to the west and
+drops into the left room. On tick 13875 the objective at (29,48) disappears;
+no other tile changes on that update. The score rises from 69340 to 69840.
+At 13896 the score is 70640, with seven objects, 154 destruction credits,
+8 HP and two Medium charges. The central objective at (38,48) remains.
+
+A separate DOS campaign capture records all 936 frames from 12961 to
+13896, including the 721-frame overlap with the sixth-pickup capture.
+The exporter checks that overlap, including both original motion counters,
+and verifies the tile-plane evidence for **both** pickups. Only 215 new
+original rows are stored. The registered west replay starts its comparisons
+at the last shared frame (13681): 216 images, 432 mapped states and 864
+ordered checkpoints. The separate lower test still checks its own divergent
+ending. Neither branch clears Level 5.
+
+The two closed DOS captures agree on all 721 shared presentations and their
+mapped states. An independent comparison of the 1442 complete shared DS
+snapshots found 33 to 37 differing bytes per snapshot, at 40 distinct
+offsets across the window. Those include DS:2074, DS:799E and bytes above
+DS:FF35. No whole-segment match or audio/timer equivalence is claimed.
+The cause of every differing byte has not been established.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --west
+ctest --test-dir build --output-on-failure -R '^natural_level5_(west_original|turnback_fixture)$'
+```

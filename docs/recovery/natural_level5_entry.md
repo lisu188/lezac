@@ -190,3 +190,31 @@ the raw compressed planes, not a C++ replay:
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --demolition
 ```
+
+### Sixth pickup in the lower room
+
+The lower route forks at tick 12962, before the demolition route. It breaks
+through the eastern side and comes back under the structure. At tick 13677
+the player moves from (450,364) to (448,362). Tile 107 at (56,45) is the
+only tile removed on the update; the count goes from five to six and the
+score goes from 67840 to 68340. At 13704 there are 8 HP, two Medium
+charges, 154 destruction credits and two more objects, at (29,48) and
+(38,48). Neither those objects nor the destruction quota are optional.
+
+The independent original capture retains ticks 12961 through 13704. Its
+first row must agree with the prior eastern capture, including both motion
+counters. Only the next 743 rows are added. The lower-room CTest checks all
+744 presentations, 1488 mapped states, 2976 ordered C++ checkpoints and
+the four earlier levels' 176 score-reel samples. These are automated
+ordinary-input replays, not a physical-input or whole-game claim.
+
+A separate WSL REA/Ghidra check matched 49 decoded instructions (162 bytes)
+against the original executable: contact-base setup, the four-corner map
+walk, the item-consumption call, and the conditional objective increment.
+This identifies the code; the observed score, tile and counter transition
+come from the independent DOS execution.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --lower
+ctest --test-dir build --output-on-failure -R '^natural_level5_(lower_original|turnback_fixture)$'
+```

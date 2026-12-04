@@ -92,6 +92,16 @@ WEST = Segment(
     'e240f3d9d623d0794af3d91ab91c05090957857a19c20743e54cc650d51e0772',
     parent=LOWER, replay_from_overlap=True,
 )
+FALLEN = Segment(
+    'fallen', '32db0d15a5218ae10549ccebcb51dc9dc19daedd2b8be35ba527f702da22e81e',
+    '3c93cb15490643906d208046c29000d8841c778fb90282a8f704aed860543341',
+    '352d55f0c3690a9228231c447e3a19a8c36a6f0386d0c31d163cc3f2f49de02e',
+    1605, 1607, 2090, 392111,
+    'fd958cbea725be9ee201b66313b3b186bd9775c5b1a83e402093e6e53e80ffc0',
+    '4d2ef414740581b05c3fcb0bb50b2d63d48d59a4f734ff9f065fbec0bbac3dde',
+    parent=WEST, replay_from_overlap=True,
+)
+FALL_PATH = {14276: (38,48), 14328: (38,48), 14336: (38,50), 14344: (38,54), 14345: (38,54)}
 
 
 def prefix():
@@ -150,6 +160,15 @@ def export(source, destination, segment=TURNBACK):
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
+    if segment == FALLEN:
+        def tiles_at(t, phase):
+            row = rows[t - (12270 + segment.capture_first)]
+            require(row['index'] + 12270 == t, 'missing fallen-object boundary')
+            return demolition.original_plane(source / f'original-{t}-{phase}-tiles.z',
+                                             110*62, row[phase]['tiles'])
+        for t, cell in FALL_PATH.items():
+            check_object_cell(tiles_at(t, 'post_update'), cell)
+        check_fallen_pickup(tiles_at(14346, 'present'), tiles_at(14346, 'post_update'))
     pickups = {LOWER: [(13677,(56,45))], WEST: [(13677,(56,45)), (13875,(29,48))]}
     for tick, cell in pickups.get(segment, []):
         row = rows[tick - (12270 + segment.capture_first)]
@@ -214,6 +233,22 @@ def check_lower_tiles(before, after, *, cell=(56,45)):
     require(tile_changes(before, after) == [(*cell, 107, 0)], 'lower pickup tile changes differ')
 
 
+def check_object_cell(tiles, cell):
+    require(len(tiles) == 110*62 and tiles.count(107) == 1 and tiles[cell[1]*110 + cell[0]] == 107,
+            'falling objective cell differs')
+
+
+def check_fallen_pickup(before, after):
+    check_object_cell(before, (38,54))
+    top, middle, bottom = (slice(y*110+34, y*110+42) for y in (44,45,46))
+    require(before[top] == bytes((0,2,3,3,3,3,3,3)) and before[middle] == bytes((80,3,3,4,4,4,4,5))
+            and before[bottom] == bytes(8) and before[54*110+37] == 118, 'falling pickup source differs')
+    expected = bytearray(before)
+    expected[top], expected[middle], expected[bottom] = bytes(8), before[top], before[middle]
+    expected[54*110+37:54*110+39] = bytes((119,0))
+    require(after == expected, 'falling pickup or collapse differs')
+
+
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
     before = None
@@ -225,7 +260,10 @@ def compare_case(case, segment=TURNBACK):
         east_pickup = segment in (EAST, DEMOLITION) and want['tick'] == 12960
         lower_pickup = segment == LOWER and want['tick'] == 13677
         west_pickup = segment == WEST and want['tick'] == 13875
-        if east_pickup or lower_pickup or west_pickup:
+        fallen_pickup = segment == FALLEN and want['tick'] == 14346
+        if segment == FALLEN and want['phase'] == 'post_update' and want['tick'] in FALL_PATH:
+            check_object_cell(bytes.fromhex(state['tiles_hex']), FALL_PATH[want['tick']])
+        if east_pickup or lower_pickup or west_pickup or fallen_pickup:
             tiles = bytes.fromhex(state['tiles_hex'])
             if want['phase'] == 'present':
                 before = tiles
@@ -233,6 +271,8 @@ def compare_case(case, segment=TURNBACK):
                 require(before is not None, 'missing pickup presentation')
                 if east_pickup:
                     check_east_tiles(before, tiles)
+                elif fallen_pickup:
+                    check_fallen_pickup(before, tiles)
                 else:
                     check_lower_tiles(before, tiles, cell=(29,48) if west_pickup else (56,45))
         if segment == DEMOLITION and want['phase'] == 'post_update' and want['tick'] in (demolition.FIRST, demolition.LAST):
@@ -260,6 +300,8 @@ def add_segment_arg(parser):
                        help='pass under the eastern wall and take the sixth objective')
     group.add_argument('--west', action='store_const', dest='segment', const=WEST,
                        help='turn west and take the seventh objective')
+    group.add_argument('--fallen', action='store_const', dest='segment', const=FALLEN,
+                       help='take the eighth objective during the lower-room collapse')
     parser.set_defaults(segment=TURNBACK)
 
 

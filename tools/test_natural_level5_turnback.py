@@ -12,6 +12,43 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_fallen_reuses_west_only_through_first_differing_input(self):
+        fallen = turnback.FALLEN
+        self.assertEqual(entry.fidelity.sha256(entry.FIXTURE/'fallen.route'), fallen.route_sha)
+        settings, inputs = entry.fidelity.read_route(entry.FIXTURE/'fallen.route')
+        old_settings, old = entry.fidelity.read_route(entry.FIXTURE/'west.route')
+        self.assertEqual(settings, dict(old_settings, ticks=14360))
+        self.assertEqual(min(t for t in inputs.keys() | old.keys() if inputs.get(t) != old.get(t)),13876)
+        rows = turnback.reference(fallen)
+        self.assertEqual(rows[:1606], turnback.reference(turnback.WEST)[:1606])
+        self.assertEqual((len(rows), turnback.replay_offset(fallen)), (2090,1605))
+        awards = [(r['index']+12270,r['present']['collected'],r['post_update']['collected'])
+                  for r in rows[1606:] if r['present']['collected'] != r['post_update']['collected']]
+        self.assertEqual(awards, [(14346,7,8)])
+        pickup = rows[14346-entry.FIRST]
+        self.assertEqual([(pickup[phase]['health'], pickup[phase]['score']) for phase in ('present','post_update')],
+                         [(3,75390),(3,75890)])
+        self.assertEqual([rows[-1]['post_update'][k] for k in ('collected','destroyed','health','score')],
+                         [8,234,3,79090])
+
+    def test_fallen_requires_moving_object_and_collapse(self):
+        before = bytearray(110*62)
+        top, middle, bottom = (slice(y*110+34, y*110+42) for y in (44,45,46))
+        before[top] = bytes((0,2,3,3,3,3,3,3))
+        before[middle] = bytes((80,3,3,4,4,4,4,5))
+        before[54*110+37:54*110+39] = bytes((118,107))
+        after = before.copy()
+        after[top], after[middle], after[bottom] = bytes(8), before[top], before[middle]
+        after[54*110+37:54*110+39] = bytes((119,0))
+        turnback.check_fallen_pickup(before,after)
+        for i in (0,44*110+35,45*110+37,46*110+34,54*110+37,54*110+38):
+            bad = after.copy()
+            bad[i] ^= 1
+            with self.assertRaises(entry.fidelity.EvidenceError):
+                turnback.check_fallen_pickup(before,bad)
+        with self.assertRaises(entry.fidelity.EvidenceError):
+            turnback.check_object_cell(before,(38,48))
+
     def test_west_reuses_only_verified_lower_prefix(self):
         source = entry.FIXTURE / 'west.route'
         self.assertEqual(entry.fidelity.sha256(source), turnback.WEST.route_sha)

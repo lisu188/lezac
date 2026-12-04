@@ -91,7 +91,8 @@ class ScoutTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.compare_window(self.full, self.rows, out, start)
 
-    def original_prelude_route(self, route):
+    def test_original_intro_and_result_observers(self):
+        route = self.root / "original-prelude.route"
         settings, events = fidelity.read_route(self.route)
         events[1] = [{"action": "up", "key": "1"}]
         del events[2]
@@ -100,10 +101,6 @@ class ScoutTests(unittest.TestCase):
         for tick, items in sorted(events.items()):
             lines.extend(f"event {tick} {item['action']} {item['key']}" for item in items)
         route.write_text("\n".join([*lines, "end"]) + "\n", encoding="ascii")
-        return route
-
-    def test_original_intro_and_result_observers(self):
-        route = self.original_prelude_route(self.root / "original-prelude.route")
         full = self.root / "original-full"
         fidelity.record(EXE, ROOT, route, full, original_intro_wait=True, result_reels=True, result_typing=True)
         out, result = self.scout("original-window", 12, route,
@@ -116,7 +113,8 @@ class ScoutTests(unittest.TestCase):
     def test_hud_window_requires_live_flags_only_at_observed_boundaries(self):
         case = self.root / "hud-window"
         case.mkdir()
-        route = self.original_prelude_route(case / "route.txt")
+        route = case / "route.txt"
+        route.write_bytes((ROOT / "tests/fixtures/natural_level2/route.txt").read_bytes())
         settings, events = fidelity.read_route(route)
         first = settings["ticks"] - 1
         args = (first, route, ("--original-intro-wait",))
@@ -125,6 +123,7 @@ class ScoutTests(unittest.TestCase):
         observed, result = self.scout("hud-window/run", *args, mode="--replay-level1-hud-scout")
         self.assertEqual(result.returncode, 0, result.stderr)
         trace = observed / "trace.jsonl"
+        self.addCleanup(trace.write_bytes, trace.read_bytes())
         read = lambda path: [fidelity.strict_json(line) for line in path.read_text().splitlines()]
         standard = read(stock / "trace.jsonl")
         expected = {}

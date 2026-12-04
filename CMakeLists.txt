@@ -8854,7 +8854,7 @@ if(BUILD_TESTING)
         set_tests_properties(level1_scout PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 120 LABELS "level1;replay;candidate;evidence-guard"
-            PASS_REGULAR_EXPRESSION "level1_scout_tests=ok tests=4 candidate_only=1 original_fidelity_claim=0")
+            PASS_REGULAR_EXPRESSION "level1_scout_tests=ok tests=5 candidate_only=1 original_fidelity_claim=0")
         add_test(NAME owned_actor_scout
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_owned_actor_scout.py

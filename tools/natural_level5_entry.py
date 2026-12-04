@@ -40,9 +40,14 @@ def check_state(state, want):
 
 
 def run_case(exe, case, first_objective=False):
+    source = FIXTURE / ('first-objective.route' if first_objective else 'entry.route')
+    run_pinned_route(exe, case, source, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
+
+
+def run_pinned_route(exe, case, source, route_sha):
     route = case / 'route.txt'
-    shutil.copyfile(FIXTURE / ('first-objective.route' if first_objective else 'entry.route'), route)
-    require(fidelity.sha256(route) == (PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA), 'Level 5 campaign input differs')
+    shutil.copyfile(source, route)
+    require(fidelity.sha256(route) == route_sha, 'Level 5 campaign input differs')
     runtime = case / 'assets'
     runtime.mkdir()
     assets = read_canonical_assets(ROOT)
@@ -102,22 +107,31 @@ def pickup_tail():
 def compare_case(case, first_objective=False):
     data = entry_reference()
     rows = data['entry'] + (pickup_tail() if first_objective else [])
+    return compare_rows(case, rows, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
+
+
+def compare_rows(case, rows, route_sha):
     expected = {(FIRST+i, phase): dict(tick=FIRST+i, phase=phase, projection=r[phase], rgb_sha256=r['rgb'])
                 for i, r in enumerate(rows) for phase in ('present', 'post_update')}
-    require(fidelity.sha256(case / 'route.txt') == (PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA), 'replayed route differs')
+    require(fidelity.sha256(case / 'route.txt') == route_sha, 'replayed route differs')
     settings, events = fidelity.read_route(case / 'route.txt')
-    result = compare_window(case, first=FIRST, last=PICKUP_LAST if first_objective else LAST, settings=settings, events=events,
+    result = compare_window(case, first=FIRST, last=FIRST+len(rows)-1, settings=settings, events=events,
                             expected=expected, asset_root=ROOT, compare_state=check_state)
-    result['result_reels_by_level'] = check_reels(case / 'run/result_reels.jsonl', data['score_reels'])
+    result['result_reels_by_level'] = check_reels(case / 'run/result_reels.jsonl', entry_reference()['score_reels'])
     return result
 
 
 def replay(exe, out, first_objective=False):
+    return replay_checked(exe, out, lambda binary,case: run_case(binary, case, first_objective),
+                          lambda case: compare_case(case, first_objective))
+
+
+def replay_checked(exe, out, run, compare):
     out.mkdir(parents=True, exist_ok=True)
     case = Path(tempfile.mkdtemp(prefix='level5-entry-', dir=out.resolve()))
     try:
-        run_case(exe, case, first_objective)
-        result = compare_case(case, first_objective)
+        run(exe, case)
+        result = compare(case)
     except Exception as error:
         (case / 'failure.json').write_text(json.dumps(dict(status='failed', error=str(error))), encoding='utf-8')
         raise RuntimeError(f'Level 5 evidence retained at {case}: {error}') from error

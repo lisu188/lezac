@@ -11,6 +11,7 @@ from pathlib import Path
 import zipfile
 
 import natural_level5_entry as entry
+import natural_level5_demolition as demolition
 
 require = entry.require
 ROUTE_SHA = '68e18d6031367d02e5a3b4a25682fb7f2a55fe1188b6a876b90688328ea3ff42'
@@ -60,6 +61,16 @@ EAST = Segment(
     '6a676597a5f1cd6dcd775e39d5c775485b586ef107770140a4df42fcd19ba6ae',
     '26277394fcc8e7e9fceabf735e9dd08c74c5b012d36521ad0a76c7e4905f0301',
     parent=DESCENT, replay_from_overlap=True,
+)
+DEMOLITION = Segment(
+    'demolition',
+    'e609dcf39f7b9f6feeac6f5dca7e3c62020ea1cadd8492cf097add7cf23b0860',
+    'cc1f2959d64b41d52128634557a1635f307fad6cac17b36a01c550ef1d397941',
+    'd4122703df12822628c4384683baa151b755921bdfea059ab73c1f74b8f8a470',
+    802, 803, 1218, 335474,
+    'ddcc7d6b7dc4d37e5d5d61fa81aa64a82611c1e2ef7e884685f6ceff68783c58',
+    'fcadca02ad06bee125cd20976a4b5dc0a4a73680603da6dbec385711b55b41c3',
+    parent=EAST,
 )
 
 
@@ -117,6 +128,8 @@ def export(source, destination, segment=TURNBACK):
         motion_overlap = [r for r, old in zip(rows, overlap) if 'idle_ticks' in old['present']]
         add_motion_bytes(source, motion_overlap + tail, segment.ds_sha)
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
+    if segment == DEMOLITION:
+        demolition.verify_export(source, rows)
     raw = (json.dumps(tail, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
     validate(raw, segment)
     with destination.open('xb') as f, gzip.GzipFile(filename='', mode='wb', fileobj=f, mtime=0) as compressed:
@@ -138,7 +151,9 @@ def reference(segment=TURNBACK):
 
 
 def replay_offset(segment):
-    return segment.capture_first-1 if segment.replay_from_overlap else 0
+    if segment.replay_from_overlap:
+        return segment.capture_first - 1
+    return replay_offset(segment.parent) if segment.parent is not None else 0
 
 
 def run_case(exe, case, segment=TURNBACK):
@@ -166,17 +181,25 @@ def check_east_tiles(before, after):
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
     before = None
+    floor_start = None
 
     def check(state, want):
-        nonlocal before
+        nonlocal before, floor_start
         checker(state, want)
-        if segment == EAST and want['tick'] == 12960:
+        if segment in (EAST, DEMOLITION) and want['tick'] == 12960:
             tiles = bytes.fromhex(state['tiles_hex'])
             if want['phase'] == 'present':
                 before = tiles
             else:
                 require(before is not None, 'missing eastern pickup presentation')
                 check_east_tiles(before, tiles)
+        if segment == DEMOLITION and want['phase'] == 'post_update' and want['tick'] in (demolition.FIRST, demolition.LAST):
+            planes = {k:bytes.fromhex(state[k + '_hex']) for k in ('tiles', 'words')}
+            if want['tick'] == demolition.FIRST:
+                floor_start = planes
+            else:
+                require(floor_start is not None, 'missing demolition start')
+                demolition.check_planes(floor_start, planes)
 
     offset = replay_offset(segment)
     return entry.compare_rows(case, reference(segment)[offset:], segment.route_sha, compare_state=check,
@@ -189,6 +212,8 @@ def add_segment_arg(parser):
                        help='continue through the third and fourth pickups')
     group.add_argument('--east', action='store_const', dest='segment', const=EAST,
                        help='follow the eastern fork through the fifth pickup')
+    group.add_argument('--demolition', action='store_const', dest='segment', const=DEMOLITION,
+                       help='continue the eastern fork through seven destruction updates')
     parser.set_defaults(segment=TURNBACK)
 
 

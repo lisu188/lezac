@@ -141,7 +141,7 @@ from (24,28) to (25,28). Both full tile maps and all three cell changes are
 checked. At tick 13072 the player still has 8 HP, three medium bombs, 77
 destroyed cells, and five of eight objectives.
 
-The eastern CTest plays from the ordinary Level 1 start. It retains ticks
+The standalone eastern replay plays from the ordinary Level 1 start. It retains ticks
 12784 through 13072: 289 gameplay frames, 578 mapped states and 176 preceding
 score-reel samples. The first row, including its idle and drop counters,
 must match the independently captured descent route. Only the 288 new
@@ -151,4 +151,42 @@ longer descent test is retained independently.
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --east
 ctest --test-dir build --output-on-failure -R '^natural_level5_(east_original|turnback_fixture)$'
+```
+
+### Demolition after the eastern pickup
+
+The demolition route keeps the eastern inputs through tick 13072 and spends
+the three remaining Medium charges. The player survives with 8 HP and five
+objectives. The destruction counter changes seven times:
+
+| Tick | Before | After |
+| ---: | ---: | ---: |
+| 13245 | 77 | 86 |
+| 13369 | 86 | 96 |
+| 13400 | 96 | 103 |
+| 13435 | 103 | 112 |
+| 13455 | 112 | 130 |
+| 13473 | 130 | 144 |
+| 13474 | 144 | 146 |
+
+The level has 988 cells in its destruction denominator. It requires 65%
+destruction (643 credits) **and** all eight objects. At 146 credits the
+display reads 14%; that is 22.7% of the required destruction.
+
+The exporter checks the original tile and word planes before and after each
+of these updates and at both endpoints. Between endpoints, groups 28, 36,
+42, 43, 45, 55 and 56 lose 9, 7, 14, 18, 2, 9 and 10 cells respectively.
+It counts a cell with its active-hit flag set as still present. No physical
+group grows. Rows 35 and 36 in columns 19 through 69 are unchanged, and the
+objects at (56,45), (29,48) and (38,48) survive. This route does not clear
+a path through that floor or complete Level 5.
+
+The registered eastern CTest now retains ticks 12784 through 13488: 705
+gameplay presentations, 1410 mapped states, and 2820 ordered checkpoints.
+Only the 416 new DOS rows after the overlap enter the compact public fixture.
+Re-export requires the closed original capture, private snapshot archive and
+the raw compressed planes, not a C++ replay:
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --demolition
 ```

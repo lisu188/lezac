@@ -1,6 +1,9 @@
 import gzip
+import hashlib
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 import natural_level5_turnback as turnback
@@ -9,6 +12,58 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_demolition_route_and_boundaries(self):
+        source = entry.FIXTURE / 'demolition.route'
+        self.assertEqual(entry.fidelity.sha256(source), turnback.DEMOLITION.route_sha)
+        settings, inputs = entry.fidelity.read_route(source)
+        old_settings, old = entry.fidelity.read_route(entry.FIXTURE / 'east.route')
+        self.assertEqual(settings, dict(old_settings, ticks=13488))
+        self.assertEqual({t:v for t,v in inputs.items() if t<=13072}, old)
+        rows = turnback.reference(turnback.DEMOLITION)
+        self.assertEqual((len(rows), turnback.replay_offset(turnback.DEMOLITION)), (1218, 513))
+        self.assertEqual(rows[:802], turnback.reference(turnback.EAST))
+        self.assertEqual([(entry.FIRST+i,r['present']['destroyed'],r['post_update']['destroyed'])
+                          for i,r in enumerate(rows) if i>=802 and r['present']['destroyed']!=r['post_update']['destroyed']],
+                         turnback.demolition.CHANGES)
+        self.assertEqual([rows[-1]['post_update'][k] for k in ('collected','destroyed','health','score')], [5,146,8,67840])
+
+    def test_demolition_distinguishes_flagged_and_removed_cells(self):
+        mod = turnback.demolition
+        tiles = bytearray(mod.WIDTH*mod.HEIGHT)
+        for x,y in ((56,45),(29,48),(38,48)):
+            tiles[y*mod.WIDTH+x] = 107
+        words = bytearray(len(tiles)*2)
+        keys = [28]*9+[36]*7+[42]*14+[43]*18+[45]*2+[55]*9+[56]*10
+        for i,k in enumerate(keys):
+            struct.pack_into('<H',words,i*2,k)
+        after = bytearray(len(words))
+        struct.pack_into('<H',words,200,5)
+        struct.pack_into('<H',after,200,0x8005)
+        start = dict(tiles=tiles,words=words)
+        mod.check_planes(start,dict(tiles=tiles,words=after))
+        for changed, msg in [(35*mod.WIDTH+42,'floor cross-section'),(45*mod.WIDTH+56,'remaining objectives')]:
+            altered = tiles.copy()
+            altered[changed] ^= 1
+            with self.assertRaisesRegex(entry.fidelity.EvidenceError,msg):
+                mod.check_planes(start,dict(tiles=altered,words=after))
+        struct.pack_into('<H',after,0,0x801c)
+        with self.assertRaisesRegex(entry.fidelity.EvidenceError,'physical group loss'):
+            mod.check_planes(start,dict(tiles=tiles,words=after))
+
+    def test_demolition_plane_archive_is_bounded_and_exact(self):
+        raw = bytes(6820)
+        packed = zlib.compress(raw)
+        digest = hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'plane.z'
+            path.write_bytes(packed)
+            self.assertEqual(turnback.demolition.original_plane(path,len(raw),digest),raw)
+            for bad in (b'not zlib', packed[:-1], packed+b'x', packed+packed, zlib.compress(raw+b'x'),
+                        zlib.compress(b'1'+raw[1:]), bytes(len(raw)+129)):
+                path.write_bytes(bad)
+                with self.assertRaises(entry.fidelity.EvidenceError):
+                    turnback.demolition.original_plane(path,len(raw),digest)
+
     def test_eastern_fork(self):
         source = entry.FIXTURE / 'east.route'
         self.assertEqual(entry.fidelity.sha256(source), turnback.EAST.route_sha)

@@ -65,3 +65,36 @@ pairs are retained privately (compressed archive SHA-256
 ```sh
 ctest --test-dir build --output-on-failure -R '^natural_level5_entry_(original|fixture)$'
 ```
+
+## Two-objective turnback
+
+The separate `natural_level5_turnback_original` test starts from the same
+seeded campaign opening, without a gameplay save state. It takes the left
+pickup first and reverses direction. In this DOS capture the right objective
+at column 47 moved from row 24 to 25 at tick 12395 and to row 26 at tick
+12415. These are post-update transitions, not the next presented image.
+
+| Tick | Tile removed | Score before | Score after | Objectives |
+| ---: | --- | ---: | ---: | ---: |
+| 12326 | (26,30), 0x6B | 57740 | 58240 | 1/8 |
+| 12416 | (47,26), 0x6B | 58840 | 59340 | 2/8 |
+
+Both unmodified Windows and Linux C++ replays matched DOS for all 238
+320x200 images and 476 mapped states from tick 12271 through 12508, and
+for 176 earlier score-reel samples (not reel pixels). Each pickup changed
+exactly one tile between presentation and post-update. At 12508 the player
+was at (372,104), with 16 HP, 59540 points and 18 destroyed cells.
+This is not a Level 5 clear or a claim about all input routes.
+
+The turnback shares its first 22 DOS rows with the existing first-objective
+reference. Only the 216 different rows are stored in `turnback.json.gz`.
+To reproduce the compact fixture from the private, closed DOS capture:
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE"
+ctest --test-dir build --output-on-failure -R '^natural_level5_turnback_(original|fixture)$'
+```
+
+The private Level 5 archive contains 476 full DS snapshots. Its SHA-256 is
+`4f6c367306dae25b6956e80712403b93537dc895e4e6d4868e17b5e3b2020282`.
+No raw snapshots, screenshots or game executable are part of this fixture.

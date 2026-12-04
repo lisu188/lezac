@@ -12,6 +12,7 @@ import zipfile
 
 import natural_level5_entry as entry
 import natural_level5_demolition as demolition
+import natural_level5_queues as queues
 
 require = entry.require
 ROUTE_SHA = '68e18d6031367d02e5a3b4a25682fb7f2a55fe1188b6a876b90688328ea3ff42'
@@ -117,7 +118,7 @@ def validate(raw, segment=TURNBACK):
     return tail
 
 
-def add_motion_bytes(source, rows, archive_sha):
+def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False):
     # Player 1's original actor is at DS:1B88: idle byte +2, drop countdown word +14.
     archive = source / 'private-level5-entry.zip'
     with archive.open('rb') as f:
@@ -125,6 +126,9 @@ def add_motion_bytes(source, rows, archive_sha):
     require(len(raw) <= 32 * 1024 * 1024 and hashlib.sha256(raw).hexdigest() == archive_sha,
             'turnback DOS snapshot archive differs')
     with zipfile.ZipFile(io.BytesIO(raw)) as snapshots:
+        if verify_fallen_queues:
+            require(queues.original_reference(snapshots) == queues.read_reference(entry.FIXTURE),
+                    'fallen live queue reference differs from original DOS records')
         for row in rows:
             for phase in ('present', 'post_update'):
                 data = snapshots.read(f"ds-{row['index']}-{phase}.bin")
@@ -156,7 +160,7 @@ def export(source, destination, segment=TURNBACK):
         # A fork inside an already instrumented parent must also match both
         # original motion counters on its shared boundary.
         motion_overlap = [r for r, old in zip(rows, overlap) if 'idle_ticks' in old['present']]
-        add_motion_bytes(source, motion_overlap + tail, segment.ds_sha)
+        add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN)
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
@@ -251,12 +255,15 @@ def check_fallen_pickup(before, after):
 
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
+    queue_reference = queues.read_reference(entry.FIXTURE) if segment == FALLEN else None
     before = None
     floor_start = None
 
     def check(state, want):
         nonlocal before, floor_start
         checker(state, want)
+        if queue_reference is not None:
+            queues.check(state, want['tick'], want['phase'], queue_reference)
         east_pickup = segment in (EAST, DEMOLITION) and want['tick'] == 12960
         lower_pickup = segment == LOWER and want['tick'] == 13677
         west_pickup = segment == WEST and want['tick'] == 13875

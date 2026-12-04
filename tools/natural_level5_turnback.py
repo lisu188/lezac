@@ -13,6 +13,7 @@ import zipfile
 import natural_level5_entry as entry
 import natural_level5_demolition as demolition
 import natural_level5_queues as queues
+import flame_state_projection as flames
 
 require = entry.require
 ROUTE_SHA = '68e18d6031367d02e5a3b4a25682fb7f2a55fe1188b6a876b90688328ea3ff42'
@@ -124,6 +125,13 @@ WEST_THRESHOLD = Segment(
     2730, 2731, 2994, 250691, '1e30323b0753f18e0df6aa9c05f6a68311bc4c527922fc05a4719a66e69218dc',
     '5564a51febb4aef1fad4253021e457c2e6b1817a1941bb9a1d977db8c1f11dc9', parent=EASTERN_DROP,
 )
+EASTERN_EIGHTH = Segment(
+    'eastern-eighth', 'ca0f12fef6efe0477f6a5f53c2f6b4bde84794f9a76a126957dcd7100211ba90',
+    'ca6f3208539b1a5c601f8d602ecd4a2ccdb087ba4ac36f5b03b692205de132f8',
+    '199c4022911b882fd3a0ff565862d9e0861aed091bff57f76b504f5266a1dbbb',
+    2185, 2186, 2678, 399036, 'fca9ae86118b689bc89823872fb5120b7c353a04aca938451078af7cf4e0f7cb',
+    '4c99a6edccb1fa75a35541ef5eab626796a52a658029c8b70c36135bb3c87e3d', parent=FALLING_FLOOR, replay_from_overlap=True,
+)
 FALL_PATH = {14276: (38,48), 14328: (38,48), 14336: (38,50), 14344: (38,54), 14345: (38,54)}
 
 
@@ -149,6 +157,8 @@ def threshold_gate(ds):
 
 
 def hud_completion_oracle(segment):
+    if segment == EASTERN_EIGHTH:
+        return lambda tick: [int(tick >= 14935), 0]
     if segment == FALLEN:
         return lambda tick: [int(tick >= 14347), 0]
     if segment in (FALLING_FLOOR, EASTERN_DROP, WEST_THRESHOLD):
@@ -156,7 +166,8 @@ def hud_completion_oracle(segment):
     return None
 
 
-def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=(), hud_completion=None):
+def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=(), hud_completion=None,
+                     verify_eastern_records=False):
     # Player 1's original actor is at DS:1B88: idle byte +2, drop countdown word +14.
     archive = source / 'private-level5-entry.zip'
     with archive.open('rb') as f:
@@ -164,6 +175,7 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
     require(len(raw) <= 32 * 1024 * 1024 and hashlib.sha256(raw).hexdigest() == archive_sha,
             'turnback DOS snapshot archive differs')
     with zipfile.ZipFile(io.BytesIO(raw)) as snapshots:
+        eastern = hashlib.sha256() if verify_eastern_records else None
         if verify_fallen_queues:
             require(queues.original_reference(snapshots) == queues.read_reference(entry.FIXTURE),
                     'fallen live queue reference differs from original DOS records')
@@ -176,12 +188,17 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
                         'turnback DOS snapshot boundary differs')
                 state['idle_ticks'] = data[0x1B8A]
                 state['drop_ticks'] = int.from_bytes(data[0x1B96:0x1B98], 'little')
+                if eastern is not None:
+                    tick = entry.FIRST + row['index'] - 1
+                    eastern.update(queues.eastern_sample(queues.original_digest(tick, phase, data), flames.native_flames(data)))
                 if hud_completion is not None:
                     tick = entry.FIRST + row['index'] - 1
                     require(list(data[0x79C5:0x79C7]) == hud_completion(tick),
                             f'{tick} {phase}: original HUD completion flags differ')
                 if row['index'] in gate_indices:
                     state['threshold_gate'] = threshold_gate(data)
+        if eastern is not None:
+            require(eastern.hexdigest() == queues.EASTERN_RECORDS_SHA, 'original eastern live records differ')
 
 
 def export(source, destination, segment=TURNBACK):
@@ -208,7 +225,8 @@ def export(source, destination, segment=TURNBACK):
         if segment == WEST_THRESHOLD:
             gate_indices.update(r['index'] for r in tail)
         add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN,
-                         gate_indices=gate_indices, hud_completion=hud_completion_oracle(segment))
+                         gate_indices=gate_indices, hud_completion=hud_completion_oracle(segment),
+                         verify_eastern_records=segment == EASTERN_EIGHTH)
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
@@ -221,7 +239,8 @@ def export(source, destination, segment=TURNBACK):
         for t, cell in FALL_PATH.items():
             check_object_cell(tiles_at(t, 'post_update'), cell)
         check_fallen_pickup(tiles_at(14346, 'present'), tiles_at(14346, 'post_update'))
-    pickups = {LOWER: [(13677,(56,45))], WEST: [(13677,(56,45)), (13875,(29,48))]}
+    pickups = {LOWER: [(13677,(56,45))], WEST: [(13677,(56,45)), (13875,(29,48))],
+               EASTERN_EIGHTH: [(14934,(99,57))]}
     for tick, cell in pickups.get(segment, []):
         row = rows[tick - (12270 + segment.capture_first)]
         require(12270 + row['index'] == tick, 'missing lower pickup capture boundary')
@@ -313,21 +332,25 @@ def check_fallen_pickup(before, after):
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
     queue_reference = queues.read_reference(entry.FIXTURE) if segment == FALLEN else None
+    eastern = hashlib.sha256() if segment == EASTERN_EIGHTH else None
     before = None
     floor_start = None
 
     def check(state, want):
         nonlocal before, floor_start
         checker(state, want)
+        if eastern is not None:
+            eastern.update(queues.eastern_sample(queues.cpp_digest(want['tick'], want['phase'], state), flames.cpp_flames(state)))
         if queue_reference is not None:
             queues.check(state, want['tick'], want['phase'], queue_reference)
         east_pickup = segment in (EAST, DEMOLITION) and want['tick'] == 12960
         lower_pickup = segment == LOWER and want['tick'] == 13677
         west_pickup = segment == WEST and want['tick'] == 13875
         fallen_pickup = segment == FALLEN and want['tick'] == 14346
+        eastern_eighth = segment == EASTERN_EIGHTH and want['tick'] == 14934
         if segment == FALLEN and want['phase'] == 'post_update' and want['tick'] in FALL_PATH:
             check_object_cell(bytes.fromhex(state['tiles_hex']), FALL_PATH[want['tick']])
-        if east_pickup or lower_pickup or west_pickup or fallen_pickup:
+        if east_pickup or lower_pickup or west_pickup or fallen_pickup or eastern_eighth:
             tiles = bytes.fromhex(state['tiles_hex'])
             if want['phase'] == 'present':
                 before = tiles
@@ -337,6 +360,8 @@ def compare_case(case, segment=TURNBACK):
                     check_east_tiles(before, tiles)
                 elif fallen_pickup:
                     check_fallen_pickup(before, tiles)
+                elif eastern_eighth:
+                    check_lower_tiles(before, tiles, cell=(99,57))
                 else:
                     check_lower_tiles(before, tiles, cell=(29,48) if west_pickup else (56,45))
         if segment == DEMOLITION and want['phase'] == 'post_update' and want['tick'] in (demolition.FIRST, demolition.LAST):
@@ -348,8 +373,11 @@ def compare_case(case, segment=TURNBACK):
                 demolition.check_planes(floor_start, planes)
 
     offset = replay_offset(segment)
-    return entry.compare_rows(case, reference(segment)[offset:], segment.route_sha, compare_state=check,
-                              first=entry.FIRST + offset, hud_completion=hud_completion_oracle(segment))
+    result = entry.compare_rows(case, reference(segment)[offset:], segment.route_sha, compare_state=check,
+                                first=entry.FIRST + offset, hud_completion=hud_completion_oracle(segment))
+    if eastern is not None:
+        require(eastern.hexdigest() == queues.EASTERN_RECORDS_SHA, 'C++ eastern live records differ')
+    return result
 
 
 def add_segment_arg(parser):
@@ -372,6 +400,8 @@ def add_segment_arg(parser):
                        help='reach the second available object and 531 destruction credits')
     group.add_argument('--west-threshold', action='store_const', dest='segment', const=WEST_THRESHOLD,
                        help='return west and exceed the destruction requirement with seven pickups')
+    group.add_argument('--eastern-eighth', action='store_const', dest='segment', const=EASTERN_EIGHTH,
+                       help='shatter the eastern floor and collect the eighth objective with six HP')
     parser.set_defaults(segment=TURNBACK)
 
 

@@ -340,3 +340,26 @@ ctest --test-dir build --output-on-failure -R '^natural_level5_(west_threshold_o
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --fallen
 ctest --test-dir build --output-on-failure -R '^natural_level5_(fallen_original|turnback_fixture)$'
 ```
+
+### Eastern eighth pickup
+
+The `--eastern-eighth` input continues from the falling-floor capture at
+14455, with the original western pickup still at (37,54). Two Small
+charges shatter the eastern floor; the tile at (99,57) becomes a pickup
+at 14896. This is a different object from the one at (102,57) on the
+demolition route. At 14934 the player collects it. The entire tile-plane
+change on that update is (99,57): 107 to 0; the western pickup stays put.
+The score rises from 72940 to 73440. The pickup flag first sets at
+presentation 14935, with destruction still incomplete.
+
+The regression compares the 494 consecutive frames from 14455 to 14948,
+their presentation and post-update states, and the four earlier results
+sequences. It also checks the occupied debris and collapse records and
+the nine declared fields of every active flame, not inactive slots or
+the entire data segment. It ends alive with 6 HP, 8/8 objects and 489/643 destruction
+credits. There is no Level 5 exit or Level 6 entry in this recording.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$EIGHTH_CAPTURE" "$NEW_FIXTURE" --eastern-eighth
+ctest --test-dir build --output-on-failure -R '^natural_level5_(eastern_eighth_original|turnback_fixture)$'
+```

@@ -277,6 +277,18 @@ the next update. Only 484 new reference rows are stored; the registered
 test replays from Level 1 and compares the last shared frame and that tail.
 Raw memory and screenshots are not included.
 
+The registered fallen-object replay also checks the active debris and collapse
+queues on both sides of each update, ticks 13876 through 14360 inclusive.
+The 970 fingerprints are derived directly from the pinned original data
+segments. Each SHA-256 covers the little-endian route tick (4 bytes), phase
+(0 = present, 1 = post-update), the two count words at DS:207E, all 11 bytes
+of each live debris record from DS:292B, then all 15 bytes of each live
+collapse record from DS:6620 in storage order. The first count includes
+the 199-slot index base. This covers 127,325 debris bytes and 52,005 collapse
+bytes across the window. The DOS exporter checks the fingerprints against
+the private archive; the replay constructs them independently from C++ fields.
+No inactive slots, flame records or other routes are covered by this check.
+
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --fallen
 ctest --test-dir build --output-on-failure -R '^natural_level5_(fallen_original|turnback_fixture)$'

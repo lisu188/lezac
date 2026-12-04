@@ -12,6 +12,49 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_fallen_queue_window_matches_registered_replay(self):
+        q = turnback.queues
+        self.assertEqual((q.FIRST, q.LAST), (entry.FIRST + turnback.replay_offset(turnback.FALLEN),
+                                            entry.FIRST + turnback.FALLEN.tail_last - 1))
+        raw = q.read_reference(entry.FIXTURE)
+        self.assertEqual(len(raw), 970 * 32)
+        for bad in (raw[:-1], raw + b'!', raw[32:64] + raw[:32] + raw[64:]):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root/'fallen-queues.bin.gz').write_bytes(gzip.compress(bad))
+                with self.assertRaisesRegex(entry.fidelity.EvidenceError, 'queue fixture'):
+                    q.read_reference(root)
+
+    def test_fallen_live_queue_packing_and_negative_controls(self):
+        q = turnback.queues
+        ds = bytearray(65536)
+        struct.pack_into('<HH', ds, 0x207e, 201, 2)
+        ds[0x292b:0x292b+22] = bytes.fromhex('3412dcfe8102fd04050607' + '00'*11)
+        ds[0x6620:0x6620+30] = bytes.fromhex('34127856bc9a80fffe033412040506' + '00'*15)
+        state = dict(debris=[[0x1234,0xfedc,-127,2,-3,4,5,6,7], [0]*9],
+                     collapse=[[0,0,0x1234,0x5678,0,0x9abc,128,255,-2,3,4,5,0x1234,6,0], [0]*15])
+        tick, phase = q.FIRST, 'present'
+        reference = q.original_digest(tick, phase, ds)
+        q.check(state, tick, phase, reference)
+        for key in state:
+            for rows in (state[key][::-1], state[key][:1], state[key]+[state[key][0]]):
+                with self.subTest(key=key), self.assertRaisesRegex(entry.fidelity.EvidenceError, 'records differ'):
+                    q.check(dict(state, **{key:rows}), tick, phase, reference)
+        for base, length in ((0x292b,22), (0x6620,30)):
+            for offset in range(base, base+length):
+                changed = ds.copy()
+                changed[offset] ^= 0x80
+                with self.subTest(offset=offset), self.assertRaisesRegex(entry.fidelity.EvidenceError, 'records differ'):
+                    q.check(state, tick, phase, q.original_digest(tick, phase, changed))
+            ds[base+length] ^= 0xff  # First inactive slot must not be included.
+        self.assertEqual(reference, q.original_digest(tick, phase, ds))
+        for t, ph in ((tick+1, phase), (tick, 'post_update')):
+            self.assertNotEqual(reference, q.original_digest(t, ph, ds))
+        for bound, count in ((198,0), (1601,0), (199,251)):
+            struct.pack_into('<HH', ds, 0x207e, bound, count)
+            with self.assertRaisesRegex(entry.fidelity.EvidenceError, 'live record count'):
+                q.original_digest(tick, phase, ds)
+
     def test_fallen_reuses_west_only_through_first_differing_input(self):
         fallen = turnback.FALLEN
         self.assertEqual(entry.fidelity.sha256(entry.FIXTURE/'fallen.route'), fallen.route_sha)

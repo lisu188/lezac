@@ -8683,7 +8683,7 @@ if(BUILD_TESTING)
             TIMEOUT 600 LABELS "level5;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level5_turnback_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level5_turnback.py replay
-                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level5_turnback_out)
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level5_turnback_out --descent)
         set_tests_properties(natural_level5_turnback_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 600 LABELS "level5;campaign;original;fullframe;natural-route")

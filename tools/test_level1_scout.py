@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import tempfile
 import unittest
 
 import level1_fidelity as fidelity
+import natural_route_window
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE: Path | None = None
@@ -37,9 +39,9 @@ class ScoutTests(unittest.TestCase):
         if cls.temp is not None:
             cls.temp.cleanup()
 
-    def scout(self, name, start, route=None, flags=()):
+    def scout(self, name, start, route=None, flags=(), mode="--replay-level1-scout"):
         out = self.root / name
-        command = [str(EXE), "--replay-level1-scout", str(route or self.route), str(out), str(start), *flags]
+        command = [str(EXE), mode, str(route or self.route), str(out), str(start), *flags]
         result = subprocess.run(command, cwd=ROOT,
             env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy",
                      LEZAC_LOAD_JSON_ASSETS="0", LEZAC_LOAD_ORIGINAL_ASSETS="1"),
@@ -89,8 +91,7 @@ class ScoutTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.compare_window(self.full, self.rows, out, start)
 
-    def test_original_intro_and_result_observers(self):
-        route = self.root / "original-prelude.route"
+    def original_prelude_route(self, route):
         settings, events = fidelity.read_route(self.route)
         events[1] = [{"action": "up", "key": "1"}]
         del events[2]
@@ -99,6 +100,10 @@ class ScoutTests(unittest.TestCase):
         for tick, items in sorted(events.items()):
             lines.extend(f"event {tick} {item['action']} {item['key']}" for item in items)
         route.write_text("\n".join([*lines, "end"]) + "\n", encoding="ascii")
+        return route
+
+    def test_original_intro_and_result_observers(self):
+        route = self.original_prelude_route(self.root / "original-prelude.route")
         full = self.root / "original-full"
         fidelity.record(EXE, ROOT, route, full, original_intro_wait=True, result_reels=True, result_typing=True)
         out, result = self.scout("original-window", 12, route,
@@ -107,6 +112,52 @@ class ScoutTests(unittest.TestCase):
         self.compare_window(full, list(fidelity.trace_rows(full)), out, 12)
         for name in ("result_reels.jsonl", "result_typing.jsonl"):
             self.assertEqual((out / name).read_bytes(), (full / name).read_bytes())
+
+    def test_hud_window_requires_live_flags_only_at_observed_boundaries(self):
+        case = self.root / "hud-window"
+        case.mkdir()
+        route = self.original_prelude_route(case / "route.txt")
+        settings, events = fidelity.read_route(route)
+        first = settings["ticks"] - 1
+        args = (first, route, ("--original-intro-wait",))
+        stock, result = self.scout("hud-control", *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        observed, result = self.scout("hud-window/run", *args, mode="--replay-level1-hud-scout")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        trace = observed / "trace.jsonl"
+        read = lambda path: [fidelity.strict_json(line) for line in path.read_text().splitlines()]
+        standard = read(stock / "trace.jsonl")
+        expected = {}
+        for row in standard[1:-1]:
+            if row["phase"] in ("present", "post_update"):
+                want = dict(state=row["state"])
+                if row["phase"] == "present":
+                    pixels = fidelity.read_ppm(stock / row["frame"])
+                    want["rgb_sha256"] = hashlib.sha256(pixels).hexdigest()
+                expected[row["tick"], row["phase"]] = want
+        def verify(rows, oracle):
+            trace.write_text("\n".join(map(json.dumps, rows)) + "\n")
+            return natural_route_window.compare_window(case, first=first, last=settings["ticks"],
+                settings=settings, events=events, expected=expected, asset_root=ROOT,
+                compare_state=lambda state, want: self.assertEqual(state, want["state"]), hud_completion=oracle)
+        flagged = read(trace)
+        oracle = lambda tick: [0, 0]
+        self.assertEqual(verify(flagged, oracle)["boundaries"], 4)
+        self.assertEqual(verify(standard, None)["frames"], 2)
+        for rows, mode in ((standard, oracle), (flagged, None)):
+            with self.assertRaisesRegex(fidelity.EvidenceError, "header differs"):
+                verify(rows, mode)
+        for i, key, value in ((0, "hud_completion_source", "inferred"), (1, "hud_completion", [0, 0]),
+                              (2, "hud_completion", None), (3, "hud_completion", [0, 0]),
+                              (4, "hud_completion", [False, 0])):
+            changed = flagged.copy()
+            changed[i] = dict(changed[i])
+            if value is None:
+                del changed[i][key]
+            else:
+                changed[i][key] = value
+            with self.subTest(row=i), self.assertRaises(fidelity.EvidenceError):
+                verify(changed, oracle)
 
     def test_invalid_window_and_flags_create_no_output(self):
         cases = [(start, ()) for start in (0, -1, 181, 20001, "1.0", "+1", "", "4294967296")]

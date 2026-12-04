@@ -61,6 +61,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -144,6 +145,8 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
     }
 }
 
+
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion };
 
 class App {
     GameplayServices gameplayServices() {
@@ -251,8 +254,9 @@ public:
     }
     void debugLevel1Replay(const std::string& routePath, const std::string& outDir, bool originalIntroWait = false,
                            bool captureResultReels = false, bool captureResultTyping = false,
-                           uint32_t scoutStartTick = 0, bool captureOwnedActors = false) {
+                           uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
+        const bool captureOwnedActors = detail == ReplayDetail::OwnedActors;
         const auto route = trace::readRoute(routePath);
         if (scoutStartTick > route.ticks)
             throw std::runtime_error("level1 scout start exceeds route end");
@@ -343,6 +347,8 @@ public:
             header["actor_storage_mode"] = trace::quote("production-owned");
             header["legacy_actor_seed_adapter"] = "false";
         }
+        if (detail == ReplayDetail::HudCompletion)
+            header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
         randomSeed_ = route.seed;
@@ -366,6 +372,11 @@ public:
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
                 {"time_ms", std::to_string(replayMilliseconds_)}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
+            if (detail == ReplayDetail::HudCompletion &&
+                (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
+                row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
+                                                       presentation_.hudDestructionComplete()});
+            }
             if (frame) {
                 ++retainedFrames;
                 const std::string name = trace::frameName(tick);
@@ -30126,14 +30137,15 @@ int lezac::app::runApplication(int argc, char** argv) {
         // Direct seeded records in historical diagnostics are not constructors.
         // The owned-storage scout and lifecycle regression do not use this adapter.
         const bool ownedScout = argc > 1 && std::string(argv[1]) == "--replay-level1-owned-scout";
+        const bool hudScout = argc > 1 && std::string_view(argv[1]) == "--replay-level1-hud-scout";
         if (argc > 1 && (std::string(argv[1]).rfind("--debug-", 0) == 0 ||
             (std::string(argv[1]).rfind("--replay-", 0) == 0 && !ownedScout) ||
             std::string(argv[1]) == "--capture-frame-sequence" || std::string(argv[1]) == "--smoke-controls"))
             app.enableLegacyActorSeeds();
         if (argc > 1 && (std::string(argv[1]) == "--replay-level1" ||
-                         std::string(argv[1]) == "--replay-level1-scout" || ownedScout)) {
-            const bool scout = std::string(argv[1]) == "--replay-level1-scout" || ownedScout;
-            const char* usage = "usage: --replay-level1 ROUTE OUTPUT_DIR [--original-intro-wait [--result-reels] [--result-typing]]; --replay-level1-scout and --replay-level1-owned-scout add START_TICK before the optional flags";
+                         std::string(argv[1]) == "--replay-level1-scout" || ownedScout || hudScout)) {
+            const bool scout = std::string(argv[1]) == "--replay-level1-scout" || ownedScout || hudScout;
+            const char* usage = "usage: --replay-level1 ROUTE OUTPUT_DIR [--original-intro-wait [--result-reels] [--result-typing]]; --replay-level1-scout, --replay-level1-owned-scout and --replay-level1-hud-scout add START_TICK before the optional flags";
             const int firstFlag = scout ? 5 : 4;
             if (argc < firstFlag || argc > firstFlag + 3 ||
                 (argc > firstFlag && std::string(argv[firstFlag]) != "--original-intro-wait"))
@@ -30147,7 +30159,9 @@ int lezac::app::runApplication(int argc, char** argv) {
                 else if (flag == "--result-typing" && !typing) typing = true;
                 else throw std::runtime_error(usage);
             }
-            app.debugLevel1Replay(argv[2], argv[3], argc > firstFlag, reels, typing, scoutStartTick, ownedScout);
+            const auto detail = ownedScout ? ReplayDetail::OwnedActors :
+                                hudScout ? ReplayDetail::HudCompletion : ReplayDetail::Standard;
+            app.debugLevel1Replay(argv[2], argv[3], argc > firstFlag, reels, typing, scoutStartTick, detail);
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--validate") {

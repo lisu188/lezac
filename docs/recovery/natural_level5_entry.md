@@ -309,9 +309,19 @@ DOS captures. The exporter checks each capture's route identity, the four
 prior score reels and matching original rows on its overlap. Only the
 161, 545 and 264 new rows respectively are stored. The final tail adds the
 original HUD cache, two completion flags and live collapse count to each
-presentation and post-update state. The unchanged native trace exposes the
-cache, collapse count and whether an outro is active; it does not expose
-the two DOS latch bytes. Do not equate exceeding 643 credits with a clear.
+presentation and post-update state. The ordinary scout trace still exposes
+the cache, collapse count and outro state. The fallen-object and demolition
+replays additionally select `--replay-level1-hud-scout`. At presentation
+and post-update only, it records the two live C++ presentation flags as
+`hud_completion: [all_objects, destruction]`. These are not inferred from
+the number of pickups, credits or displayed percentage.
+
+The original exporter checks DS:79C5 and DS:79C6 directly in the pinned
+snapshots. On the pickup route the pair first changes from [0,0] to [1,0]
+at presentation 14347, one tick after the award. On the demolition route it
+first becomes [0,1] at presentation 15263, 21 ticks after the credit
+threshold is crossed. The two replays cover 485 and 971 frames respectively,
+with two samples per frame. Neither route observes [1,1] or a level clear.
 
 WSL REA/Ghidra matched the shipped destruction-flag comparison and write
 at 1000:3218..3244 (45 bytes) and the results gate at 1000:8283..8297

@@ -1,4 +1,4 @@
-"""Original live debris and collapse records on the fallen-object replay."""
+"""Original live record fingerprints for the Level 5 pickup routes."""
 import gzip
 import hashlib
 import struct
@@ -42,13 +42,27 @@ def read_reference(directory):
     return raw
 
 
-def check(state, tick, phase, reference):
-    require(FIRST <= tick <= LAST and phase in PHASES, 'outside fallen queue window')
+def cpp_digest(tick, phase, state):
     debris = b''.join(DEBRIS.pack(*row) for row in state['debris'])
     # Trace coordinates, unflagged word and cell count are derived. All 15
     # stored bytes, including both phases and the two subpixels, are below.
     collapse = b''.join(COLLAPSE.pack(r[2], r[3], r[5], r[6], r[7], r[8], r[9],
                                       r[12], r[10], r[11], r[13]) for r in state['collapse'])
+    return fingerprint(tick, phase, debris, collapse)
+
+
+def check(state, tick, phase, reference):
+    require(FIRST <= tick <= LAST and phase in PHASES, 'outside fallen queue window')
     offset = 32 * (len(PHASES) * (tick - FIRST) + PHASES.index(phase))
-    require(fingerprint(tick, phase, debris, collapse) == reference[offset:offset+32],
+    require(cpp_digest(tick, phase, state) == reference[offset:offset+32],
             f'{tick} {phase}: live debris or collapse records differ')
+
+
+# The queue digest binds tick, phase, counts and occupied bytes. The original
+# flame projection excludes the retained word at +2 and all unoccupied slots.
+EASTERN_RECORDS_SHA = '781ae966d47ddd3b37ffbf44e9e26de59ac8ec804782c75b7a54ea35b0b7e2dd'
+FLAME = struct.Struct('<HbbbbBBBB')
+
+
+def eastern_sample(queue_digest, flames):
+    return queue_digest + bytes([len(flames)]) + b''.join(FLAME.pack(*row) for row in flames)

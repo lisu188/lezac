@@ -14,7 +14,7 @@ entry = turnback.entry
 
 class TurnbackTest(unittest.TestCase):
     def test_live_hud_flags_have_independent_delayed_edges(self):
-        for segment, edge, enabled in ((turnback.FALLEN, 14347, [1,0]),
+        for segment, edge, enabled in ((turnback.FALLEN, 14347, [1,0]), (turnback.EASTERN_EIGHTH, 14935, [1,0]),
                                        (turnback.WEST_THRESHOLD, 15263, [0,1])):
             oracle = turnback.hud_completion_oracle(segment)
             for tick, flags in ((edge-1,[0,0]), (edge,enabled), (edge+1,enabled)):
@@ -27,6 +27,58 @@ class TurnbackTest(unittest.TestCase):
                                 self.assertRaisesRegex(entry.fidelity.EvidenceError, f'{tick} {phase}'):
                             check_hud_completion(wrong, oracle(tick), tick, phase)
         self.assertIsNone(turnback.hud_completion_oracle(turnback.WEST))
+
+    def test_eastern_eighth_collects_a_new_tile_without_a_clear(self):
+        segment = turnback.EASTERN_EIGHTH
+        route = entry.FIXTURE / 'eastern-eighth.route'
+        self.assertEqual(entry.fidelity.sha256(route), segment.route_sha)
+        settings, inputs = entry.fidelity.read_route(route)
+        old, prior = entry.fidelity.read_route(entry.FIXTURE / 'falling-floor.route')
+        self.assertEqual(settings, dict(old,ticks=14948))
+        self.assertEqual({t:v for t,v in inputs.items() if t<14455}, prior)
+        rows = turnback.reference(segment)
+        self.assertEqual(rows[:2185], turnback.reference(turnback.FALLING_FLOOR))
+        self.assertEqual(entry.FIRST + turnback.replay_offset(segment), 14455)
+        tail = rows[2185:]
+        self.assertEqual([(r['index']+12270,r['present']['collected'],r['post_update']['collected'])
+                          for r in tail if r['present']['collected'] != r['post_update']['collected']], [(14934,7,8)])
+        pair = rows[14934-entry.FIRST]
+        self.assertEqual([(pair[ph]['health'],pair[ph]['score'],pair[ph]['destroyed'])
+                          for ph in ('present','post_update')], [(6,72940,489),(6,73440,489)])
+        self.assertEqual([tail[-1]['post_update'][k] for k in ('collected','destroyed','health')], [8,489,6])
+        before = bytearray(110*62)
+        before[54*110+37] = before[57*110+99] = 107
+        after = before.copy()
+        after[57*110+99] = 0
+        turnback.check_lower_tiles(before,after,cell=(99,57))
+        for wrong in ((37,54),(100,57)):
+            with self.assertRaises(entry.fidelity.EvidenceError):
+                turnback.check_lower_tiles(before,after,cell=wrong)
+
+    def test_eastern_record_sample_binds_phase_queue_and_live_flames(self):
+        q = turnback.queues
+        tick, phase = 14896, 'post_update'
+        ds = bytearray(65536)
+        struct.pack_into('<H', ds, 0x2076, 1)
+        struct.pack_into('<HH', ds, 0x207e, 200, 0)
+        debris = [6369,65469,-42,42,-98,98,3,107,0]
+        q.DEBRIS.pack_into(ds, 0x292b, *debris)
+        struct.pack_into('<H2xbbbbBBB', ds, 0x2093+11, 6369,-3,4,-5,6,7,117,1)
+        ds[0x78d6] = 9
+        orig = q.eastern_sample(q.original_digest(tick,phase,ds), turnback.flames.native_flames(ds))
+        state = dict(debris=[debris], collapse=[], flames=[[6369,-3,4,-5,6,7,117,1,9]])
+        def pack(t, ph, s):
+            return q.eastern_sample(q.cpp_digest(t, ph, s), turnback.flames.cpp_flames(s))
+        self.assertEqual(pack(tick,phase,state), orig)
+        for field in range(9):
+            row = state['flames'][0].copy()
+            row[field] ^= 1
+            with self.subTest(field=field):
+                self.assertNotEqual(pack(tick,phase,dict(state,flames=[row])), orig)
+        self.assertNotEqual(pack(tick+1,phase,state), orig)
+        self.assertNotEqual(pack(tick,'present',state), orig)
+        self.assertNotEqual(pack(tick,phase,dict(state,debris=[])), orig)
+        self.assertNotEqual(pack(tick,phase,dict(state,flames=[])), orig)
 
     def test_demolition_continuation_keeps_input_and_dos_overlaps(self):
         for parent, child, shared in ((turnback.FALLEN, turnback.FALLING_FLOOR, 14294),

@@ -12,6 +12,40 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_lower_pickup_forks_before_demolition(self):
+        source = entry.FIXTURE / 'lower.route'
+        self.assertEqual(entry.fidelity.sha256(source), turnback.LOWER.route_sha)
+        settings, inputs = entry.fidelity.read_route(source)
+        old_settings, old = entry.fidelity.read_route(entry.FIXTURE / 'east.route')
+        self.assertEqual(settings, dict(old_settings, ticks=13704))
+        self.assertEqual({t:v for t,v in inputs.items() if t<=12961},
+                         {t:v for t,v in old.items() if t<=12961})
+        self.assertNotEqual(inputs.get(12962), old.get(12962))
+        rows = turnback.reference(turnback.LOWER)
+        self.assertEqual((len(rows), turnback.replay_offset(turnback.LOWER)), (1434, 690))
+        self.assertEqual(rows[:691], turnback.reference(turnback.EAST)[:691])
+        awards = [(entry.FIRST+i,r['present']['collected'],r['post_update']['collected'])
+                  for i,r in enumerate(rows) if i>=691 and r['present']['collected']!=r['post_update']['collected']]
+        self.assertEqual(awards, [(13677,5,6)])
+        award = rows[13677-entry.FIRST]
+        self.assertEqual([award[ph]['score'] for ph in ('present','post_update')], [67840,68340])
+        final = rows[-1]['post_update']
+        self.assertEqual([final[k] for k in ('collected','destroyed','health','score')], [6,154,8,68540])
+        self.assertEqual(final['inventory'][:2], [199,2])
+
+    def test_lower_pickup_rejects_moved_or_unrelated_cells(self):
+        before = bytearray(110*62)
+        pos = 45*110+56
+        before[pos] = 107
+        after = bytearray(len(before))
+        turnback.check_lower_tiles(before,after)
+        for a,b in [(after,after),(before,before),(before,before[:-1]),(after,before)]:
+            with self.assertRaises(entry.fidelity.EvidenceError):
+                turnback.check_lower_tiles(a,b)
+        after[pos+1] = 107
+        with self.assertRaisesRegex(entry.fidelity.EvidenceError,'lower pickup tile changes'):
+            turnback.check_lower_tiles(before,after)
+
     def test_demolition_route_and_boundaries(self):
         source = entry.FIXTURE / 'demolition.route'
         self.assertEqual(entry.fidelity.sha256(source), turnback.DEMOLITION.route_sha)

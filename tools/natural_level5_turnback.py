@@ -72,6 +72,16 @@ DEMOLITION = Segment(
     'fcadca02ad06bee125cd20976a4b5dc0a4a73680603da6dbec385711b55b41c3',
     parent=EAST,
 )
+LOWER = Segment(
+    'lower',
+    '14012713bc9cd42325a18e3a7e03ee77b94bc18224dfec3ed75e410c4f800b84',
+    '07d1de19914e3accfaf837bc33667cd675655726b15cd14fdf5fa054827811d8',
+    'd053bb482f27670ab7c5be52ccd5dae8ec933d7139a966c9cadb83200908ea1a',
+    691, 692, 1434, 600808,
+    'd004312c9e421313758d692aa09856658a1b7c9aae61591f79ffaa8d4b74214b',
+    'd5bbee85f0186cc0203acd3d222acbb02c21b275260496860f590c1945000930',
+    parent=EAST, replay_from_overlap=True,
+)
 
 
 def prefix():
@@ -130,6 +140,12 @@ def export(source, destination, segment=TURNBACK):
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
+    if segment == LOWER:
+        row = rows[13677 - (12270 + segment.capture_first)]
+        require(12270 + row['index'] == 13677, 'missing lower pickup capture boundary')
+        check_lower_tiles(*(demolition.original_plane(source / f'original-13677-{ph}-tiles.z',
+                                                      110*62, row[ph]['tiles'])
+                            for ph in ('present', 'post_update')))
     raw = (json.dumps(tail, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
     validate(raw, segment)
     with destination.open('xb') as f, gzip.GzipFile(filename='', mode='wb', fileobj=f, mtime=0) as compressed:
@@ -171,11 +187,18 @@ def check_descent_state(state, want):
     entry.check_state(state, want)
 
 
+def tile_changes(before, after):
+    require(len(before) == len(after) == 110*62, 'pickup map dimensions differ')
+    return [(i % 110, i // 110, a, b) for i, (a, b) in enumerate(zip(before, after)) if a != b]
+
+
 def check_east_tiles(before, after):
-    require(len(before) == len(after) == 110*62, 'eastern pickup map dimensions differ')
-    changes = [(i % 110, i // 110, a, b) for i, (a, b) in enumerate(zip(before, after)) if a != b]
-    require(changes == [(24, 28, 71, 0), (25, 28, 0, 71), (63, 28, 107, 0)],
+    require(tile_changes(before, after) == [(24, 28, 71, 0), (25, 28, 0, 71), (63, 28, 107, 0)],
             'eastern pickup simultaneous tile changes differ')
+
+
+def check_lower_tiles(before, after):
+    require(tile_changes(before, after) == [(56, 45, 107, 0)], 'lower pickup tile changes differ')
 
 
 def compare_case(case, segment=TURNBACK):
@@ -186,13 +209,15 @@ def compare_case(case, segment=TURNBACK):
     def check(state, want):
         nonlocal before, floor_start
         checker(state, want)
-        if segment in (EAST, DEMOLITION) and want['tick'] == 12960:
+        east_pickup = segment in (EAST, DEMOLITION) and want['tick'] == 12960
+        lower_pickup = segment == LOWER and want['tick'] == 13677
+        if east_pickup or lower_pickup:
             tiles = bytes.fromhex(state['tiles_hex'])
             if want['phase'] == 'present':
                 before = tiles
             else:
-                require(before is not None, 'missing eastern pickup presentation')
-                check_east_tiles(before, tiles)
+                require(before is not None, 'missing pickup presentation')
+                (check_east_tiles if east_pickup else check_lower_tiles)(before, tiles)
         if segment == DEMOLITION and want['phase'] == 'post_update' and want['tick'] in (demolition.FIRST, demolition.LAST):
             planes = {k:bytes.fromhex(state[k + '_hex']) for k in ('tiles', 'words')}
             if want['tick'] == demolition.FIRST:
@@ -214,6 +239,8 @@ def add_segment_arg(parser):
                        help='follow the eastern fork through the fifth pickup')
     group.add_argument('--demolition', action='store_const', dest='segment', const=DEMOLITION,
                        help='continue the eastern fork through seven destruction updates')
+    group.add_argument('--lower', action='store_const', dest='segment', const=LOWER,
+                       help='pass under the eastern wall and take the sixth objective')
     parser.set_defaults(segment=TURNBACK)
 
 

@@ -12,6 +12,61 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_demolition_continuation_keeps_input_and_dos_overlaps(self):
+        for parent, child, shared in ((turnback.FALLEN, turnback.FALLING_FLOOR, 14294),
+                                      (turnback.FALLING_FLOOR, turnback.EASTERN_DROP, 14455),
+                                      (turnback.EASTERN_DROP, turnback.WEST_THRESHOLD, 15000)):
+            with self.subTest(segment=child.stem):
+                old_route = entry.FIXTURE / (parent.stem + '.route')
+                new_route = entry.FIXTURE / (child.stem + '.route')
+                self.assertEqual(entry.fidelity.sha256(new_route), child.route_sha)
+                settings, new = entry.fidelity.read_route(new_route)
+                old_settings, old = entry.fidelity.read_route(old_route)
+                self.assertEqual(settings, dict(old_settings, ticks=12270+child.tail_last))
+                self.assertEqual({t:v for t,v in old.items() if t<shared}, {t:v for t,v in new.items() if t<shared})
+                self.assertEqual(turnback.reference(child)[:shared-12270], turnback.reference(parent)[:shared-12270])
+                self.assertEqual(entry.FIRST+turnback.replay_offset(child), 14294)
+
+    def test_threshold_credits_do_not_immediately_complete_level(self):
+        rows = turnback.reference(turnback.WEST_THRESHOLD)
+        at = lambda tick, phase: rows[tick-entry.FIRST][phase]
+        self.assertEqual([(t,at(t,'present')['destroyed'],at(t,'post_update')['destroyed'])
+                          for t in range(15000,15265) if at(t,'present')['destroyed']<643<=at(t,'post_update')['destroyed']],
+                         [(15242,635,645)])
+        self.assertEqual(at(15250,'post_update')['destroyed'],662)
+        for tick in range(15001,15265):
+            for phase in ('present','post_update'):
+                s=at(tick,phase)
+                self.assertEqual((s['collected'],s['health']), (7,8))
+                self.assertEqual(s['threshold_gate']['original_flags'],[0,int(tick>=15263)])
+        self.assertEqual(at(15242,'post_update')['threshold_gate']['hud'],[7,64,64])
+        self.assertEqual(at(15263,'present')['threshold_gate']['hud'],[7,67,67])
+
+    def test_threshold_hud_and_flow_reject_false_clear(self):
+        gate = dict(hud=[7,67,67],collapse=1,original_flags=[0,1])
+        state = dict(hud=[7,67,67],collapse=[[]],progress=[7,662,8,65],flow=[0]*8)
+        turnback.check_threshold_state(state,gate,15264,'present')
+        for change in (dict(hud=[7,64,67]),dict(hud=[7,67,64]),dict(collapse=[]),
+                       dict(progress=[7,662,7,65]),dict(progress=[7,662,8,67]),
+                       dict(flow=[0,0,0,1,0]),dict(flow=[0,0,0,0,1])):
+            with self.subTest(change=change), self.assertRaisesRegex(entry.fidelity.EvidenceError,'threshold HUD'):
+                turnback.check_threshold_state(dict(state,**change),gate,15264,'present')
+
+    def test_dos_threshold_gate_uses_independent_cache_and_flag_bytes(self):
+        ds=bytearray(65536)
+        struct.pack_into('<H',ds,0x2086,8)
+        struct.pack_into('<H',ds,0x208a,7)
+        struct.pack_into('<H',ds,0x2080,25)
+        ds[0x79b3],ds[0x79b5],ds[0x79b6]=65,67,64
+        ds[0x79c6]=1
+        self.assertEqual(turnback.threshold_gate(ds),
+                         dict(hud=[7,64,67],collapse=25,original_flags=[0,1]))
+        for at in (0x2086,0x79b3):
+            bad=ds.copy()
+            bad[at]^=1
+            with self.assertRaisesRegex(entry.fidelity.EvidenceError,'gate settings'):
+                turnback.threshold_gate(bad)
+
     def test_fallen_queue_window_matches_registered_replay(self):
         q = turnback.queues
         self.assertEqual((q.FIRST, q.LAST), (entry.FIRST + turnback.replay_offset(turnback.FALLEN),

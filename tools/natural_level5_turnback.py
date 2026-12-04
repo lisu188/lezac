@@ -102,6 +102,28 @@ FALLEN = Segment(
     '4d2ef414740581b05c3fcb0bb50b2d63d48d59a4f734ff9f065fbec0bbac3dde',
     parent=WEST, replay_from_overlap=True,
 )
+FALLING_FLOOR = Segment(
+    'falling-floor', '83dfa70420e780190f47207f334f1bcf05d16d098dc7869f58326dd06cd1abec',
+    '73f5233ec9f4a082440591591e7404e16542022025191b08be341ad569c25596',
+    '3f830a771f8c7a2685ee8f0ee532ff43350491d524c6988eab8dec372a6c6202',
+    1605, 2025, 2185, 130625, '9b6f3dce700517ebc149192cffb7d61fcc4faf9633bbf00dca495560caca232a',
+    'e92afd7a28fb4667b6b7ca5befc9dd9692f874e3eba79bab0246d22bfc58a3f5',
+    parent=FALLEN, replay_from_overlap=True,
+)
+EASTERN_DROP = Segment(
+    'eastern-drop', '7036ec1c61f36b3d4c01e4dda744900ece265cc5e9e5d8197cbefbc8237ff2b6',
+    'd64b7129f77c7afe7618ef117080956457df1ef873e974ef32c783fd05d7cfd9',
+    '5c1d8c4c66df46351d101273e4afc30e5a71f8528a6da2935b3e016bb59a2652',
+    2185, 2186, 2730, 440920, '2b51707e47e1ff97ffd07c0268a3c7801e9f903bab2ff0529490d5fc97b52c7e',
+    'b3f632b7acbc471937d1c32d3e113c93257b1d3c027f6f4a02e0babde203d23b', parent=FALLING_FLOOR,
+)
+WEST_THRESHOLD = Segment(
+    'west-threshold', 'a93b3aa1b026189a32e11fd4dea5004418c3127cf7b6471eb410fa6bcd6252e4',
+    'a98f4614aa8c709ced49c8560f18eb940d548f03e2990a3bc52c28033b1549a7',
+    '5e7ebe6a9bbe87cb4505b3a7c34aaa8675520c5b2d0e0f9b828d6a565b8276ee',
+    2730, 2731, 2994, 250691, '1e30323b0753f18e0df6aa9c05f6a68311bc4c527922fc05a4719a66e69218dc',
+    '5564a51febb4aef1fad4253021e457c2e6b1817a1941bb9a1d977db8c1f11dc9', parent=EASTERN_DROP,
+)
 FALL_PATH = {14276: (38,48), 14328: (38,48), 14336: (38,50), 14344: (38,54), 14345: (38,54)}
 
 
@@ -118,7 +140,15 @@ def validate(raw, segment=TURNBACK):
     return tail
 
 
-def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False):
+def threshold_gate(ds):
+    word = lambda at: int.from_bytes(ds[at:at+2], 'little')
+    require(len(ds) == 65536 and word(0x2086) == 8 and ds[0x79B3] == 65,
+            'Level 5 DOS gate settings differ')
+    return dict(hud=[word(0x208A), ds[0x79B6], ds[0x79B5]], collapse=word(0x2080),
+                original_flags=list(ds[0x79C5:0x79C7]))
+
+
+def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=()):
     # Player 1's original actor is at DS:1B88: idle byte +2, drop countdown word +14.
     archive = source / 'private-level5-entry.zip'
     with archive.open('rb') as f:
@@ -138,6 +168,8 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False):
                         'turnback DOS snapshot boundary differs')
                 state['idle_ticks'] = data[0x1B8A]
                 state['drop_ticks'] = int.from_bytes(data[0x1B96:0x1B98], 'little')
+                if row['index'] in gate_indices:
+                    state['threshold_gate'] = threshold_gate(data)
 
 
 def export(source, destination, segment=TURNBACK):
@@ -160,7 +192,11 @@ def export(source, destination, segment=TURNBACK):
         # A fork inside an already instrumented parent must also match both
         # original motion counters on its shared boundary.
         motion_overlap = [r for r, old in zip(rows, overlap) if 'idle_ticks' in old['present']]
-        add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN)
+        gate_indices = {r['index'] for r in overlap if 'threshold_gate' in r['present']}
+        if segment == WEST_THRESHOLD:
+            gate_indices.update(r['index'] for r in tail)
+        add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN,
+                         gate_indices=gate_indices)
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
@@ -216,11 +252,21 @@ def run_case(exe, case, segment=TURNBACK):
 def check_descent_state(state, want):
     if want['tick'] > entry.PICKUP_LAST:
         fields = want['projection'].copy()
+        if 'threshold_gate' in fields:
+            check_threshold_state(state, fields.pop('threshold_gate'), want['tick'], want['phase'])
         require('idle_ticks' in fields and 'drop_ticks' in fields and
                 [fields.pop('idle_ticks'), fields.pop('drop_ticks')] == state['players'][0]['sprite'][2:4],
                 f"{want['tick']} {want['phase']}: Level 5 idle/drop counters differ")
         want = dict(want, projection=fields)
     entry.check_state(state, want)
+
+
+def check_threshold_state(state, gate, tick, phase):
+    # The stock trace exposes the HUD cache and flow, not the two original
+    # latch bytes. Test their observed transition separately in the DOS fixture.
+    require(state['hud'][:3] == gate['hud'] and len(state['collapse']) == gate['collapse'] and
+            state['progress'][2:4] == [8, 65] and state['flow'][3:5] == [0, 0],
+            f'{tick} {phase}: threshold HUD, collapse count or gameplay flow differs')
 
 
 def tile_changes(before, after):
@@ -309,6 +355,12 @@ def add_segment_arg(parser):
                        help='turn west and take the seventh objective')
     group.add_argument('--fallen', action='store_const', dest='segment', const=FALLEN,
                        help='take the eighth objective during the lower-room collapse')
+    group.add_argument('--falling-floor', action='store_const', dest='segment', const=FALLING_FLOOR,
+                       help='leave the eighth object in the falling floor')
+    group.add_argument('--eastern-drop', action='store_const', dest='segment', const=EASTERN_DROP,
+                       help='reach the second available object and 531 destruction credits')
+    group.add_argument('--west-threshold', action='store_const', dest='segment', const=WEST_THRESHOLD,
+                       help='return west and exceed the destruction requirement with seven pickups')
     parser.set_defaults(segment=TURNBACK)
 
 

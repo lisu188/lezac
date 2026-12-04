@@ -289,6 +289,43 @@ bytes across the window. The DOS exporter checks the fingerprints against
 the private archive; the replay constructs them independently from C++ fields.
 No inactive slots, flame records or other routes are covered by this check.
 
+### Western demolition threshold, without a level clear
+
+This route does **not** take the falling eighth object. The falling-floor
+capture and the pickup route first differ in input at tick 14294; that frame
+is still shared. Continuing the no-pickup route reaches 316 credits at 14455.
+A second eastern objective appears at (102,57) at 14964, but the collected
+count stays at seven. By 15000 the player has 531 credits and 8 HP. The
+route then returns west through the portal and spends one Small charge.
+Credits go from 635 to 645 at tick 15242 and reach 662 at 15250. At 15264
+the player is at (266,296) with 8 HP, seven objects and 195 Small charges.
+The display still reads 64% when the counter crosses. At presentation on
+15263 it reaches 67% and the original sets the destruction flag; the
+objective flag stays off. There is no results screen or Level 6 entry.
+
+The registered replay starts from Level 1 and compares every frame from
+14294 through 15264, including both joins between the three independent
+DOS captures. The exporter checks each capture's route identity, the four
+prior score reels and matching original rows on its overlap. Only the
+161, 545 and 264 new rows respectively are stored. The final tail adds the
+original HUD cache, two completion flags and live collapse count to each
+presentation and post-update state. The unchanged native trace exposes the
+cache, collapse count and whether an outro is active; it does not expose
+the two DOS latch bytes. Do not equate exceeding 643 credits with a clear.
+
+WSL REA/Ghidra matched the shipped destruction-flag comparison and write
+at 1000:3218..3244 (45 bytes) and the results gate at 1000:8283..8297
+(21 bytes). The latter tests DS:79C5 and DS:79C6, then requires the word
+at DS:2080 to be zero. These instruction windows are a static check; the
+per-frame timing comes from the original capture.
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$FLOOR_CAPTURE" "$NEW_FLOOR" --falling-floor
+python3 -B tools/natural_level5_turnback.py export "$EAST_CAPTURE" "$NEW_EAST" --eastern-drop
+python3 -B tools/natural_level5_turnback.py export "$WEST_CAPTURE" "$NEW_WEST" --west-threshold
+ctest --test-dir build --output-on-failure -R '^natural_level5_(west_threshold_original|turnback_fixture)$'
+```
+
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --fallen
 ctest --test-dir build --output-on-failure -R '^natural_level5_(fallen_original|turnback_fixture)$'

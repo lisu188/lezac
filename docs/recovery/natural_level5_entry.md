@@ -98,3 +98,35 @@ ctest --test-dir build --output-on-failure -R '^natural_level5_turnback_(origina
 The private Level 5 archive contains 476 full DS snapshots. Its SHA-256 is
 `4f6c367306dae25b6956e80712403b93537dc895e4e6d4868e17b5e3b2020282`.
 No raw snapshots, screenshots or game executable are part of this fixture.
+
+### Descent to the fourth pickup
+
+The registered turnback replay now follows the same inputs through tick 12508,
+then continues through tick 12936. It checks all 666 Level 5 images, both
+mapped states per tick, and the same 176 earlier score-reel samples.
+The standalone `replay` without `--descent` still checks the shorter route.
+
+| Tick | Tile removed | Score before | Score after | Objectives |
+| ---: | --- | ---: | ---: | ---: |
+| 12726 | (33,21), 0x6B | 59540 | 60040 | 3/8 |
+| 12783 | (22,19), 0x6B | 60140 | 60640 | 4/8 |
+
+Two independent DOS runs agreed on the 225 overlapping rows from 12508
+through 12732. Across the 428 new ticks, each unmodified Windows and Linux
+C++ replay matched all 320x200 pixels and all 856 mapped DOS states. At
+12936 the player had 16 HP, 77 destroyed cells and 60640 points. Level 5
+was still in progress.
+
+The new rows include player one's idle byte (DS:1B8A) and drop countdown
+word (DS:1B96), read at presentation and after update. The idle byte wraps
+from 255 to 0 at tick 12721; the two drops beginning at ticks 12711 and
+12726 have post-update countdowns 3, 2, 1, 0. No C++ output enters the
+fixture generator. To reproduce the new tail from the closed DOS capture:
+
+```sh
+python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --descent
+```
+
+The exporter verifies the private archive of 858 snapshots before reading
+the counters. Its SHA-256 is
+`08c13d736f303f8c995a9acb87dce9c66227e6984e1562887a9e2aa4f51773e5`.

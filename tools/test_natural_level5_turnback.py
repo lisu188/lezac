@@ -12,6 +12,35 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_west_reuses_only_verified_lower_prefix(self):
+        source = entry.FIXTURE / 'west.route'
+        self.assertEqual(entry.fidelity.sha256(source), turnback.WEST.route_sha)
+        settings, inputs = entry.fidelity.read_route(source)
+        old_settings, old = entry.fidelity.read_route(entry.FIXTURE / 'lower.route')
+        self.assertEqual(settings, dict(old_settings, ticks=13896))
+        self.assertEqual({t:v for t,v in inputs.items() if t<=13681}, {t:v for t,v in old.items() if t<=13681})
+        self.assertNotEqual(inputs.get(13682), old.get(13682))
+        rows = turnback.reference(turnback.WEST)
+        self.assertEqual(rows[:1411], turnback.reference(turnback.LOWER)[:1411])
+        self.assertEqual((len(rows),turnback.replay_offset(turnback.WEST)), (1626,1410))
+        awards = [(entry.FIRST+i,r['present']['collected'],r['post_update']['collected'])
+                  for i,r in enumerate(rows) if i>=1411 and r['present']['collected']!=r['post_update']['collected']]
+        self.assertEqual(awards, [(13875,6,7)])
+        pickup = rows[13875-entry.FIRST]
+        self.assertEqual([pickup[ph]['score'] for ph in ('present','post_update')], [69340,69840])
+        self.assertEqual([rows[-1]['post_update'][k] for k in ('collected','destroyed','health','score')], [7,154,8,70640])
+
+    def test_west_requires_the_western_cell(self):
+        before = bytearray(110*62)
+        before[48*110+29] = 107
+        after = bytearray(len(before))
+        turnback.check_lower_tiles(before,after,cell=(29,48))
+        with self.assertRaises(entry.fidelity.EvidenceError):
+            turnback.check_lower_tiles(before,after,cell=(56,45))
+        after[48*110+38] = 107
+        with self.assertRaises(entry.fidelity.EvidenceError):
+            turnback.check_lower_tiles(before,after,cell=(29,48))
+
     def test_lower_pickup_forks_before_demolition(self):
         source = entry.FIXTURE / 'lower.route'
         self.assertEqual(entry.fidelity.sha256(source), turnback.LOWER.route_sha)

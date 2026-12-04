@@ -11,17 +11,36 @@ completion flags are set and the collapse queue is empty. The player has
 The original enters Level 5 at native frame 9847 with RNG 2963948926. The first
 playable update is native frame 9848 (port route tick 12271); the player is at
 (312, 264), has 57640 points, and still has the same health and Medium charges.
-Level 5 itself is not cleared.
+Level 5 itself is not cleared. The first-objective continuation uses one Small
+charge followed by rightward movement and a jump. At tick 12337 the original
+consumes tile 0x6B at column 47, row 24. The count changes from zero to one
+and the score rises from 57640 to 58140. Destruction advances to 2, 4 and 18
+at ticks 12431, 12477 and 12505; it is not credited at the pickup itself.
+At tick 12508 the player is at (370, 208), with 16 health, 58340 points,
+199 Small charges and five Medium charges. The next clear requires eight
+objectives and 643 destruction credits.
 
 ## What is compared
 
 - The permanent test replays the full input prefix from the menu. It checks
   42, 34, 58 and 42 ordered score-reel samples for Levels 1-4 respectively
   (score, phase and RNG; not result-screen pixels).
-- At ticks 12271-12278 it compares all eight 320x200 RGB presentations, both
-  mapped states per frame and all 32 ordered C++ checkpoints. Mapped state
+- The registered CTest compares ticks 12271-12508: all 238 full 320x200 RGB
+  presentations, 476 mapped states and 952 ordered C++ checkpoints. Mapped state
   includes the native counter, RNG, player motion and fractional carry, health,
   inventory, score, objective and destruction counters, and both map planes.
+- The original eight entry rows are unchanged. A new complete DOS replay
+  reproduced them and the earlier score reels; its compressed public fixture
+  contains **only the next 230 rows**. The first pickup capture's Level 5
+  DS archive was retained privately (SHA-256
+  `5b973350f4a0da78ca11307a0167a8afc3cf86d06b40fa86c34d4d802dac5ed2`).
+  To run just the old eight-frame regression, invoke the Python replay without
+  `--first-objective`.
+- A separate WSL REA/Ghidra check matched 79 bytes in four original
+  instruction ranges, including the score lookup, tile consumption and the
+  conditional increment of the objective count at `1000:6D71`. This is a
+  static byte check corroborated by the observed state change, not a CPU
+  trace of every instruction on that tick.
 - Separately, the private Linux and Windows replays matched DOS across the
   181-frame Level 4 gate window, ticks 11290-11470. This window is **not**
   rechecked by the new CTest. Independent DOS runs produced identical gate

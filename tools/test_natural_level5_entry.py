@@ -9,6 +9,22 @@ from export_natural_level5_entry import export
 
 
 class EntryTest(unittest.TestCase):
+    def test_first_objective_route_and_observed_changes(self):
+        prefix, old = entry.fidelity.read_route(entry.FIXTURE / 'entry.route')
+        path = entry.FIXTURE / 'first-objective.route'
+        settings, inputs = entry.fidelity.read_route(path)
+        self.assertEqual(entry.fidelity.sha256(path), entry.PICKUP_ROUTE_SHA)
+        self.assertEqual(settings, dict(prefix, ticks=entry.PICKUP_LAST))
+        self.assertEqual({t: ev for t, ev in inputs.items() if t < entry.LAST}, old)
+        rows = entry.entry_reference()['entry'] + entry.pickup_tail()
+        changes = [(entry.FIRST+i, r['post_update']['collected'], r['post_update']['destroyed'])
+                   for i, r in enumerate(rows) if i == 0 or any(r['post_update'][k] != rows[i-1]['post_update'][k]
+                   for k in ('collected', 'destroyed'))]
+        self.assertEqual(changes, [(12271, 0, 0), (12337, 1, 0), (12431, 1, 2), (12477, 1, 4), (12505, 1, 18)])
+        pickup = rows[12337-entry.FIRST]
+        self.assertEqual([pickup[h]['score'] for h in ('present', 'post_update')], [57640, 58140])
+        self.assertEqual(rows[-1]['post_update']['health'], 16)
+
     def test_closed_original_inputs_only(self):
         self.assertEqual(entry.fidelity.sha256(entry.FIXTURE / 'original.json'), entry.FIXTURE_SHA)
         with tempfile.TemporaryDirectory() as temp:

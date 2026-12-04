@@ -1,5 +1,6 @@
 """Replay the natural Level 4 clear, score reels and first eight Level 5 frames."""
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -17,6 +18,9 @@ FIXTURE = ROOT / 'tests/fixtures/natural_level5_entry'
 ROUTE_SHA = '4fc015bdc9a3a24e970d86d9fd4eac29e01032c0fd7a5e611f1c77f9679f367d'
 FIXTURE_SHA = '2b2ed4e848a3cce51723dbd159345d938496f1f77432fdaf417e416feca57f8d'
 FIRST, LAST = 12271, 12278
+PICKUP_LAST = 12508
+PICKUP_ROUTE_SHA = 'bd69877679af0f47677c796a4a86edf97dc815fa947efd5cd4e123d7efc59c53'
+PICKUP_TAIL_SHA = '8bbd71d456d8bc376927693f60041becb381056b7b7ac7c060034a4e3799d7db'
 require = fidelity.require
 
 
@@ -35,10 +39,10 @@ def check_state(state, want):
             projection(state) == want['projection'], f"{want['tick']} {want['phase']}: Level 5 state differs")
 
 
-def run_case(exe, case):
+def run_case(exe, case, first_objective=False):
     route = case / 'route.txt'
-    shutil.copyfile(FIXTURE / 'entry.route', route)
-    require(fidelity.sha256(route) == ROUTE_SHA, 'Level 5 campaign input differs')
+    shutil.copyfile(FIXTURE / ('first-objective.route' if first_objective else 'entry.route'), route)
+    require(fidelity.sha256(route) == (PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA), 'Level 5 campaign input differs')
     runtime = case / 'assets'
     runtime.mkdir()
     assets = read_canonical_assets(ROOT)
@@ -76,29 +80,44 @@ def check_reels(path, sequences):
     return sizes
 
 
-def compare_case(case):
+def entry_reference():
     raw = (FIXTURE / 'original.json').read_bytes()
     require(hashlib.sha256(raw).hexdigest() == FIXTURE_SHA, 'Level 5 DOS fixture fingerprint differs')
     data = fidelity.strict_json(raw.decode('ascii'))
     require(data['schema'] == 'lezac.natural-level5-entry.v1' and data['route_sha256'] == ROUTE_SHA and data['original_only'] is True and
             data['whole_game_claim'] is False and data['handoff'] == [4, 5] and
             [r['index'] for r in data['entry']] == list(range(1, 9)), 'Level 5 original manifest differs')
+    return data
+
+
+def pickup_tail():
+    with gzip.open(FIXTURE / 'first-objective.json.gz', 'rb') as stream:
+        raw = stream.read(170815)
+    require(len(raw) == 170814 and hashlib.sha256(raw).hexdigest() == PICKUP_TAIL_SHA, 'Level 5 pickup fixture differs')
+    rows = fidelity.strict_json(raw.decode('ascii'))
+    require([r['index'] for r in rows] == list(range(9, PICKUP_LAST-FIRST+2)), 'Level 5 pickup extent differs')
+    return rows
+
+
+def compare_case(case, first_objective=False):
+    data = entry_reference()
+    rows = data['entry'] + (pickup_tail() if first_objective else [])
     expected = {(FIRST+i, phase): dict(tick=FIRST+i, phase=phase, projection=r[phase], rgb_sha256=r['rgb'])
-                for i, r in enumerate(data['entry']) for phase in ('present', 'post_update')}
-    require(fidelity.sha256(case / 'route.txt') == ROUTE_SHA, 'replayed route differs')
+                for i, r in enumerate(rows) for phase in ('present', 'post_update')}
+    require(fidelity.sha256(case / 'route.txt') == (PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA), 'replayed route differs')
     settings, events = fidelity.read_route(case / 'route.txt')
-    result = compare_window(case, first=FIRST, last=LAST, settings=settings, events=events,
+    result = compare_window(case, first=FIRST, last=PICKUP_LAST if first_objective else LAST, settings=settings, events=events,
                             expected=expected, asset_root=ROOT, compare_state=check_state)
     result['result_reels_by_level'] = check_reels(case / 'run/result_reels.jsonl', data['score_reels'])
     return result
 
 
-def replay(exe, out):
+def replay(exe, out, first_objective=False):
     out.mkdir(parents=True, exist_ok=True)
     case = Path(tempfile.mkdtemp(prefix='level5-entry-', dir=out.resolve()))
     try:
-        run_case(exe, case)
-        result = compare_case(case)
+        run_case(exe, case, first_objective)
+        result = compare_case(case, first_objective)
     except Exception as error:
         (case / 'failure.json').write_text(json.dumps(dict(status='failed', error=str(error))), encoding='utf-8')
         raise RuntimeError(f'Level 5 evidence retained at {case}: {error}') from error
@@ -110,5 +129,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--first-objective', action='store_true', help='also compare the first pickup and ensuing collapse')
     args = parser.parse_args()
-    print(json.dumps(replay(args.exe, args.out), sort_keys=True))
+    print(json.dumps(replay(args.exe, args.out, args.first_objective), sort_keys=True))

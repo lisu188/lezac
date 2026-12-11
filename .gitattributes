@@ -1,6 +1,7 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.route text eol=lf
+tests/fixtures/natural_level6_entry/original.json.gz binary
 tools/original_interrupt_probe/** text eol=lf
 tests/fixtures/interrupt_dispatch/** -text
 tools/dos_time_probe/** text eol=lf

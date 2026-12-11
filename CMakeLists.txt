@@ -8723,6 +8723,20 @@ if(BUILD_TESTING)
         set_tests_properties(natural_level5_eastern_eighth_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 600 LABELS "level5;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level5_combined_gate_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_entry.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level5_combined_gate_out --gate)
+        add_test(NAME natural_level6_entry_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_entry.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_entry_out)
+        set_tests_properties(natural_level5_combined_gate_original natural_level6_entry_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 600 LABELS "level5;level6;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level6_entry_fixture
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_entry.py)
+        set_tests_properties(natural_level6_entry_fixture PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 90 LABELS "level6;original;fixture-guard")
         add_test(NAME natural_level5_turnback_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level5_turnback.py)
         set_tests_properties(natural_level5_turnback_fixture PROPERTIES

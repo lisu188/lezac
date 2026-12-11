@@ -62,9 +62,9 @@ def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completio
                                 LEZAC_LOAD_JSON_ASSETS='0', LEZAC_LOAD_ORIGINAL_ASSETS='1'))
 
 
-def check_reels(path, sequences):
+def check_reels(path, sequences, *, expected_sizes=(42, 34, 58, 42)):
     sizes = [len(seq) for seq in sequences]
-    require(sizes == [42, 34, 58, 42], 'original result sequence lengths differ')
+    require(sizes == list(expected_sizes), 'original result sequence lengths differ')
     with path.open(encoding='utf-8') as stream:
         require(fidelity.strict_json(stream.readline()) == dict(kind='header', schema='lezac.level1.result-reels.v1',
                 boundary='prepared-score-then-after-delayed-rng', original_fidelity_claim=False), 'result header differs')

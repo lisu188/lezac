@@ -6,7 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
-#include <vector>
+#include <limits>
 
 int main() {
     using lezac::core::Fixed8_8Axis;
@@ -31,7 +31,7 @@ int main() {
             if (lezac::core::dosTimeRandomSeed(0, 0, second, hundredth) !=
                 (uint32_t(second) << 24 | uint32_t(hundredth) << 16)) return 1;
 
-    if (kTileSize != 8 || kBackgroundW != 320 || kBackgroundH != 200) return 1;
+    static_assert(kTileSize == 8 && kBackgroundW == 320 && kBackgroundH == 200);
 
     if (countsForDestructionProgress(0, 108) ||
         countsForDestructionProgress(1, 108) ||
@@ -41,7 +41,18 @@ int main() {
         return 1;
     }
 
-    const std::vector<uint16_t> words{0, 1, 0x3fff, 0x4000, 0x8001};
+    using lezac::core::terrainDestructionPercent;
+    static_assert(terrainDestructionPercent(0, 0) == 100);
+    static_assert(terrainDestructionPercent(0, 2724) == 0);
+    static_assert(terrainDestructionPercent(263, 2724) == 9);
+    static_assert(terrainDestructionPercent(1089, 2724) == 39);
+    static_assert(terrainDestructionPercent(1090, 2724) == 40);
+    static_assert(terrainDestructionPercent(2725, 2724) == 100);
+    static_assert(terrainDestructionPercent(std::numeric_limits<int>::max() - 1,
+                                           std::numeric_limits<int>::max()) == 99);
+    constexpr std::array<uint16_t, 5> words{0, 1, 0x3fff, 0x4000, 0x8001};
+    if (countPhysicalDamageProgressCells(std::span{words}.subspan(2, 2)) != 1 ||
+        countPhysicalDamageProgressCells({}) != 0) return 1;
     if (!countsForPhysicalDamageProgress(1) ||
         !countsForPhysicalDamageProgress(0x3fff) ||
         countsForPhysicalDamageProgress(0) ||

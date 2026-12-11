@@ -157,3 +157,11 @@ Only the key route, numeric observations and digests are distributed.
 REA/Ghidra on WSL matched the shipped denominator load at 1000:7966,
 numerator load at 1000:7970, factor of 100 at 1000:7985 and display store at
 1000:7997. This does not establish a Level 6 clear or a Level 7 transition.
+
+The live C++ terrain percentage is computed in the core progress module.
+The map decoder borrows its physical word plane; neither ownership nor the
+gameplay update phase changes. Do not feed the live value directly to the
+display. REA/Ghidra matched all 22 shipped bytes at 1000:7903..7918:
+the original increments DS:78C2, divides the new unsigned word by 30,
+and branches past the DS:79B5 store on a nonzero remainder. At tick 19232,
+263 of 2724 cells gives a live 9%, while DOS still displays 8%.

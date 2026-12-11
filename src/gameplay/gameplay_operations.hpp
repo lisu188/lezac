@@ -245,7 +245,7 @@ protected:
     size_t sharedActorCount();
     void updateCameraShake();
     size_t pickupActorCount() const;
-    TransientActor* spawnTransientActor(int x, int y, int16_t vy8, uint8_t sprite,
+    TransientActor* spawnTransientActor(int x, int y, ActorVelocity8 velocity, uint8_t sprite,
                              uint8_t kind, uint8_t timer,
                              ActorAnimation animation = {0, 0, 0, 0, 0, 0, 1});
     void updateTransientActor(TransientActor& actor);

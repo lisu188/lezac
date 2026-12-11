@@ -16,17 +16,21 @@ SOURCES = {'capture.json':'cec04d468e17bfc93fa8881bcd7cb8a23ff1fb944294fa0ca7fa9
            'handoff-rows.json':'962b4a4b7a3029f186494d3d6f457191e0cec0f9f664ff060377dfb19ee63639',
            'private-level5to6.zip':'9c4c412d4405a0154bd0e3874cd0b046246e8fa3e7529b561f25f00318f1f6ce'}
 require = terrain.require
+RETREAT_SOURCES = {'capture.json':'b179dccf9da60ce4d7ded1c694550e48751885eaf962c37e0e5ce7816e948911',
+                   'handoff-rows.json':'554f871393f398be7fb7dbe81cf89255989dae3eca3fca66d2305c354ac298ca',
+                   'private-level5to6.zip':'32de5c281d6cbdccf31e6d8dee265b7725fc73237bd1b40bd228fe1c7062de24'}
 
 
-def pack(dos, out):
+def pack(dos, out, *, retreat=False):
     entry = terrain.entry
-    for name,pin in SOURCES.items():
+    window, sources, frames = (terrain.RETREAT,RETREAT_SOURCES,411) if retreat else (terrain.TERRAIN,SOURCES,2732)
+    for name,pin in sources.items():
         require(entry.fidelity.sha256(dos/name) == pin, 'terrain capture identity differs: '+name)
     meta,raw = (json.loads((dos/n).read_bytes()) for n in ('capture.json','handoff-rows.json'))
     ref = entry.original()
     require(meta['restored'] is True and meta['child_terminal'] is True and
-            meta['level6_frames'] == len(raw['level6']) == 2732 and
-            raw['route'] == meta['level5_route_sha256'] == terrain.ROUTE_SHA and
+            meta['level6_frames'] == len(raw['level6']) == frames and
+            raw['route'] == meta['level5_route_sha256'] == window.route_sha and
             [h['reels'] for h in meta['handoffs']] == entry.previous.entry_reference()['score_reels']+[ref['fifth_reel']],
             'terrain capture or preceding reels differ')
     rows,actors = [],[]
@@ -34,7 +38,7 @@ def pack(dos, out):
     with zipfile.ZipFile(dos/'private-level5to6.zip') as ar:
         for r in raw['level6']:
             t = r['tick']
-            if t < terrain.FIRST:continue
+            if t < window.first:continue
             row = dict(tick=t,rgb=r['rgb'])
             rgb = ar.read(f'rgb-{t}.bin')
             require(len(rgb) == 192000 and digest(rgb) == row['rgb'], 'terrain RGB source differs')
@@ -55,10 +59,12 @@ def pack(dos, out):
                 pair.append(backing.original_pair(ds))
             rows.append(row)
             actors.append(pair)
-    entry.validate_rows(rows,terrain.FIRST,terrain.LAST)
-    terrain.validate_progress(rows)
-    require(rows[0] == terrain.upper.original(ref)[0][-1], 'prior upper-room frame differs')
-    data = dict(format='lezac.level6.terrain.v1',route=terrain.ROUTE_SHA,sources=SOURCES,tail=rows[1:],actors=actors)
+    entry.validate_rows(rows,window.first,window.last)
+    terrain.validate_progress(rows,window)
+    shared, backing_pair = terrain.predecessor(ref, window)
+    require(rows[0] == shared and (backing_pair is None or actors[0] == backing_pair),
+            'previous original frame or actor storage differs')
+    data = dict(format=f'lezac.level6.{window.name}.v1',route=window.route_sha,sources=sources,tail=rows[1:],actors=actors)
     buf = json.dumps(data,sort_keys=True,separators=(',',':')).encode('ascii')
     with out.open('xb') as f:
         with gzip.GzipFile(fileobj=f,mode='wb',mtime=0,filename='') as z:z.write(buf)
@@ -69,5 +75,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dos',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
+    parser.add_argument('--retreat',action='store_true')
     args = parser.parse_args()
-    pack(args.dos,args.out)
+    pack(args.dos,args.out,retreat=args.retreat)

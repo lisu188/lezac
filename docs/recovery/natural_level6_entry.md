@@ -165,3 +165,24 @@ display. REA/Ghidra matched all 22 shipped bytes at 1000:7903..7918:
 the original increments DS:78C2, divides the new unsigned word by 30,
 and branches past the DS:79B5 store on a nonzero remainder. At tick 19232,
 263 of 2724 cells gives a live 9%, while DOS still displays 8%.
+
+## Retreat to 500 credits
+
+The next keyboard route ends at tick 19642 with eight objectives, six
+health and 500 destruction credits. The last visible percentage is 17.
+The regression checks 411 consecutive RGB frames, both map planes and
+the production-owned actor records at 822 present/post-update boundaries.
+At the shared frame (19232) the measured state, backing digests, planes
+and RGB match the previous original capture. The two entire 64 KiB data
+segments were not identical; full memory equivalence is not claimed.
+
+At 19342 post-update the former port had zero instead of -158 in a newly
+inactive particle's horizontal velocity (DS:1E86). The live particle had
+already moved correctly; neither its on-screen position nor the frame
+exposed the mismatch. The producer used to assign its typed horizontal
+speed only after construction. In the same ordered pass a removal shifted
+slots before that particle's first update, preserving the wrong inactive
+bytes. REA/Ghidra on WSL matched the original random argument pushes and
+call at 1000:7738..773E and 1000:7744..7752, both velocity clamps at
+1000:2FC1..3000 and the word stores at 1000:302F..3042. Both axes now
+enter the same constructor; there is no repair of unused slots.

@@ -45,10 +45,9 @@ def generate(source):
     start, end, body = function(source, 'spawnExpiryParticles')
     first_line = body.index('\n') + 1
     body = body[:first_line] + '        const size_t firstParticle = transientActors_.size();\n' + body[first_line:]
-    body = once(body, 'static_cast<int16_t>(vy8), 13,',
-                'static_cast<int16_t>(rewardRngMutation("swap_axes") ? vx8 : vy8), 13,')
-    body = once(body, 'actor->vx8 = static_cast<int16_t>(vx8);',
-                'actor->vx8 = static_cast<int16_t>(rewardRngMutation("swap_axes") ? vy8 : vx8);')
+    body = once(body, 'spawnTransientActor(x, y, velocity, 13,',
+                'spawnTransientActor(x, y, rewardRngMutation("swap_axes") ? '
+                'ActorVelocity8{velocity.y, velocity.x} : velocity, 13,')
     body = once(body, '\n    }\n', '''
         if (rewardRngMutation("reverse_particles"))
             std::reverse(transientActors_.begin() + static_cast<std::ptrdiff_t>(firstParticle), transientActors_.end());

@@ -40,9 +40,9 @@ CONTRACT = {
         'appendWord(bytes, static_cast<uint16_t>(pixelOffset));'),
     'updateCollapseRecords': (
         'const uint16_t actorCell = lezac::gameplay::collapseActorCell(static_cast<uint16_t>(last * 2u), randomRangeValue(0, rectangle.columns()));',
-        'spawnTransientActor((actorCell % width) * 8, (actorCell / width) * 8, 0, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));'),
+        'spawnTransientActor((actorCell % width) * 8, (actorCell / width) * 8, {}, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));'),
     'spawnTransientActor': (
-        'actor.actorOrder = allocateActor({kind, timer, 5, sprite, 0, vy8, static_cast<int16_t>(x), static_cast<int16_t>(y)});',
+        'actor.actorOrder = allocateActor({kind, timer, 5, sprite, velocity.x, velocity.y, static_cast<int16_t>(x), static_cast<int16_t>(y)});',
         'if (!actor.actorOrder) return nullptr;'),
     'allocateActor': (
         'const uint64_t order = nextActorOrder_;',

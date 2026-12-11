@@ -2917,19 +2917,22 @@ public:
             for (int input = 0; input != 65536; ++input) {
                 transientActors_.clear();
                 const int16_t value = static_cast<int16_t>(input);
-                auto* actor = spawnTransientActor(184, 160, axis == 1 ? value : 0,
-                                                 74, 0x0b, 8);
-                if (!actor || sharedActorCount() != 1 || actor->vx8 != 0)
+                const lezac::gameplay::ActorVelocity8 velocity{
+                    .x = axis == 0 ? value : int16_t{}, .y = axis == 1 ? value : int16_t{}};
+                auto* actor = spawnTransientActor(184, 160, velocity, 74, 0x0b, 8);
+                if (!actor || sharedActorCount() != 1)
                     throw std::runtime_error("constructor velocity probe did not create one transient");
-                // Transient creation exposes only Y; X tests the same shared helper.
-                word(axis == 0 ? clampConstructedActorVelocity8(value) : actor->vx8);
+                const auto physical = lezac::diagnostics::transient_storage::decode(actorSlots_, actor->actorOrder);
+                if (physical.vx8 != actor->vx8 || physical.vy8 != actor->vy8)
+                    throw std::runtime_error("constructor typed and physical velocities differ");
+                word(actor->vx8);
                 word(actor->vy8);
             }
         }
         output.flush();
         if (!output) throw std::runtime_error("cannot write constructor velocity output");
         std::cout << "actor_constructor_velocity_scan=ok axis_inputs=131072 transient_constructors=131072"
-                  << " x_shared_helper=65536 y_transient_path=65536 audio=dummy\n";
+                  << " x_transient_path=65536 y_transient_path=65536 audio=dummy\n";
     }
 
     void debugSharedCapacityOriginal(const std::string& fixture, const std::string& outDir) {
@@ -25569,7 +25572,7 @@ public:
             } else if (command == 'C') {
                 const fixture::Constructor constructor(input);
                 const auto& values = constructor.input;
-                spawnTransientActor(values.x, values.y, values.vy, static_cast<uint8_t>(values.sprite),
+                spawnTransientActor(values.x, values.y, {.x = values.vx, .y = values.vy}, static_cast<uint8_t>(values.sprite),
                     values.kind, values.timer, constructor.animation);
                 ++constructors;
             } else throw std::runtime_error("unknown transient command");
@@ -26243,7 +26246,7 @@ public:
                 bombs_.front().fracX = 165; bombs_.front().fracY = 90;
                 actorSlots_.setTimer(order, 1);
                 while (full && actorSlots_.count() < 30)
-                    require(spawnTransientActor(184, 100, 0, 69, 10, 60) != nullptr, "bomb order capacity fixture failed");
+                    require(spawnTransientActor(184, 100, {}, 69, 10, 60) != nullptr, "bomb order capacity fixture failed");
                 const auto before = actorSlots_.actor(order);
                 const auto fadeDescriptor = actorSpriteDescriptor(69);
                 std::vector<std::string> phases;
@@ -26422,10 +26425,10 @@ public:
         const auto bytes = backup.packed();
         std::copy(bytes.begin(), bytes.end(), seeded.actors[2].begin() + 29);
         actorSlots_.restoreForFixture(seeded, {});
-        auto* first = spawnTransientActor(184, 100, 0, 69, 0x0a, 1);
+        auto* first = spawnTransientActor(184, 100, {}, 69, 0x0a, 1);
         require(first != nullptr, "production lifecycle first allocation failed");
         const uint64_t firstOrder = first->actorOrder;
-        auto* second = spawnTransientActor(184, 100, 0, 69, 0x0a, 20);
+        auto* second = spawnTransientActor(184, 100, {}, 69, 0x0a, 20);
         require(second && second->animationBackup.packed() == bytes, "constructor lost inactive backup");
         const uint64_t secondOrder = second->actorOrder;
         const auto retainedTail = actorSlots_.state().actors[2];
@@ -26433,23 +26436,23 @@ public:
         require(actorSlots_.count() == 1 && !actorSlots_.find(firstOrder) && actorSlots_.order(1) == secondOrder,
             "stable production retirement failed");
         require(actorSlots_.state().actors[2] == retainedTail, "retirement cleared inactive tail");
-        auto* reused = spawnTransientActor(184, 100, 0, 69, 0x0a, 20, {9, 6, 9, 0, 0, 3, 1});
+        auto* reused = spawnTransientActor(184, 100, {}, 69, 0x0a, 20, {9, 6, 9, 0, 0, 3, 1});
         require(reused && reused->animationBackup.packed() == bytes, "reallocation lost copied tail backup");
         updateTransientActor(*reused);
         require(reused->animation.packed() == bytes && reused->spriteIndex == 42,
             "production mode3 did not restore inherited backup");
         checkBindings();
         while (actorSlots_.count() < 30)
-            require(spawnTransientActor(184, 100, 0, 69, 0x0a, 60) != nullptr, "capacity fill failed");
+            require(spawnTransientActor(184, 100, {}, 69, 0x0a, 60) != nullptr, "capacity fill failed");
         const auto full = actorSlots_.state();
         const uint64_t nextAtFull = nextActorOrder_;
-        require(spawnTransientActor(184, 100, 0, 69, 0x0a, 60) == nullptr && nextActorOrder_ == nextAtFull,
+        require(spawnTransientActor(184, 100, {}, 69, 0x0a, 60) == nullptr && nextActorOrder_ == nextAtFull,
             "failed constructor consumed identity");
         require(actorSlots_.state().actors == full.actors && actorSlots_.state().visuals == full.visuals,
             "failed constructor changed physical payload");
         checkBindings();
         room();
-        auto* resetActor = spawnTransientActor(184, 100, 0, 69, 0x0a, 20);
+        auto* resetActor = spawnTransientActor(184, 100, {}, 69, 0x0a, 20);
         require(resetActor && resetActor->animationBackup.packed() == bytes, "level reset cleared retained backup");
         checkBindings();
 
@@ -26492,7 +26495,7 @@ public:
         const uint64_t bombOrder = bombs_.front().actorOrder;
         const auto bombBackup = actorSlots_.animationBackup(bombOrder).packed();
         bombs_.front().timer = 1; bombs_.front().moving = false;
-        while (actorSlots_.count() < 30) spawnTransientActor(184, 100, 0, 69, 0x0a, 60);
+        while (actorSlots_.count() < 30) spawnTransientActor(184, 100, {}, 69, 0x0a, 60);
         const uint64_t nextAtBombConversion = nextActorOrder_;
         updateBombs();
         require(bombs_.empty() && actorSlots_.count() == 30 && pendingActorConversions_.empty() &&
@@ -26519,7 +26522,7 @@ public:
             "spawner constructor lost physical backup");
         const uint64_t corpseOrder = monsters_.front().actorOrder;
         const auto corpseBackup = actorSlots_.animationBackup(corpseOrder).packed();
-        while (actorSlots_.count() < 30) spawnTransientActor(184, 100, 0, 69, 0x0a, 60);
+        while (actorSlots_.count() < 30) spawnTransientActor(184, 100, {}, 69, 0x0a, 60);
         enterMonsterDeath(monsters_.front());
         require(actorSlots_.actor(corpseOrder)[0] == 0x0c && actorSlots_.actor(corpseOrder)[2] == 25,
             "fatal conversion did not initialize the physical corpse timer");
@@ -27162,7 +27165,7 @@ public:
             }
         }
         transientActors_.clear();
-        spawnTransientActor(20, 20, -128, 80, 0x0a, 12);
+        spawnTransientActor(20, 20, {.y = -128}, 80, 0x0a, 12);
         ui_.setPaused(true);
         const auto seed = randomSeed_;
         updateWithControls({}, 0.0f);
@@ -29452,9 +29455,9 @@ void initSdl() {
 
     size_t pickupActorCount() const { return gameplayReplay_.pickupActorCount(); }
 
-    TransientActor* spawnTransientActor(int x, int y, int16_t vy8, uint8_t sprite,
+    TransientActor* spawnTransientActor(int x, int y, lezac::gameplay::ActorVelocity8 velocity, uint8_t sprite,
                              uint8_t kind, uint8_t timer,
-                             ActorAnimation animation = {0, 0, 0, 0, 0, 0, 1}) { return gameplayReplay_.spawnTransientActor(x, y, vy8, sprite, kind, timer, animation); }
+                             ActorAnimation animation = {0, 0, 0, 0, 0, 0, 1}) { return gameplayReplay_.spawnTransientActor(x, y, velocity, sprite, kind, timer, animation); }
 
     void updateTransientActor(TransientActor& actor) { return gameplayReplay_.updateTransientActor(actor); }
 

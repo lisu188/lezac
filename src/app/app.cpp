@@ -20625,10 +20625,13 @@ public:
                     int portalCooldown = 0;
                     int triggerCooldown = 0;
                     clearSoundLatch();
+                    constexpr uint16_t priorCursor = 0x1234;
+                    sound_.writeSharedCursor(priorCursor);
                     updatePortalsAndTriggers(player_, portalCooldown, triggerCooldown,
                                              false);
 
-                    if (triggerCooldown != 30 || !sound_.latch().active ||
+                    if (triggerCooldown != 30 || sound_.requestCursor() != priorCursor ||
+                        !sound_.latch().active ||
                         sound_.latch().latchedOffset != kTileTriggerSoundCursor ||
                         sound_.latch().currentSelector != kTileTriggerSoundPriority) {
                         throw std::runtime_error("trigger sound request mismatch");

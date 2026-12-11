@@ -3866,9 +3866,8 @@ void GameplayOperations::updateFlashes() {
     }
 
 int GameplayOperations::destructionPercent() const {
-        if (level_.startingDestructibleTiles == 0) return 100;
-        return std::min(100, destroyed_ * 100 / level_.startingDestructibleTiles);
-    }
+    return core::terrainDestructionPercent(destroyed_, level_.startingDestructibleTiles);
+}
 
 bool GameplayOperations::isComplete() const {
         return collected_ >= level_.requiredBonus &&

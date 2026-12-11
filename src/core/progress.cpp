@@ -18,9 +18,8 @@ bool countsForPhysicalDamageProgress(uint16_t word) noexcept {
     return word != 0 && (word & kDamagedWordBit) == 0 && word < kDeferredThreshold;
 }
 
-int countPhysicalDamageProgressCells(const std::vector<uint16_t>& words) {
-    return static_cast<int>(std::count_if(words.begin(), words.end(),
-                                          countsForPhysicalDamageProgress));
+int countPhysicalDamageProgressCells(std::span<const uint16_t> words) noexcept {
+    return static_cast<int>(std::ranges::count_if(words, countsForPhysicalDamageProgress));
 }
 
 }

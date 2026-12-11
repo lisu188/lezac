@@ -110,9 +110,7 @@ def window_input(ref, gate, pickup):
     return ENTRY_FIRST, ENTRY_LAST, FIXTURE / 'entry.route', ref['route']
 
 
-def compare_case(case, ref, gate, pickup=False):
-    first, last, route, pin = window_input(ref, gate, pickup)
-    rows = pickup_rows(ref['entry'][-1]) if pickup else ref['gate' if gate else 'entry']
+def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, extra=None):
     require(fidelity.sha256(case / 'route.txt') == fidelity.sha256(route) == pin,
             'natural exit replay input differs')
     settings, events = fidelity.read_route(case / 'route.txt')
@@ -124,10 +122,8 @@ def compare_case(case, ref, gate, pickup=False):
                 for r in rows for ph in ('present', 'post_update')}
     def check(state, want):
         compare_state(state, want)
-        if pickup and want['tick'] in PICKUP_CELLS:
-            check_pickup_cell(bytes.fromhex(state['tiles_hex']), want['tick'], want['phase'])
-        if pickup and want['tick'] in (16588, 16589):
-            check_trigger_cells(bytes.fromhex(state['tiles_hex']), want['tick'], want['phase'])
+        if extra is not None:
+            extra(state, want['tick'], want['phase'])
     result = compare_window(case, first=first, last=last, settings=settings, events=events, expected=expected,
                             asset_root=previous.ROOT, compare_state=check,
                             hud_completion=lambda t: by_tick[t]['present']['flags'])
@@ -137,6 +133,18 @@ def compare_case(case, ref, gate, pickup=False):
     result['result_reels_by_level'] = previous.check_reels(case / 'run/result_reels.jsonl', seqs,
             expected_sizes=[42, 34, 58, 42] if gate else [42, 34, 58, 42, 58])
     return result
+
+
+def compare_case(case, ref, gate, pickup=False):
+    first, last, route, pin = window_input(ref, gate, pickup)
+    rows = pickup_rows(ref['entry'][-1]) if pickup else ref['gate' if gate else 'entry']
+    def check_pickup(state, tick, phase):
+        if tick in PICKUP_CELLS:
+            check_pickup_cell(bytes.fromhex(state['tiles_hex']), tick, phase)
+        if tick in (16588, 16589):
+            check_trigger_cells(bytes.fromhex(state['tiles_hex']), tick, phase)
+    return compare_route_rows(case, rows, first, last, route, pin, ref, gate=gate,
+                              extra=check_pickup if pickup else None)
 
 
 def replay(exe, out, gate, pickup=False):

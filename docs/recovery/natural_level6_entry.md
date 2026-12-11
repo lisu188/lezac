@@ -98,3 +98,42 @@ timer, sprite, kind, mode and seven animation fields, including absence before
 construction and after retirement. The marker is present at 18 boundaries.
 This input earns no destruction credit; neither a sixth clear nor every actor
 field is claimed. Only the input and compact DOS projections are checked in.
+
+### Upper rooms, off-screen consumption and the eighth objective
+
+The original was replayed from startup with ordinary key-state input. It
+repeated all 593 previously captured Level 6 frames. Starting at the shared
+tick 17093, the remaining four objective awards occur during these updates:
+
+| Tick | Tile 111 cell | Counter |
+| --- | --- | --- |
+| 17196 | (83,29) | 4 to 5 |
+| 17396 | (94,13) | 5 to 6 |
+| 17825 | (132,26) | 6 to 7 |
+| 18102 | (61,25) | 7 to 8 |
+
+DOS still shows completion flags (0,0) at both boundaries of tick 18102.
+At 18103 it presents (1,0): all objectives, but zero destruction credit.
+Health remains 6 through 18197; this is not a Level 6 clear. REA/Ghidra on
+WSL matched the 42 bytes at 1000:31BC..31E5 and the 45 bytes at
+1000:3218..3244 that set the two separate HUD flags.
+
+At 17265 an off-screen kind-four monster at (540,405) consumes tile
+109, word 16505 at (67,50). DOS clears both map planes in that update.
+The former port cleared that cell seven ticks late. It passed the interior
+body cell to the object consumer, but the original saves the **top-left
+of the 4-by-4 edge scan** before motion and adds the map width to that
+cursor for the first object probe. The second probe advances another
+width plus one. REA/Ghidra matched the 42 and 99 shipped bytes at
+1000:655B..6584 and 1000:732C..738E respectively. The former port first
+differed visually at tick 18094, long after the first map divergence.
+
+The regression checks 1,105 consecutive RGB frames, both mapped state
+boundaries per frame, the launch marker, and all five preceding score-reel
+sequences. For live spawned monsters it compares kind, behavior, source,
+hotspot and visual coordinates, velocity and fraction, three AI words,
+health, seven animation fields and the separately latched visible sprite.
+The original visual slot points to a descriptor matched in the original
+sprite table; the displayed sprite is not inferred from the animation cursor.
+These checks do not cover every byte of inactive records, subsequent terrain
+destruction, or the Level 7 boss. Raw memory and full screenshots stay private.

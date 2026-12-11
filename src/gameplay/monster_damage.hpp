@@ -21,6 +21,14 @@ struct MonsterObjectConsumption {
     bool consumed = false;
 };
 
+// 1000:655F..6582 caches the top-left cell of the pre-motion 4x4 scan.
+// The coordinate addition, logical shifts and final map offset are 16-bit.
+constexpr uint16_t monsterObjectScanOrigin(uint16_t x, uint16_t y, uint16_t width) noexcept {
+    const int column = static_cast<uint16_t>(x + 4u) >> 3;
+    const int row = y >> 3;
+    return static_cast<uint16_t>((row - 1) * width + column - 1);
+}
+
 // 1000:5AFD resets all three outputs even when the glyph is not consumable.
 inline MonsterObjectConsumption queryMonsterObjectConsumption(uint8_t glyph, uint16_t word, uint16_t above) {
     MonsterObjectConsumption result{glyph, word};

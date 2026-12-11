@@ -8748,6 +8748,19 @@ if(BUILD_TESTING)
         set_tests_properties(natural_level6_western_objectives_fixture PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 90 LABELS "level6;original;fixture-guard")
+        add_test(NAME natural_level6_upper_objectives_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_upper.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_upper_objectives_out)
+        set_tests_properties(natural_level6_upper_objectives_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level6_upper_objectives_fixture
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_upper.py)
+        add_test(NAME natural_level6_monster_projection_fixture
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level6_monster_projection.py)
+        set_tests_properties(natural_level6_upper_objectives_fixture natural_level6_monster_projection_fixture PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 90 LABELS "level6;original;fixture-guard")
         add_test(NAME natural_level6_entry_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_entry.py)
         set_tests_properties(natural_level6_entry_fixture PROPERTIES

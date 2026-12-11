@@ -7753,11 +7753,11 @@ if(BUILD_TESTING)
     set_tests_properties(actor_constructor_velocity_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
-        PASS_REGULAR_EXPRESSION "actor_constructor_velocity_original=ok axis_cases=131072 x_shared_helper=65536 y_transient_path=65536 original_complete_constructor=1 natural_reachability=0 whole_game_parity=0")
+        PASS_REGULAR_EXPRESSION "actor_constructor_velocity_original=ok axis_cases=131072 x_transient_path=65536 y_transient_path=65536 original_complete_constructor=1 natural_reachability=0 whole_game_parity=0")
     add_test(NAME actor_constructor_velocity_contract
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_constructor_velocity.py --self-check)
     set_tests_properties(actor_constructor_velocity_contract PROPERTIES
-        PASS_REGULAR_EXPRESSION "actor_constructor_velocity_contract=ok source_mutations=8 comparator_mutations=12 compiled_claim=0")
+        PASS_REGULAR_EXPRESSION "actor_constructor_velocity_contract=ok source_mutations=10 comparator_mutations=12 compiled_claim=0")
     add_test(NAME actor_constructor_velocity_checker_failures
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_constructor_velocity_checker.py -v)
 
@@ -8759,7 +8759,10 @@ if(BUILD_TESTING)
         add_test(NAME natural_level6_terrain_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
                     --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_terrain_out)
-        set_tests_properties(natural_level6_terrain_original PROPERTIES
+        add_test(NAME natural_level6_retreat_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
+                    --retreat --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_retreat_out)
+        set_tests_properties(natural_level6_terrain_original natural_level6_retreat_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture

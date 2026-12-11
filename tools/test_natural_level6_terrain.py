@@ -47,6 +47,28 @@ class TerrainTests(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             terrain.validate_progress(self.rows[:-1])
 
+    def test_retreat_continues_the_same_input_and_physical_storage(self):
+        window = terrain.RETREAT
+        self.assertEqual(sha256(window.route), window.route_sha)
+        old, prefix = read_route(terrain.ROUTE)
+        settings, events = read_route(window.route, campaign_start=window.first)
+        self.assertEqual(settings, dict(old,ticks=window.last))
+        self.assertEqual({t:v for t,v in events.items() if t<window.first},prefix)
+        rows, actors = terrain.original(self.ref,window)
+        self.assertEqual((rows[0],actors[0]),(self.rows[-1],self.actors[-1]))
+        self.assertEqual(len(rows),411)
+        self.assertEqual(len(actors),411)
+        self.assertEqual(actors[19342-window.first][1][0],
+                         'aed3a07ac908692ad906300b2345c1d7dadc24bf3c92d356d58ce5234abf43d1')
+        self.assertEqual(rows[-1]['post_update']['destroyed'],500)
+        for t,ph,key,value in ((19307,'present','destroyed',279),(19307,'post_update','destroyed',263),
+                               (19642,'present','hud',[8,18,18]),(19642,'post_update','flags',[1,1])):
+            changed = rows.copy()
+            i = t-window.first
+            changed[i] = {**rows[i],ph:{**rows[i][ph],key:value}}
+            with self.assertRaises(EvidenceError):
+                terrain.validate_progress(changed,window)
+
     def test_storage_layout_uses_all_bytes_in_physical_order(self):
         ds = bytes((i*71 + i//251) % 256 for i in range(65536))
         body = (ds[0x1b88:0x1bae]+ds[0x1bae:0x2048]+ds[0xc21e:0xc326]+ds[0x79ea:0x7a6a]

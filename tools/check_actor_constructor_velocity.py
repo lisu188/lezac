@@ -19,7 +19,7 @@ METADATA_SHA = '129542766d38e617b3f3f10cb7916c470a19ccf6c4a43e1f06fcdd1b3d5c3fa5
 RAW_SHA = '8d1cf2ab4126b1f9f67604ab763541d037aab549b6ba5aa2c7e91fe588890fe8'
 EXE_SHA = '7579255148c2cb540b26f70dc8181c50b218b6808d8fa5208c832391bafa53ec'
 BANNER = ('actor_constructor_velocity_scan=ok axis_inputs=131072 transient_constructors=131072'
-          ' x_shared_helper=65536 y_transient_path=65536 audio=dummy\n')
+          ' x_transient_path=65536 y_transient_path=65536 audio=dummy\n')
 
 
 def digest(value):
@@ -71,15 +71,16 @@ def source_contract(app, models, cmake, workflow):
             'if (velocity < -0x07ff) return -0x07ff;',
             'if (velocity > 0x07ff) return 0x07ff;',
         )),
-        (body(app, 'spawnTransientActor'), ('actor.vy8 = clampConstructedActorVelocity8(vy8);',)),
+        (body(app, 'spawnTransientActor'), ('actor.vx8 = clampConstructedActorVelocity8(velocity.x);',
+            'actor.vy8 = clampConstructedActorVelocity8(velocity.y);')),
         (body(app, 'placeBombAt'), (
             'bomb.vx8 = clampConstructedActorVelocity8(static_cast<int16_t>(3 * player.vx8) / 2);',
             'bomb.vy8 = clampConstructedActorVelocity8(static_cast<int16_t>(player.vy8 - 500));',
         )),
         (body(app, 'debugOriginalActorConstructorVelocity'), (
             'axis != 2', 'input != 65536', 'transientActors_.clear();',
-            'spawnTransientActor(184, 160, axis == 1 ? value : 0,',
-            'word(axis == 0 ? clampConstructedActorVelocity8(value) : actor->vx8);',
+            'spawnTransientActor(184, 160, velocity,',
+            'physical.vx8 != actor->vx8 || physical.vy8 != actor->vy8', 'word(actor->vx8);',
             'word(actor->vy8);',
         )),
         (cmake, ('NAME actor_constructor_velocity_original', 'NAME actor_constructor_velocity_contract',
@@ -114,7 +115,9 @@ def self_check(expected):
     workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
     source_contract(app, models, cmake, workflow)
     mutants = (
-        (app.replace('actor.vy8 = clampConstructedActorVelocity8(vy8);', 'actor.vy8 = vy8;'), models, cmake, workflow),
+        (app.replace('actor.vy8 = clampConstructedActorVelocity8(velocity.y);', 'actor.vy8 = velocity.y;'), models, cmake, workflow),
+        (app.replace('actor.vx8 = clampConstructedActorVelocity8(velocity.x);', 'actor.vx8 = 0;'), models, cmake, workflow),
+        (app.replace('word(actor->vx8);', 'word(clampConstructedActorVelocity8(velocity.x));'), models, cmake, workflow),
         (app, models.replace('if (velocity == -32768) return velocity;', ';'), cmake, workflow),
         (app, models.replace('velocity > 0x07ff', 'velocity > 0x0800'), cmake, workflow),
         (app, models.replace('velocity < -0x07ff', 'velocity < -0x0800'), cmake, workflow),
@@ -203,10 +206,10 @@ def main():
     expected = fixture()
     self_check(expected)
     if args.self_check:
-        print('actor_constructor_velocity_contract=ok source_mutations=8 comparator_mutations=12 compiled_claim=0')
+        print('actor_constructor_velocity_contract=ok source_mutations=10 comparator_mutations=12 compiled_claim=0')
         return
     retained = run_binary(args.exe, args.out.resolve(), expected)
-    print('actor_constructor_velocity_original=ok axis_cases=131072 x_shared_helper=65536 '
+    print('actor_constructor_velocity_original=ok axis_cases=131072 x_transient_path=65536 '
           'y_transient_path=65536 original_complete_constructor=1 natural_reachability=0 whole_game_parity=0')
     print('retained=' + str(retained))
 

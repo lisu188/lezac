@@ -152,6 +152,11 @@ inline bool advanceLaunchPadMarker(LaunchPadMarker& marker, const ActorAnimation
     return advanced;
 }
 
+struct ActorVelocity8 {
+    int16_t x = 0;
+    int16_t y = 0;
+};
+
 struct TransientActor {
     int x = 0;
     int y = 0;

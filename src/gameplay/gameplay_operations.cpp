@@ -1224,19 +1224,20 @@ size_t GameplayOperations::pickupActorCount() const {
             [](const TransientActor& actor) { return actor.kind == 0x0a; }));
     }
 
-TransientActor* GameplayOperations::spawnTransientActor(int x, int y, int16_t vy8, uint8_t sprite,
+TransientActor* GameplayOperations::spawnTransientActor(int x, int y, ActorVelocity8 velocity, uint8_t sprite,
                              uint8_t kind, uint8_t timer,
                              ActorAnimation animation ) {
         // 1000:2F9F has one 30-slot pool for non-player actors.
         TransientActor actor;
         actor.x = x;
         actor.y = y;
-        actor.vy8 = clampConstructedActorVelocity8(vy8);
+        actor.vx8 = clampConstructedActorVelocity8(velocity.x);
+        actor.vy8 = clampConstructedActorVelocity8(velocity.y);
         actor.kind = kind;
         actor.timer = timer;
         actor.spriteIndex = static_cast<uint8_t>(sprite - 1);
         actor.animation = animation;
-        actor.actorOrder = allocateActor({kind, timer, 5, sprite, 0, vy8,
+        actor.actorOrder = allocateActor({kind, timer, 5, sprite, velocity.x, velocity.y,
             static_cast<int16_t>(x), static_cast<int16_t>(y)});
         if (!actor.actorOrder) return nullptr;
         actor.hotspotY = actorSlots_.actor(actor.actorOrder)[20];
@@ -1315,7 +1316,7 @@ void GameplayOperations::collectObjectiveTiles(const Player& player, uint8_t pla
                 // 1000:6D88..6DFA draws even if the shared allocator is full.
                 const auto vy8 = static_cast<int16_t>(-40 - randomRangeValue(0, 200));
                 spawnTransientActor(originX + (x == x0 ? -2 : 10),
-                    originY + (y == y0 ? -2 : 10), vy8,
+                    originY + (y == y0 ? -2 : 10), {.y = vy8},
                     pickupSprites[tile - 0x67], 0x0a, 12);
                 initializePickupTailAnimation();
             }
@@ -3307,12 +3308,11 @@ void GameplayOperations::spawnExpiryParticles(int x, int y, int count ) {
         // 1000:772A..777D draws both velocities even on allocation failure.
         // The dynamic actor-loop bound at 7ECB visits appended actors this frame.
         for (int effect = 0; effect < count; ++effect) {
-            const int vx8 = static_cast<int>(randomRangeValue(0, 600)) - 300;
-            const int vy8 = static_cast<int>(randomRangeValue(0, 600)) - 300;
-            if (auto* actor = spawnTransientActor(x, y,
-                    static_cast<int16_t>(vy8), 13, 0x0b, 15,
+            const ActorVelocity8 velocity{
+                .x = static_cast<int16_t>(randomRangeValue(0, 600) - 300),
+                .y = static_cast<int16_t>(randomRangeValue(0, 600) - 300)};
+            if (auto* actor = spawnTransientActor(x, y, velocity, 13, 0x0b, 15,
                     ActorAnimation::initialize(69, 79, 2, 2))) {
-                actor->vx8 = static_cast<int16_t>(vx8);
                 if (!orderedActorPass_) updateTransientActor(*actor);
             }
         }
@@ -3822,7 +3822,7 @@ void GameplayOperations::updateCollapseRecords() {
                 const uint16_t actorCell = lezac::gameplay::collapseActorCell(
                     static_cast<uint16_t>(last * 2u), randomRangeValue(0, rectangle.columns()));
                 spawnTransientActor((actorCell % width) * 8, (actorCell / width) * 8,
-                                    0, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));
+                                    {}, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));
             }
             if (!fracture) {
                 // 1000:5602..5651 commits normal motion before the timer-95 removal.

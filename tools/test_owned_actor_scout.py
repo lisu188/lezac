@@ -175,6 +175,61 @@ class OwnedScoutTests(unittest.TestCase):
         self.assertFalse((out / "actor_storage.jsonl").exists())
         self.assertNotIn("actor_storage_mode", rows(out / "trace.jsonl")[0])
 
+    def test_campaign_retains_owned_storage_and_live_hud_in_one_run(self):
+        route = ROOT / "tests/routes/two_player_fire_stress.route"
+        flags = ("--original-intro-wait", "--result-reels")
+        previous, combined, hud = [self.replay(name, 600, flags, command, route) for name,command in (
+            ("previous", "--replay-level1-owned-scout"), ("combined", "--replay-campaign-scout"),
+            ("hud", "--replay-level1-hud-scout"))]
+        for _, proc in (previous, combined, hud):
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        old, new, hud = previous[0], combined[0], hud[0]
+        self.assertEqual((new/"actor_storage.jsonl").read_bytes(), (old/"actor_storage.jsonl").read_bytes())
+        self.assertEqual((new/"result_reels.jsonl").read_bytes(), (old/"result_reels.jsonl").read_bytes())
+        full = rows(new/"trace.jsonl")
+        self.assertEqual(full[0].pop("hud_completion_source"), "live-presentation-state-v1")
+        hud_rows = rows(hud/"trace.jsonl")
+        self.assertEqual(len(full),len(hud_rows))
+        for r,h in zip(full,hud_rows):
+            if r.get("phase") in ("present","post_update"):
+                self.assertEqual(r.pop("hud_completion"),h["hud_completion"])
+            if "frame" in r:
+                self.assertEqual((new/r["frame"]).read_bytes(),(old/r["frame"]).read_bytes())
+        self.assertEqual(full, rows(old/"trace.jsonl"))
+
+    def test_campaign_limits_do_not_extend_existing_modes(self):
+        flags = ("--original-intro-wait","--result-reels")
+        route = self.root / "long.route"
+        text = self.route.read_text()
+        for end,start,valid in ((65535,65535,True),(65535,63488,True),(65535,63487,False),
+                                (65536,65535,False),(65535,0,False),(20001,20002,False)):
+            route.write_text(text.replace("ticks 180",f"ticks {end}"))
+            if valid:
+                self.assertEqual(fidelity.read_route(route,campaign_start=start)[0]["ticks"],end)
+                # Reach the post-parse output check without running a 65k-tick simulation.
+                name = f"accepted-campaign-{end}-{start}"
+                (self.root/name).mkdir()
+                _,proc = self.replay(name,start,flags,"--replay-campaign-scout",route)
+                self.assertNotEqual(proc.returncode,0)
+                self.assertIn("replay output must not already exist",proc.stderr)
+            else:
+                with self.assertRaises(fidelity.EvidenceError):
+                    fidelity.read_route(route,campaign_start=start)
+                out,proc=self.replay(f"invalid-campaign-{end}-{start}",start,flags,"--replay-campaign-scout",route)
+                self.assertNotEqual(proc.returncode,0)
+                self.assertFalse(out.exists())
+            with self.assertRaises(fidelity.EvidenceError):
+                fidelity.read_route(route)
+        route.write_text(text.replace("ticks 180","ticks 20001"))
+        for i,command in enumerate(("--replay-level1-owned-scout","--replay-level1-hud-scout","--replay-level1-scout")):
+            out,proc=self.replay(f"legacy-limit-{i}",20000,flags,command,route)
+            self.assertNotEqual(proc.returncode,0)
+            self.assertFalse(out.exists())
+        for i,args in enumerate(((),flags[:1],(*flags,"--result-typing"))):
+            out,proc=self.replay(f"campaign-flags-{i}",179,args,"--replay-campaign-scout")
+            self.assertNotEqual(proc.returncode,0)
+            self.assertFalse(out.exists())
+
     def test_invalid_windows_and_flags_create_no_output(self):
         cases = [(value, ()) for value in (0, -1, 181, 20001, "+1", "1.0")]
         cases += [(12, ("--result-reels",)), (12, ("--original-intro-wait", "--unknown")),

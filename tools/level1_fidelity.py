@@ -70,7 +70,8 @@ def integer(value: Any, low: int, high: int) -> bool:
     return type(value) is int and low <= value <= high
 
 
-def read_route(path: Path) -> tuple[dict[str, int], dict[int, list[dict[str, str]]]]:
+def read_route(path: Path, *, campaign_start: int | None = None) -> tuple[dict[str, int], dict[int, list[dict[str, str]]]]:
+    require(campaign_start is None or integer(campaign_start, 1, 65535), "invalid campaign start")
     require(path.stat().st_size <= 2 * 1024 * 1024, "route exceeds 2 MiB")
     lines = path.read_text(encoding="utf-8").splitlines()
     lines = [line for line in lines if line]
@@ -89,7 +90,8 @@ def read_route(path: Path) -> tuple[dict[str, int], dict[int, list[dict[str, str
             key, value = parts
             require(key not in settings and re.fullmatch(r"[0-9]{1,10}", value) is not None, "invalid route setting")
             settings[key] = int(value)
-            bounds = {"seed": (0, 2**32 - 1), "ticks": (1, 20000), "step_us": (1000, 1000000)}
+            bounds = {"seed": (0, 2**32 - 1), "ticks": (1, 65535 if campaign_start is not None else 20000),
+                      "step_us": (1000, 1000000)}
             require(integer(settings[key], *bounds[key]), "route setting out of range")
         elif len(parts) == 4 and parts[0] == "event" and len(settings) == 3:
             _, at, action, key = parts
@@ -107,6 +109,8 @@ def read_route(path: Path) -> tuple[dict[str, int], dict[int, list[dict[str, str
         else:
             raise EvidenceError("unexpected route record")
     require(ended and count > 0, "incomplete route")
+    if campaign_start is not None:
+        require(0 <= settings["ticks"] - campaign_start < 2048, "campaign window must contain 1..2048 ticks")
     return settings, events
 
 

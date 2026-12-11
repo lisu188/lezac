@@ -146,7 +146,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, Campaign };
 
 class App {
     GameplayServices gameplayServices() {
@@ -256,8 +256,10 @@ public:
                            bool captureResultReels = false, bool captureResultTyping = false,
                            uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
-        const bool captureOwnedActors = detail == ReplayDetail::OwnedActors;
-        const auto route = trace::readRoute(routePath);
+        const bool campaign = detail == ReplayDetail::Campaign;
+        const bool captureOwnedActors = campaign || detail == ReplayDetail::OwnedActors;
+        const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
+        const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
         if (scoutStartTick > route.ticks)
             throw std::runtime_error("level1 scout start exceeds route end");
         if (captureOwnedActors && (legacyActorSeedsEnabled_ || scoutStartTick == 0))
@@ -316,6 +318,8 @@ public:
                 {"boundary", trace::quote("prepared-score-then-after-delayed-rng")},
                 {"original_fidelity_claim", "false"}}) << '\n';
             debugResultReelObserver_ = [&](size_t player) {
+                if (campaign && resultSamples >= trace::campaignWindowLimit)
+                    throw std::runtime_error("campaign result sample limit exceeded");
                 drawGame();
                 const std::string name = "result_" + trace::frameName(resultSamples);
                 writeArgbPpm(joinPath(outDir, name), fb_, kScreenW, kScreenH);
@@ -347,7 +351,7 @@ public:
             header["actor_storage_mode"] = trace::quote("production-owned");
             header["legacy_actor_seed_adapter"] = "false";
         }
-        if (detail == ReplayDetail::HudCompletion)
+        if (captureHud)
             header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
@@ -372,7 +376,7 @@ public:
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
                 {"time_ms", std::to_string(replayMilliseconds_)}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
-            if (detail == ReplayDetail::HudCompletion &&
+            if (captureHud &&
                 (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
@@ -30137,6 +30141,16 @@ void initSdl() {
 int lezac::app::runApplication(int argc, char** argv) {
     try {
         App app;
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
+            namespace trace = lezac::diagnostics::level1;
+            if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||
+                std::string_view(argv[6]) != "--result-reels")
+                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels");
+            const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
+            if (!first) throw std::runtime_error("campaign scout start must be positive");
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign);
+            return 0;
+        }
         // Direct seeded records in historical diagnostics are not constructors.
         // The owned-storage scout and lifecycle regression do not use this adapter.
         const bool ownedScout = argc > 1 && std::string(argv[1]) == "--replay-level1-owned-scout";

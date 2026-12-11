@@ -36,7 +36,10 @@ inline uint32_t decimal(const std::string& value, uint32_t maximum) {
     return static_cast<uint32_t>(result);
 }
 
-inline Route readRoute(const std::string& path) {
+inline constexpr uint32_t campaignTickLimit = 65535;
+inline constexpr uint32_t campaignWindowLimit = 2048;
+
+inline Route readRoute(const std::string& path, uint32_t campaignStart = 0) {
     if (std::filesystem::file_size(path) > 2 * 1024 * 1024)
         throw std::runtime_error("level1 route: file exceeds 2 MiB");
     std::ifstream input(path);
@@ -80,13 +83,15 @@ inline Route readRoute(const std::string& path) {
                    (tag == "seed" || tag == "ticks" || tag == "step_us")) {
             if (!fields.insert(tag).second) throw std::runtime_error("level1 route: duplicate setting");
             if (tag == "seed") route.seed = decimal(tokens[1], UINT32_MAX);
-            if (tag == "ticks") route.ticks = decimal(tokens[1], 20000);
+            if (tag == "ticks") route.ticks = decimal(tokens[1], campaignStart ? campaignTickLimit : 20000);
             if (tag == "step_us") route.stepUs = decimal(tokens[1], 1000000);
             if ((tag == "ticks" && route.ticks == 0) || (tag == "step_us" && route.stepUs < 1000))
                 throw std::runtime_error("level1 route: zero ticks or unsupported step");
         } else throw std::runtime_error("level1 route: unexpected record");
     }
     if (!input.eof() || !complete || route.events.empty()) throw std::runtime_error("level1 route: incomplete input");
+    if (campaignStart && (campaignStart > route.ticks || route.ticks - campaignStart >= campaignWindowLimit))
+        throw std::runtime_error("campaign route: retained window must contain 1..2048 ticks");
     return route;
 }
 

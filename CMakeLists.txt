@@ -8756,9 +8756,18 @@ if(BUILD_TESTING)
             TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_upper_objectives_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_upper.py)
+        add_test(NAME natural_level6_terrain_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_terrain_out)
+        set_tests_properties(natural_level6_terrain_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+            TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level6_terrain_fixture
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level6_monster_projection.py)
-        set_tests_properties(natural_level6_upper_objectives_fixture natural_level6_monster_projection_fixture PROPERTIES
+        set_tests_properties(natural_level6_upper_objectives_fixture natural_level6_monster_projection_fixture
+            natural_level6_terrain_fixture PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 90 LABELS "level6;original;fixture-guard")
         add_test(NAME natural_level6_entry_fixture
@@ -8911,7 +8920,7 @@ if(BUILD_TESTING)
         set_tests_properties(owned_actor_scout PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 240 LABELS "level1;replay;candidate;owned-storage;evidence-guard"
-            PASS_REGULAR_EXPRESSION "owned_actor_scout_tests=ok tests=6 candidate_only=1 original_fidelity_claim=0")
+            PASS_REGULAR_EXPRESSION "owned_actor_scout_tests=ok tests=8 candidate_only=1 original_fidelity_claim=0")
 
         add_test(NAME level1_replay
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy

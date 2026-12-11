@@ -137,3 +137,23 @@ The original visual slot points to a descriptor matched in the original
 sprite table; the displayed sprite is not inferred from the animation cursor.
 These checks do not cover every byte of inactive records, subsequent terrain
 destruction, or the Level 7 boss. Raw memory and full screenshots stay private.
+
+## First 263 destruction credits
+
+The terrain route continues from tick 18197 to 19232 without a level skip
+or a memory seed. All eight objectives remain collected and health stays at
+six. The first five destruction credits appear after the update at 18314.
+At 19232 DOS has 263 credits against the 1090 required for a clear.
+The HUD shows 8%, not the fraction of the clear requirement: it periodically
+updates the percentage against the original 2724-cell baseline. The last
+credit increase occurs after the last HUD refresh in this capture.
+
+The terrain regression compares 1036 RGB frames, both map planes and the
+present and post-update state at every tick. A separate actor comparison
+checks the physical player, actor, visual and link storage, including unused
+slots, counts and the shared result word. Hashed DOS observations are
+joined to typed actors and production-owned bytes from the same C++ run.
+Only the key route, numeric observations and digests are distributed.
+REA/Ghidra on WSL matched the shipped denominator load at 1000:7966,
+numerator load at 1000:7970, factor of 100 at 1000:7985 and display store at
+1000:7997. This does not establish a Level 6 clear or a Level 7 transition.

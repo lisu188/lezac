@@ -44,7 +44,7 @@ def run_case(exe, case, first_objective=False):
     run_pinned_route(exe, case, source, PICKUP_ROUTE_SHA if first_objective else ROUTE_SHA)
 
 
-def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completion=False):
+def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completion=False, campaign=False):
     route = case / 'route.txt'
     shutil.copyfile(source, route)
     require(fidelity.sha256(route) == route_sha, 'Level 5 campaign input differs')
@@ -54,6 +54,8 @@ def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completio
     for name in fidelity.ASSETS:
         (runtime / name).write_bytes(assets[name])
     mode = '--replay-level1-hud-scout' if hud_completion else '--replay-level1-scout'
+    if campaign:
+        mode = '--replay-campaign-scout'
     cmd = [str(exe.resolve(strict=True)), mode, str(route), str(case / 'run'),
            str(first), '--original-intro-wait', '--result-reels']
     with (case / 'child.log').open('wb') as log:

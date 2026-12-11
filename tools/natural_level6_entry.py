@@ -15,8 +15,12 @@ require = fidelity.require
 FIXTURE = previous.ROOT / 'tests/fixtures/natural_level6_entry'
 ROUTE_SHA = '0319a795b97022b8677c1069c6cd481ade7c62a340b44494947c3714ecdec516'
 REFERENCE_SHA = '2c26bd26574f5665927bacee233249264d87a3d95f4930964c37632dde4c17dc'
+PICKUP_SHA = '0e7f705314896eef9223d262a2dfcbc3799f32b4cc7375df8143b75b8c0c63ce'
+PICKUP_ROUTE_SHA = 'ca8a042acc3806091df82fe780edabf67f58b1bf688897d0598f872432d1547c'
 GATE_FIRST, GATE_LAST = 14853, 15770
 ENTRY_FIRST, ENTRY_LAST = 16501, 16515
+PICKUP_LAST = 16636
+PICKUP_CELLS = {16589: (148, 55, 114), 16608: (140, 54, 111)}
 
 
 def original():
@@ -47,6 +51,36 @@ def validate_rows(rows, first, last):
                     for r in rows for ph in ('present', 'post_update')), 'original Level 6 geometry differs')
 
 
+def pickup_rows(shared):
+    with gzip.open(FIXTURE / 'first-objective.json.gz', 'rb') as stream:
+        raw = stream.read(200_001)
+    require(len(raw) <= 200_000 and hashlib.sha256(raw).hexdigest() == PICKUP_SHA,
+            'Level 6 pickup reference fingerprint differs')
+    data = fidelity.strict_json(raw.decode('ascii'))
+    require(data['format'] == 'lezac.level6.first-objective.v1' and data['route'] == PICKUP_ROUTE_SHA
+            and (data['objective_tile'], data['required']) == (111, 8), 'Level 6 pickup source differs')
+    rows = [shared] + data['tail']
+    validate_rows(rows, ENTRY_LAST, PICKUP_LAST)
+    changes = [(r['tick'], a['score'], b['score'], a['collected'], b['collected'])
+               for r in rows for a,b in [(r['present'], r['post_update'])]
+               if a['score'] != b['score'] or a['collected'] != b['collected']]
+    require(changes == [(16589, 80010, 81010, 0, 0), (16608, 81010, 83010, 0, 1)],
+            'Level 6 score-only or objective pickup boundary differs')
+    return rows
+
+
+def check_pickup_cell(tiles, tick, phase):
+    x, y, tile = PICKUP_CELLS[tick]
+    require(len(tiles) == 180*64 and tiles[180*y+x] == (tile if phase == 'present' else 0),
+            f'{tick} {phase}: Level 6 pickup cell differs')
+
+
+def check_trigger_cells(tiles, tick, phase):
+    changed = tick == 16589 and phase == 'post_update'
+    require(len(tiles) == 180*64 and (tiles[180*53+142], tiles[180*54+142]) ==
+            ((97, 96) if changed else (37, 38)), f'{tick} {phase}: ladder trigger timing differs')
+
+
 def check_flow(state, tick, phase):
     results = int(tick == GATE_LAST and phase == 'post_update')
     menu, _, paused, intro, outro = state['flow'][:5]
@@ -67,21 +101,35 @@ def compare_state(state, want):
     check_flow(state, want['tick'], want['phase'])
 
 
-def compare_case(case, ref, gate):
-    first, last, key = (GATE_FIRST, GATE_LAST, 'gate') if gate else (ENTRY_FIRST, ENTRY_LAST, 'entry')
-    route = FIXTURE / ('gate.route' if gate else 'entry.route')
-    require(fidelity.sha256(case / 'route.txt') == fidelity.sha256(route) == ref['gate_route' if gate else 'route'],
+def window_input(ref, gate, pickup):
+    if pickup:
+        require(not gate, 'incompatible Level 6 replay windows')
+        return ENTRY_LAST, PICKUP_LAST, FIXTURE / 'first-objective.route', PICKUP_ROUTE_SHA
+    if gate:
+        return GATE_FIRST, GATE_LAST, FIXTURE / 'gate.route', ref['gate_route']
+    return ENTRY_FIRST, ENTRY_LAST, FIXTURE / 'entry.route', ref['route']
+
+
+def compare_case(case, ref, gate, pickup=False):
+    first, last, route, pin = window_input(ref, gate, pickup)
+    rows = pickup_rows(ref['entry'][-1]) if pickup else ref['gate' if gate else 'entry']
+    require(fidelity.sha256(case / 'route.txt') == fidelity.sha256(route) == pin,
             'natural exit replay input differs')
     settings, events = fidelity.read_route(case / 'route.txt')
-    rows = ref[key]
     validate_rows(rows, first, last)
     by_tick = {r['tick']:r for r in rows}
     for r in rows:
         require(r['present']['flags'] == r['post_update']['flags'], 'original HUD latches changed at wrong boundary')
     expected = {(r['tick'],ph):dict(tick=r['tick'], phase=ph, projection=r[ph], rgb_sha256=r['rgb'])
                 for r in rows for ph in ('present', 'post_update')}
+    def check(state, want):
+        compare_state(state, want)
+        if pickup and want['tick'] in PICKUP_CELLS:
+            check_pickup_cell(bytes.fromhex(state['tiles_hex']), want['tick'], want['phase'])
+        if pickup and want['tick'] in (16588, 16589):
+            check_trigger_cells(bytes.fromhex(state['tiles_hex']), want['tick'], want['phase'])
     result = compare_window(case, first=first, last=last, settings=settings, events=events, expected=expected,
-                            asset_root=previous.ROOT, compare_state=compare_state,
+                            asset_root=previous.ROOT, compare_state=check,
                             hud_completion=lambda t: by_tick[t]['present']['flags'])
     seqs = previous.entry_reference()['score_reels']
     if not gate:
@@ -91,19 +139,20 @@ def compare_case(case, ref, gate):
     return result
 
 
-def replay(exe, out, gate):
+def replay(exe, out, gate, pickup=False):
     ref = original()
-    route = FIXTURE / ('gate.route' if gate else 'entry.route')
+    first, _, route, pin = window_input(ref, gate, pickup)
     return previous.replay_checked(exe, out,
             lambda binary, case: previous.run_pinned_route(binary, case, route,
-                ref['gate_route' if gate else 'route'], first=GATE_FIRST if gate else ENTRY_FIRST,
-                hud_completion=True), lambda case: compare_case(case, ref, gate))
+                pin, first=first, hud_completion=True), lambda case: compare_case(case, ref, gate, pickup))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--gate', action='store_true')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--gate', action='store_true')
+    modes.add_argument('--first-objective', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(replay(args.exe, args.out, args.gate), sort_keys=True))
+    print(json.dumps(replay(args.exe, args.out, args.gate, args.first_objective), sort_keys=True))

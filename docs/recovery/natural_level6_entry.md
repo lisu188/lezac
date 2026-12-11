@@ -42,3 +42,33 @@ every transition pixel or elapsed millisecond. DOS acknowledges prompts at
 their own waits; the port route uses Return at ticks 16370 and 16500.
 Inactive slots, remaining Level 6 play, Level 7 and whole-game parity are
 outside these observations.
+
+### First Level 6 objective
+
+The continuation begins at the last verified entry frame, tick 16515.
+Moving left and jumping at 16558 reaches two different pickups with 6 HP:
+
+| Post-update tick | Cleared tile (column, row) | Score | Objective counter |
+| --- | --- | --- | --- |
+| 16589 | 114 at (148,55) | 80010 to 81010 | 0 to 0 |
+| 16608 | 111 at (140,54) | 81010 to 83010 | 0 to 1 |
+
+DOS sets DS:79B4 to 111 on this level; eight objectives are required.
+REA/Ghidra matched the 13 shipped bytes at 1000:6D68..6D74 (inclusive):
+the touched tile is compared with DS:79B4 and only an equal tile increments
+the word at DS:2088. The runtime evidence, not the disassembly alone, ties
+the two score transitions to this input.
+
+The former port also checked the player's new position after movement. This
+rewrote cells (142,53) and (142,54) one tick early, before the pickup. DOS
+leaves their tiles at (37,38) through tick 16589's presentation and writes
+(97,96) in that tick's update. REA/Ghidra matched the 36 original bytes at
+1000:6D29..6D4C: read the cached cell, call the keyed trigger for tile
+0x72, then process consumption. The 35 bytes at 1000:574E..5770 mask
+the key, request sound at cursor 0x27 with selector 6, and restore the
+shared cursor. This verifies request routing, not an audible waveform.
+
+The new DOS capture repeats all 15 previously checked Level 6 entry frames.
+Only the following 121 rows are added to the reference. The registered replay
+compares the shared frame and that tail, both state boundaries, every RGB
+frame, and all five score reels. There is no Level 6 clear in this recording.

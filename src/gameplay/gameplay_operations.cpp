@@ -605,7 +605,6 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
             refreshState2EffectEntry(player_, state2Visual_, state2Effect_);
         } else {
             updatePlayer(player_, controls.p1Left, controls.p1Right, p1Jump, p1Switch, 0, p1Down);
-            updatePortalsAndTriggers(player_, portalCooldown_, triggerCooldown_, false);
         }
         if (playerCount_ > 1) {
             if (player2Dead_) {
@@ -622,8 +621,6 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
                 p2Jump = controls.p2Jump && !portalDownControl(controls, true);
                 p2Down = portalDownControl(controls, true) && !controls.p2Jump;
                 updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
-                updatePortalsAndTriggers(player2_, portalCooldown2_, triggerCooldown2_,
-                                         false);
             }
         }
         drainPlayerDamageCounters();
@@ -1366,12 +1363,16 @@ void GameplayOperations::updatePortalsAndTriggers(Player& player, int& portalCoo
         } else if (tile == 0x72 && triggerCooldown == 0) {
             if (applyTileTrigger(wordAt(tx, ty))) {
                 triggerCooldown = 30;
-                requestTileTriggerSound();
             }
         }
     }
 
 bool GameplayOperations::applyTileTrigger(uint16_t key) {
+        // 1000:5757..5770 preserves the shared cursor around the sound request.
+        key &= 0x7fffu;
+        const uint16_t sharedCursor = sound_.requestCursor();
+        requestTileTriggerSound();
+        sound_.writeSharedCursor(sharedCursor);
         bool changed = false;
         for (const TileTriggerRule& rule : level_.tileTriggers) {
             if (rule.triggerKey != key) continue;
@@ -1910,7 +1911,6 @@ void GameplayOperations::bossDeathChain(ActiveMonster& head) {
         if (!legacyActorSeedsEnabled_ || actorSlots_.find(head.actorOrder))
             actorSlots_.enterBossDebris(head.actorOrder,static_cast<uint8_t>(head.stateTimer));
         applyTileTrigger(1000);
-        requestTileTriggerSound();
         bossDefeated_ = true;
         requestMonsterDeathSound();
     }

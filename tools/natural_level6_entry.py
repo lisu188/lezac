@@ -110,10 +110,10 @@ def window_input(ref, gate, pickup):
     return ENTRY_FIRST, ENTRY_LAST, FIXTURE / 'entry.route', ref['route']
 
 
-def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, extra=None):
+def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, extra=None, actor_reference=None):
     require(fidelity.sha256(case / 'route.txt') == fidelity.sha256(route) == pin,
             'natural exit replay input differs')
-    settings, events = fidelity.read_route(case / 'route.txt')
+    settings, events = fidelity.read_route(case / 'route.txt', campaign_start=first if actor_reference is not None else None)
     validate_rows(rows, first, last)
     by_tick = {r['tick']:r for r in rows}
     for r in rows:
@@ -126,7 +126,7 @@ def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, 
             extra(state, want['tick'], want['phase'])
     result = compare_window(case, first=first, last=last, settings=settings, events=events, expected=expected,
                             asset_root=previous.ROOT, compare_state=check,
-                            hud_completion=lambda t: by_tick[t]['present']['flags'])
+                            hud_completion=lambda t: by_tick[t]['present']['flags'], actor_reference=actor_reference)
     seqs = previous.entry_reference()['score_reels']
     if not gate:
         seqs = seqs + [ref['fifth_reel']]

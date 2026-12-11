@@ -1,5 +1,6 @@
 """Strict four-phase trace comparison for ordinary natural-gameplay windows."""
 import hashlib
+from contextlib import nullcontext
 
 import level1_fidelity as fidelity
 
@@ -13,19 +14,27 @@ def check_hud_completion(actual, expected, tick, phase):
 
 
 def compare_window(case, *, first, last, settings, events, expected, asset_root, compare_state,
-                   hud_completion=None):
+                   hud_completion=None, actor_reference=None):
     require(fidelity.integer(first, 1, last), 'natural window range differs')
     frames = count = boundaries = 0
     previous = footer = None
-    with (case / 'run/trace.jsonl').open(encoding='utf-8') as stream:
+    sidecar = nullcontext()
+    if actor_reference is not None:
+        from campaign_actor_backing import open_sidecar
+        sidecar = open_sidecar(case, first, last, actor_reference)
+    with (case / 'run/trace.jsonl').open(encoding='utf-8') as stream, sidecar as check_owned:
         first_line = stream.readline()
         require(bool(first_line), 'natural window header missing')
         header = fidelity.strict_json(first_line)
         header_keys = fidelity.HEADER_KEYS | {'capture_from_tick', 'candidate_only'}
         if hud_completion is not None:
             header_keys.add('hud_completion_source')
+        if check_owned is not None:
+            header_keys.update(('actor_storage_mode','legacy_actor_seed_adapter'))
         require(isinstance(header, dict) and set(header) == header_keys and
             (hud_completion is None or header['hud_completion_source'] == 'live-presentation-state-v1') and
+            (check_owned is None or (header['actor_storage_mode'] == 'production-owned' and
+                                     header['legacy_actor_seed_adapter'] is False)) and
             header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1' and
             header['source'] == 'cpp' and header['candidate_only'] is True and
             header['ticks'] == last and header['capture_from_tick'] == first and
@@ -73,6 +82,8 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
                 row['time_ms'] == (tick - 1) * settings['step_us'] // 1000,
                 'natural window C++ phase/input/time differs')
             fidelity.validate_state(row['state'])
+            if check_owned is not None:
+                check_owned(row)
             if observe_hud:
                 check_hud_completion(row['hud_completion'], hud_completion(tick), tick, phase)
             if phase in ('present', 'post_update'):

@@ -72,3 +72,29 @@ The new DOS capture repeats all 15 previously checked Level 6 entry frames.
 Only the following 121 rows are added to the reference. The registered replay
 compares the shared frame and that tail, both state boundaries, every RGB
 frame, and all five score reels. There is no Level 6 clear in this recording.
+
+### Western launch pad and objectives two through four
+
+The original campaign was played again from startup with the same input
+through tick 16635. All 136 prior Level 6 frame rows repeated. Starting at
+the shared frame 16636, the continuation goes west and uses Down on the
+launch pad at column 58, row 56. The vertical velocity changes from +1456
+to -2000 at tick 16803. REA/Ghidra on WSL matched all 49 shipped bytes at
+1000:691F..694F (inclusive): the velocity write, sound request, and marker
+constructor call. No speaker output or physical input is part of this test.
+
+| Tick | Objective cell | DOS counter | HP |
+| --- | --- | --- | --- |
+| 16905 | (28,55) | 1 to 2 | 6 |
+| 17029 | (29,33) | 2 to 3 | 6 |
+| 17077 | (42,24) | 3 to 4 | 6 |
+
+The CTest compares 458 consecutive RGB frames through tick 17093, both mapped
+gameplay boundaries, and all five prior result-reel sequences. For the pad
+marker the reference follows each live 38-byte actor's visual index to its
+8-byte visual record and checks the sprite-91 descriptor against the original
+descriptor table. The replay compares position, fractional carry, velocity,
+timer, sprite, kind, mode and seven animation fields, including absence before
+construction and after retirement. The marker is present at 18 boundaries.
+This input earns no destruction credit; neither a sixth clear nor every actor
+field is claimed. Only the input and compact DOS projections are checked in.

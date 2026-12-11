@@ -8,6 +8,12 @@
 #include <string>
 #include <vector>
 
+using lezac::gameplay::monsterObjectScanOrigin;
+static_assert(monsterObjectScanOrigin(540, 405, 180) == 49 * 180 + 67);
+static_assert(monsterObjectScanOrigin(0xfffc, 0, 180) == 65355);
+static_assert(monsterObjectScanOrigin(0xfffb, 8, 180) == 8190);
+static_assert(monsterObjectScanOrigin(4, 0xfff8, 180) == 32408);
+
 int main(int argc, char** argv) {
     try {
         if (argc != 2) throw std::runtime_error("expected original fixture path");

@@ -2102,6 +2102,8 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
             }
             const int damageColumn = (monster.x + 4) >> 3;
             const int damageRow = monster.y >> 3;
+            const auto objectScanOrigin = lezac::gameplay::monsterObjectScanOrigin(
+                static_cast<uint16_t>(monster.x), static_cast<uint16_t>(monster.y), level_.width);
             // Rank 5: the player-contact test runs BEFORE the tile scan and
             // the motion update (contact at 1000:63C6..63F0, scan from
             // 1000:655B), i.e. from the PRE-motion position. monster.y is the
@@ -2151,8 +2153,9 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
                 // steps the OLD right pair (46 at row 483, 3/3 wall turns);
                 // the left pair only appears at row 487. Reselecting after
                 // the reflection flips one boundary early in B's phase.
-                if (monster.kind == 4)
-                    consumeMonsterObjectTiles(static_cast<uint16_t>(damageRow * level_.width + damageColumn));
+                if (monster.kind == 4) {
+                    consumeMonsterObjectTiles(objectScanOrigin);
+                }
                 const ActiveMonster::EdgeFlags e = monster.edges;
                 if (e.top && monster.vy8 < 0) monster.vy8 = 1;
                 if (e.left && e.right) {

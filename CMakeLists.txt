@@ -7364,6 +7364,9 @@ if(BUILD_TESTING)
     add_test(NAME collapse_magnitude_wrap_checker
         COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_collapse_magnitude_wrap.py)
     set_tests_properties(collapse_magnitude_wrap_checker PROPERTIES PASS_REGULAR_EXPRESSION "OK")
+    add_test(NAME fracture_credit_wrap_original
+        COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_fracture_credit_wrap.py
+                --exe $<TARGET_FILE:lezac_cpp>)
     add_test(NAME collapse_magnitude_wrap_original
         COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_magnitude_wrap.py
             --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/collapse-magnitude-wrap-app)
@@ -8762,7 +8765,11 @@ if(BUILD_TESTING)
         add_test(NAME natural_level6_retreat_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
                     --retreat --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_retreat_out)
-        set_tests_properties(natural_level6_terrain_original natural_level6_retreat_original PROPERTIES
+        add_test(NAME natural_level6_frontier_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
+                    --frontier --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_frontier_out)
+        set_tests_properties(natural_level6_terrain_original natural_level6_retreat_original
+            natural_level6_frontier_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture

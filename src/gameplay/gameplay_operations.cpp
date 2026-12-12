@@ -3810,10 +3810,12 @@ void GameplayOperations::updateCollapseRecords() {
             if (fracture) {
                 requestSoundOffset(0xea74, 3);
                 for (int cell : cells()) {
-                    setMapWord(cell, nextCollapseFragmentWord_++);
-                    setMapTile(cell, static_cast<uint8_t>(0x47 + (logicTick_ & 2)));
+                    // 1000:4FFF..5028 commits the two plane writes and counters in order.
+                    setMapWord(cell, nextCollapseFragmentWord_);
                     ++destroyed_;
+                    setMapTile(cell, static_cast<uint8_t>(0x47 + (logicTick_ & 2)));
                     sound_.writeSharedCursor(static_cast<uint16_t>(cell));  // 1000:501F
+                    ++nextCollapseFragmentWord_;
                     const auto x = static_cast<uint8_t>(incomingX + randomRangeValue(0, 20) - 10);
                     const auto y = static_cast<uint8_t>(incomingY - randomRangeValue(0, 40));
                     queuePhysicalTileDamage(static_cast<uint16_t>(cell), x, y, true);

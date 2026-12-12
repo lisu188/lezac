@@ -36,7 +36,7 @@ struct GameplayFixture {
     uint16_t nextCollapseFragmentWord_ = 0;
     uint8_t bonusRainTicks_ = 0;
     int collected_ = 0;
-    int destroyed_ = 0;
+    uint16_t destroyed_ = 0;  // DS:78C8 wraps before the HUD and completion checks.
     int completeTimer_ = 0;
     int portalCooldown_ = 0;
     int triggerCooldown_ = 0;

@@ -11,7 +11,8 @@ from level1_fidelity import (fnv1a64, read_ppm, read_route, require, safe_file,
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
 # C++ regression baseline only. No original-game pixels are inferred from this hash.
-RGB_SHA = 'bc91e981e8a3962f8685d8ef047c7846139fb56c96ec32121d8b714be710fc36'
+# The final HUD advance is visible under the result text at ticks 23813..23996.
+RGB_SHA = '0296f882924314a32bcf002f0a743f5d80ef32bb34f6afe6fea784a1191dce4b'
 FIRST, DEFEAT, CLEANUP, PICKUP, CLEAR, LAST = 22120, 23547, 23666, 23758, 23812, 24165
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))

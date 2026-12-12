@@ -21,6 +21,40 @@ std::filesystem::path createRunDirectory(const std::filesystem::path& root) {
     }
 }
 
+void checkVictoryTiming() {
+    using ui::EndReason;
+    using ui::LevelFlow;
+    constexpr std::array<uint32_t, 2> scores{152980, 0};
+    const auto lines = LevelFlow::endRunLines(EndReason::CompletedGame, true, scores);
+    require(lines.size() == 4 && lines[0].text == "ECCELLENTE!!!" && lines[0].smallFont &&
+            lines[1].text == "HAI COMPLETATO IL GIOCO" && !lines[1].smallFont &&
+            lines[2].text == "PUNTEGGIO FINALE" && lines[3].text == "GIOCATORE1: 152980",
+            "victory captions or font differ");
+    constexpr std::array<int, 4> expectedY{55, 66, 97, 121};
+    constexpr std::array<uint32_t, 4> delays{18, 28, 21, 23};
+    LevelFlow flow;
+    constexpr uint32_t start = UINT32_MAX - 100;
+    require(!flow.victoryElapsed(start), "inactive victory is not settled");
+    flow.beginVictory(start);
+    uint32_t elapsed = 0;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        require(lines[i].y == expectedY[i] && lines[i].typingDurationMs() == delays[i] * 81,
+                "victory line schedule differs");
+        const auto now = start + static_cast<uint32_t>(i + 1) * 112;
+        require(flow.victoryElapsed(now) == elapsed + 112 &&
+                flow.skipVictoryLine(now, true, scores), "early key escaped the victory page");
+        elapsed += delays[i] * 81;
+        require(flow.victoryElapsed(now) == elapsed, "early key did not skip just the current line");
+    }
+    require(!flow.skipVictoryLine(start + 500, true, scores), "final key was consumed as a skip");
+    flow.beginVictory(start);
+    require(!flow.skipVictoryLine(start + 7290, true, scores), "key at the last delay did not acknowledge");
+    flow.beginVictory(start);
+    require(flow.skipVictoryLine(start + 7289, true, scores), "last delay was skipped too soon");
+    flow.reset();
+    require(!flow.victoryElapsed(start), "victory typing survived level reset");
+}
+
 void checkModels() {
     const std::array<std::array<uint32_t, 2>, 8> scores{{
         {{0, 0}}, {{1, 0}}, {{0, 1}}, {{10, 20}},
@@ -28,7 +62,14 @@ void checkModels() {
     const std::array<size_t, 8> counts{{2, 3, 3, 4, 3, 2, 2, 3}};
     for (size_t c = 0; c < scores.size(); ++c) {
         for (bool italian : {false, true}) {
-            const auto lines = ui::LevelFlow::gameOverLines(italian, scores[c]);
+            const auto lines = ui::LevelFlow::endRunLines(ui::EndReason::GameOver, italian, scores[c]);
+            const auto victory = ui::LevelFlow::endRunLines(ui::EndReason::CompletedGame, italian, scores[c]);
+            require(victory.size() == counts[c] + 1 && victory[0].text == "ECCELLENTE!!!" &&
+                    victory[1].text == "HAI COMPLETATO IL GIOCO", "victory header mismatch");
+            for (size_t i = 1; i < lines.size(); ++i) {
+                require(victory[i + 1].text == lines[i].text && victory[i + 1].y == lines[i].y &&
+                        victory[i + 1].player == lines[i].player, "victory score rows differ");
+            }
             require(lines.size() == counts[c], "score count mismatch");
             require(lines[0].text == "GAME OVER" && lines[0].y == 77 &&
                     lines[0].cell == 11 && lines[0].glyphColor == 31 && lines[0].shadowColor == 25,
@@ -79,6 +120,7 @@ int main(int argc, char** argv) {
     try {
         require(argc == 3, "expected fixture directory and output directory");
         checkModels();
+        checkVictoryTiming();
         const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
         rendering::PresentationState presentation;
         presentation.setPalette(assets.palette());

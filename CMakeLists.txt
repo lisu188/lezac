@@ -8781,6 +8781,12 @@ if(BUILD_TESTING)
         set_tests_properties(natural_campaign_clear_cpp PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level7;campaign;fullframe;natural-route")
+        add_test(NAME natural_final_score_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_final_score.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_final_score_out)
+        set_tests_properties(natural_final_score_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+            TIMEOUT 600 LABELS "level7;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture

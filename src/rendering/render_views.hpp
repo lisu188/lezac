@@ -9,6 +9,7 @@
 #include "resources/records.hpp"
 #include "ui/models.hpp"
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,7 @@ struct MenuView {
     uint8_t mainMenuFade = 63;
     size_t mainMenuSteps = static_cast<size_t>(-1);
     ui::LevelIntroPattern endScreenPattern{};
+    std::optional<uint32_t> victoryElapsed{};
 };
 
 struct OutroView {

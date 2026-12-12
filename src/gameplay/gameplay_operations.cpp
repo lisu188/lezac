@@ -3,8 +3,7 @@
 namespace lezac::gameplay::detail {
 
 void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
-        levelFlow_.restoreIntro({});
-        levelFlow_.restoreOutro({});
+        levelFlow_.reset();
         ++levelResetGeneration_;
         // FreeMem leaves the previous map's rounded size in its alignment gap.
         // The word plane is freed first, so both frees retract the heap top.
@@ -296,6 +295,8 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
             return;
         }
         const uint32_t now = presentationMilliseconds();
+        if (ui_.snapshot().menu && ui_.snapshot().page == MenuPage::CompletedGame &&
+            levelFlow_.skipVictoryLine(now, ui_.snapshot().italian, {score_, score2_})) return;
         const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
                               !ui_.mainMenuProgress(now).waitingForKey;
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
@@ -732,6 +733,9 @@ std::vector<OutroSegment> GameplayOperations::levelOutroSchedule() const {
     }
 
 void GameplayOperations::beginLevelOutro() {
+        // The last HUD pass advances the reels after the world is presented.
+        // Preserve those digit writes under the result text without another actor draw.
+        gameRenderer_.drawResultScores(hudView(), presentation_.hudColumnReady());
         presentation_.freezeOutroBackdrop(canvas_);
         levelFlow_.beginOutro(presentationMilliseconds(), destroyed_,
             {{!playerDead_ || lives_ >= 0, playerCount_ > 1 && (!player2Dead_ || lives2_ >= 0)}},
@@ -2587,8 +2591,14 @@ void GameplayOperations::abortRun() {
 
 void GameplayOperations::beginEndRun(EndReason reason) {
         actorSlots_.setSpriteBankTag(1);
-        if (reason == EndReason::GameOver) endScreenPattern_ = makeLevelIntroPattern();
-        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, uiActions());
+        endScreenPattern_ = makeLevelIntroPattern();
+        const bool victory = reason == EndReason::CompletedGame && levelFlow_.interactiveEnabled();
+        auto actions = uiActions();
+        // 2051 advances the level byte past seven, but 829B branches to the
+        // ending instead of loading another map. Keep the last valid map index.
+        if (victory) actions.resetAfterEndRun = [] {};
+        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (victory) levelFlow_.beginVictory(presentationMilliseconds());
     }
 
 void GameplayOperations::finalizePendingRecord() {
@@ -3941,9 +3951,11 @@ lezac::rendering::HudView GameplayOperations::hudView() const {
     }
 
 lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
-        const auto progress = ui_.mainMenuProgress(presentationMilliseconds());
+        const auto now = presentationMilliseconds();
+        const auto progress = ui_.mainMenuProgress(now);
         return {ui_.snapshot().page, ui_.snapshot().italian, recordStore_.records(), recordStore_.pending().player, recordStore_.pending().score,
-                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}}, progress.fade, progress.steps, endScreenPattern_};
+                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}},
+                progress.fade, progress.steps, endScreenPattern_, levelFlow_.victoryElapsed(now)};
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)

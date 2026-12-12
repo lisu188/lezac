@@ -34,25 +34,32 @@ void checkVictoryTiming() {
     constexpr std::array<uint32_t, 4> delays{18, 28, 21, 23};
     LevelFlow flow;
     constexpr uint32_t start = UINT32_MAX - 100;
-    require(!flow.victoryElapsed(start), "inactive victory is not settled");
-    flow.beginVictory(start);
-    uint32_t elapsed = 0;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        require(lines[i].y == expectedY[i] && lines[i].durationMs() == delays[i] * 81,
-                "victory line schedule differs");
-        const auto now = start + static_cast<uint32_t>(i + 1) * 112;
-        require(flow.victoryElapsed(now) == elapsed + 112 &&
-                flow.skipVictoryLine(now, true, scores), "early key escaped the victory page");
-        elapsed += delays[i] * 81;
-        require(flow.victoryElapsed(now) == elapsed, "early key did not skip just the current line");
+    require(!flow.endTextElapsed(start), "inactive victory is not settled");
+    const auto skip = [&](uint32_t now) {
+        return flow.skipEndLine(now, EndReason::CompletedGame, true, scores);
+    };
+    for (const uint16_t ms : std::array<uint16_t, 2>{81, 82}) {
+        flow.beginEndText(start, ui::TypingDelay{ms});
+        uint32_t elapsed = 0;
+        uint32_t now = start;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            require(lines[i].y == expectedY[i] && lines[i].durationMs() == delays[i] * 81,
+                    "victory line schedule differs");
+            require(flow.endTextElapsed(now + 112) == elapsed + 112 && skip(now + 112),
+                    "early key escaped the victory page");
+            now += 2u * ms;
+            require(flow.endTextElapsed(now - 1) == elapsed + 2u * ms - 1, "key interrupted current delay");
+            elapsed += delays[i] * ms;
+            require(flow.endTextElapsed(now) == elapsed, "early key did not skip just the current line");
+        }
+        require(!skip(now), "final key was consumed as a skip");
+        flow.beginEndText(start, ui::TypingDelay{ms});
+        require(!skip(start + 90u * ms), "key at the last delay did not acknowledge");
+        flow.beginEndText(start, ui::TypingDelay{ms});
+        require(skip(start + 90u * ms - 1u), "last delay was skipped too soon");
+        flow.reset();
+        require(!flow.endTextElapsed(start), "victory typing survived level reset");
     }
-    require(!flow.skipVictoryLine(start + 500, true, scores), "final key was consumed as a skip");
-    flow.beginVictory(start);
-    require(!flow.skipVictoryLine(start + 7290, true, scores), "key at the last delay did not acknowledge");
-    flow.beginVictory(start);
-    require(flow.skipVictoryLine(start + 7289, true, scores), "last delay was skipped too soon");
-    flow.reset();
-    require(!flow.victoryElapsed(start), "victory typing survived level reset");
 }
 
 void checkModels() {

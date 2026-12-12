@@ -1,5 +1,7 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -324,9 +326,114 @@ void checkFrameClock(const resources::AssetCatalog& assets) {
     require(game.view().lives_ == -1 && clockState().delay == 8,
             "player elimination did not add the independent six-unit delay");
 }
+
+void checkEndAcknowledgement(const resources::AssetCatalog& assets, ui::EndReason reason) {
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    game.uiActions().prepareNewGame(1);
+    host.flow.setInteractiveEnabled(true);
+    host.ui.setItalian(true);
+    host.records.replaceRecords(std::vector<resources::Record>(7)); // Zero qualifies at equality.
+    game.startFrameClock({{82, 16, 2}, {}});
+    constexpr uint32_t start = UINT32_MAX - 100;
+    host.milliseconds = start;
+    game.beginEndRun(reason);
+    const bool victory = reason == ui::EndReason::CompletedGame;
+    const auto page = victory ? ui::MenuPage::CompletedGame : ui::MenuPage::GameOver;
+    const auto draw = [&](uint32_t elapsed) {
+        host.milliseconds = start + elapsed;
+        const auto view = game.menuRenderView();
+        require(view.page == page && view.endTextElapsed == elapsed, "wrong timed end page");
+        host.renderer.drawMenu(view);
+    };
+    draw(0);
+    const auto initial = host.canvas.pixels();
+    draw(81);
+    require(initial == host.canvas.pixels(), "end text rendered on the old 81 ms cadence");
+    draw(82);
+    require(initial != host.canvas.pixels(), "first ending glyph did not appear at 82 ms");
+    const auto duration = (victory ? 67u : 35u) * 82u;
+    draw(duration - 1);
+    bool running = true;
+    game.onUiKey(ui::Key::One, running);
+    require(running && host.ui.snapshot().page == page && !host.records.hasPendingRecord(),
+            "last typing delay leaked a choice to record entry");
+    host.milliseconds = start + duration;
+    game.onUiKey(ui::Key::One, running);
+    require(running && host.ui.snapshot().page == ui::MenuPage::NameEntry &&
+            host.records.hasPendingRecord() && host.records.pending().name.empty() &&
+            !host.flow.endTextElapsed(host.milliseconds), "acknowledgement did not open an empty name entry");
 }
 
-int main() {
+void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    // At 1B23 only the RNG seed and language vary between the zero-score captures.
+    struct Replay {
+        const char* file;
+        uint32_t before;
+        uint32_t after;
+        bool italian;
+        bool skip;
+    };
+    constexpr std::array captures{
+        Replay{"it.rgb", 2875940510u, 1920830550u, true, false},
+        Replay{"en.rgb", 4013598320u, 3127305704u, false, false},
+        Replay{"skip.rgb", 1626702471u, 3972315423u, true, true}
+    };
+    require(std::filesystem::create_directory(out), "end text output already exists");
+    for (const auto& test : captures) {
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        game.resetLevel(0, false);
+        game.uiActions().prepareNewGame(1);
+        host.flow.setInteractiveEnabled(true);
+        host.ui.setItalian(test.italian);
+        resources::Record cutoff{};
+        cutoff.score = 1;
+        host.records.replaceRecords(std::vector<resources::Record>(7, cutoff));
+        constexpr uint32_t start = UINT32_MAX - 100;
+        host.milliseconds = start;
+        game.startFrameClock({{81, 16, 2}, {}});
+        game.setRandomSeed(test.before);
+        bool running = true;
+        game.onUiKey(ui::Key::Escape, running);
+        require(game.view().randomSeed_ == test.after, "wrong ending pattern draw count");
+        std::ofstream output(out / test.file, std::ios::binary);
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        const uint32_t steps = (test.skip ? 5u : 14u) + (test.italian ? 21u : 16u);
+        for (uint32_t i = 0; i <= steps; ++i) {
+            host.milliseconds = start + i * 81;
+            const auto view = game.menuRenderView();
+            require(view.page == ui::MenuPage::GameOver && view.endTextElapsed == (i +
+                    (test.skip && i >= 5 ? 9u : 0u)) * 81, "Game Over line timing differs");
+            host.renderer.drawMenu(view);
+            std::vector<char> rgb;
+            rgb.reserve(192000);
+            for (const auto pixel : host.canvas.pixels()) {
+                rgb.push_back(static_cast<char>(pixel >> 16));
+                rgb.push_back(static_cast<char>(pixel >> 8));
+                rgb.push_back(static_cast<char>(pixel));
+            }
+            output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
+            if (test.skip && i == 4) {
+                ++host.milliseconds;
+                game.onUiKey(ui::Key::Return, running);
+                host.milliseconds = start + 405 - 1;
+                require(game.menuRenderView().endTextElapsed == 404, "mid-delay key changed the frame early");
+            }
+        }
+        output.close();
+        require(game.view().randomSeed_ == test.after, "redraw changed the ending RNG");
+        game.onUiKey(ui::Key::Return, running);
+        require(running && host.ui.snapshot().page == ui::MenuPage::Main &&
+                !host.flow.endTextElapsed(host.milliseconds), "end-page acknowledgement failed");
+    }
+}
+}
+
+int main(int argc, char** argv) {
     static_assert(!std::is_copy_constructible_v<GameSession>);
     static_assert(!std::is_move_constructible_v<GameSession>);
     static_assert(!std::is_copy_assignable_v<GameSession>);
@@ -340,10 +447,17 @@ int main() {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::mapPlaneMemory_)>>);
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
+    if (argc == 3 && std::string_view(argv[1]) == "--end-text") {
+        checkEndText(assets, argv[2]);
+        return 0;
+    }
+    require(argc == 1, "unexpected gameplay test arguments");
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
     checkFrameClock(assets);
     checkCalibratedSession(assets);
+    checkEndAcknowledgement(assets, ui::EndReason::GameOver);
+    checkEndAcknowledgement(assets, ui::EndReason::CompletedGame);
     std::cout << "gameplay_owned_fixture_api=ok complete_state_ticks=540 inactive_tails=1 rng=1 phase_order=1 live_fixture_copies=0\n";
 }

@@ -10489,8 +10489,12 @@ public:
         for (int scenario = 0; scenario < 3; ++scenario) {
             const int count = scenario == 0 ? 1 : 2;
             if (ui_.snapshot().page == MenuPage::GameOver) {
+                // This diagnostic restarts after the end-page typing has settled.
+                replayMilliseconds_ = presentationMilliseconds() + 10000u;
+                replayClockEnabled_ = true;
                 pushKeyDown(SDLK_RETURN);
                 processEvents(running);
+                replayClockEnabled_ = false;
             }
             pushKeyDown(count == 1 ? SDLK_1 : SDLK_2);
             processEvents(running);
@@ -28002,6 +28006,7 @@ public:
                 throw std::runtime_error("gameplay Escape skipped Game Over");
             if (randomSeed_ != expectedRandom.seed())
                 throw std::runtime_error("Game Over did not consume eight shared RNG draws");
+            replayMilliseconds_ += 4000; // Wait for both zero-score lines before acknowledgement.
             capture("game-over-" + std::to_string(cycle));
             draw();
             if (randomSeed_ != expectedRandom.seed())

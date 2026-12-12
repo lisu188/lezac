@@ -8391,6 +8391,12 @@ if(BUILD_TESTING)
         set_tests_properties(level_intro_trail_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 90
             PASS_REGULAR_EXPRESSION "^level_intro_trail=ok italian=31 english=25 waits=2 skip=5 wrong_ink_rejected=1")
+        add_test(NAME end_text_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_end_text.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(end_text_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^end_text=ok italian=36 english=31 skip=27 rgb_pixels=6016000")
         add_test(NAME intro_frame_contract
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_intro_frame.py)
         set_tests_properties(intro_frame_contract PROPERTIES

@@ -7,7 +7,7 @@ namespace lezac::ui {
 using resources::vga6To8;
 
 std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
-                                             const std::array<uint32_t, 2>& scores) {
+                                              const std::array<uint32_t, 2>& scores, TypingDelay delay) {
     std::vector<TypingLine> lines;
     if (reason == EndReason::CompletedGame) {
         // 1B8C..1BC1 uses two fixed Italian strings, then the localized score block.
@@ -26,22 +26,37 @@ std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
                          9, 244, 25, y, static_cast<int>(p)});
         y += 11;
     }
+    for (auto& line : lines) line.delay = delay;
     return lines;
 }
 
-bool LevelFlow::skipVictoryLine(uint32_t now, bool italian, const std::array<uint32_t, 2>& scores) {
-    const auto elapsed = victoryElapsed(now);
+std::optional<uint32_t> LevelFlow::endTextElapsed(uint32_t now) const {
+    if (!endText_) return std::nullopt;
+    const auto& text = *endText_;
+    const uint32_t elapsed = now - text.startedAt;
+    return elapsed < text.skipAt ? elapsed : text.skipTo + (elapsed - text.skipAt);
+}
+
+bool LevelFlow::skipEndLine(uint32_t now, EndReason reason, bool italian,
+                            const std::array<uint32_t, 2>& scores) {
+    const auto elapsed = endTextElapsed(now);
     if (!elapsed) return false;
+    auto& text = *endText_;
+    if (*elapsed < text.skipAt) return true;
     uint32_t end = 0;
-    for (const auto& line : endRunLines(EndReason::CompletedGame, italian, scores)) {
+    for (const auto& line : endRunLines(reason, italian, scores, text.delay)) {
         end += line.durationMs();
         if (*elapsed < end) {
-            // 1622 zeroes this call's delay only. 1CF8 still reads a separate key.
-            victoryStart_ = now - end;
+            // 1619 polls after Delay. 1622 zeroes this call's remaining delays
+            // only; the next line gets a fresh delay and 1CF8 still reads a key.
+            text.startedAt = now - *elapsed;
+            const auto delay = text.delay.ms();
+            text.skipAt = *elapsed + (delay - *elapsed % delay);
+            text.skipTo = end;
             return true;
         }
     }
-    victoryStart_.reset();
+    endText_.reset();
     return false;
 }
 

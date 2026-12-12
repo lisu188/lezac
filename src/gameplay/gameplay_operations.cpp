@@ -302,8 +302,9 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
             return;
         }
         const uint32_t now = presentationMilliseconds();
-        if (ui_.snapshot().menu && ui_.snapshot().page == MenuPage::CompletedGame &&
-            levelFlow_.skipVictoryLine(now, ui_.snapshot().italian, {score_, score2_})) return;
+        const auto& state = ui_.snapshot();
+        if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame) &&
+            levelFlow_.skipEndLine(now, state.lastEndReason, state.italian, {score_, score2_})) return;
         const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
                               !ui_.mainMenuProgress(now).waitingForKey;
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
@@ -2635,6 +2636,7 @@ void GameplayOperations::abortRun() {
         // The next beginLevelForPlay owns freeing and replacing that allocation.
         actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(EndReason::GameOver, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (levelFlow_.interactiveEnabled()) levelFlow_.beginEndText(presentationMilliseconds(), ui_.levelTypingDelay());
     }
 
 void GameplayOperations::beginEndRun(EndReason reason) {
@@ -2646,7 +2648,7 @@ void GameplayOperations::beginEndRun(EndReason reason) {
         // ending instead of loading another map. Keep the last valid map index.
         if (victory) actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
-        if (victory) levelFlow_.beginVictory(presentationMilliseconds());
+        if (levelFlow_.interactiveEnabled()) levelFlow_.beginEndText(presentationMilliseconds(), ui_.levelTypingDelay());
     }
 
 void GameplayOperations::finalizePendingRecord() {
@@ -4009,7 +4011,7 @@ lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
         const auto progress = ui_.mainMenuProgress(now);
         return {ui_.snapshot().page, ui_.snapshot().italian, recordStore_.records(), recordStore_.pending().player, recordStore_.pending().score,
                 recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}},
-                progress.fade, progress.steps, endScreenPattern_, levelFlow_.victoryElapsed(now)};
+                progress.fade, progress.steps, endScreenPattern_, levelFlow_.endTextElapsed(now), ui_.levelTypingDelay()};
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)

@@ -10,8 +10,8 @@ import natural_level5_entry as campaign
 from level1_fidelity import (fnv1a64, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
 
-FIRST, VICTORY, MENU, RESTART, PLAY, LAST = 23812, 24166, 24350, 24353, 24411, 24414
-ROUTE_SHA = '11a8aa130bc365de3834fbf5770619809658b4ec8b4ee1ba9e9386b397e96724'
+FIRST, VICTORY, MENU, RESTART, PLAY, LAST = 23812, 24166, 24350, 24353, 24413, 24416
+ROUTE_SHA = '3d8b838c4edf4a6e1ca110f1f4e6c6bc16883df536126ec8810c40173924c2c6'
 # Counts, concatenated 320x200 RGB, then tick/RNG/score/phase/18 digit offsets.
 # See docs/recovery/natural_final_score.md for the independent DOS projection.
 DOS = {
@@ -38,11 +38,14 @@ def run_case(exe, case):
     require(hashlib.sha256(data).hexdigest() == clear.ROUTE_SHA and data.endswith(b'end\n'),
             'campaign input differs')
     extended = case / 'ending.route'
-    extended.write_bytes(data[:-4].replace(b'ticks 24165\n', b'ticks 24414\n') +
+    extended.write_bytes(data[:-4].replace(b'ticks 24165\n', b'ticks 24416\n') +
                          b'event 24165 down return\nevent 24166 up return\n'
                          b'event 24349 down return\nevent 24350 up return\n'
                          b'event 24352 down 1\nevent 24353 up 1\n'
-                         b'event 24410 down return\nevent 24411 up return\nend\n')
+                         # 24410 is inside the 31-step Italian trail. It skips typing;
+                         # the separate ReadKey at 2C72 still needs a second Return.
+                         b'event 24410 down return\nevent 24411 up return\n'
+                         b'event 24412 down return\nevent 24413 up return\nend\n')
     campaign.run_pinned_route(exe, case, extended, ROUTE_SHA, first=FIRST, campaign=True)
 
 

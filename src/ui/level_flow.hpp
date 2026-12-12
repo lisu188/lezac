@@ -18,17 +18,15 @@ public:
     void restoreOutro(LevelOutroState state) { levelOutro_ = std::move(state); }
     void setIntroActiveForFixture(bool value) { levelIntro_.active = value; }
     void setOutroStartForFixture(uint32_t value) { levelOutro_.startedAt = value; }
-    void reset() { levelIntro_ = {}; levelOutro_ = {}; victoryStart_.reset(); }
+    void reset() { levelIntro_ = {}; levelOutro_ = {}; endText_.reset(); }
     static LevelIntroPattern makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive);
     static LevelIntroPattern capturedLevelIntroPattern();
     static std::vector<TypingLine> endRunLines(EndReason reason, bool italian,
-                                              const std::array<uint32_t, 2>& scores);
-    void beginVictory(uint32_t now) { victoryStart_ = now; }
-    std::optional<uint32_t> victoryElapsed(uint32_t now) const {
-        if (!victoryStart_) return std::nullopt;
-        return now - *victoryStart_;
-    }
-    bool skipVictoryLine(uint32_t now, bool italian, const std::array<uint32_t, 2>& scores);
+                                              const std::array<uint32_t, 2>& scores,
+                                              TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
+    void beginEndText(uint32_t now, TypingDelay delay) { endText_ = EndText{now, delay}; }
+    std::optional<uint32_t> endTextElapsed(uint32_t now) const;
+    bool skipEndLine(uint32_t now, EndReason reason, bool italian, const std::array<uint32_t, 2>& scores);
     void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian,
                     TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
     bool introWaitingForKey(uint32_t now) const;
@@ -53,6 +51,12 @@ private:
     bool interactiveEnabled_ = false;
     LevelIntroState levelIntro_;
     LevelOutroState levelOutro_;
-    std::optional<uint32_t> victoryStart_;
+    struct EndText {
+        uint32_t startedAt;
+        TypingDelay delay;
+        uint32_t skipAt = 0;
+        uint32_t skipTo = 0;
+    };
+    std::optional<EndText> endText_;
 };
 }

@@ -4,7 +4,7 @@ Run `ctest --test-dir build -R '^natural_final_score_original$' --output-on-fail
 with a release build. The test starts the actual application at the menu
 with canonical data and dummy SDL audio/video. It extends the existing
 [winning campaign](natural_campaign_clear.md), without changing its inputs
-or seeding gameplay. Only the last 603 C++ frames are retained. The test
+or seeding gameplay. Only the last 605 C++ frames are retained. The test
 does not require private dumps, screenshots, DOSBox or a network connection.
 
 ## Reference
@@ -65,6 +65,11 @@ after each scheduled 81 ms text step, starting 500 ms into results or
 immediately on victory. Faster reels use the existing update observer.
 This tests drawing order and sampled state, not hardware timing. The second
 Return, menu reset and subsequent fresh Level 1 are C++ regressions only.
+The first Return after the restart (24410) lands inside the 31-step
+Italian intro and skips typing. A second Return at 24412 acknowledges
+the wait at 2C72. Play must begin at 24413, with four consecutive
+gameplay frames through 24416. The campaign through victory and all
+220 original comparisons are unchanged. See [timed end pages](timed_end_pages.md).
 The natural comparison is one-player, Italian, and below the high-score
 cutoff. It does not establish a two-player victory, record qualification,
 audio or whole-game equivalence.

@@ -219,13 +219,14 @@ void GameRenderer::drawPatternBackground(const LevelIntroPattern& pattern) {
 
 void GameRenderer::drawMenu(const MenuView& menu) {
     const bool victory = menu.page == MenuPage::CompletedGame;
-    if (victory || menu.page == MenuPage::GameOver || menu.page == MenuPage::Records ||
+    const bool ending = victory || menu.page == MenuPage::GameOver;
+    if (ending || menu.page == MenuPage::Records ||
         menu.page == MenuPage::NameEntry) {
         drawPatternBackground(menu.endScreenPattern);
         std::vector<TypingLine> lines;
-        if (victory || menu.page == MenuPage::GameOver) {
+        if (ending) {
             const auto reason = victory ? EndReason::CompletedGame : EndReason::GameOver;
-            lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores);
+            lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores, menu.endTextDelay);
         } else if (menu.page == MenuPage::NameEntry) {
             // 1845 scans upward from slot seven, stopping before equal scores.
             const auto signedScore = [](uint32_t score) {
@@ -261,7 +262,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             total += lines[i].durationMs();
             segments.push_back({start, total, static_cast<int>(i), -1, true});
         }
-        const uint32_t elapsed = victory ? menu.victoryElapsed.value_or(total) : total;
+        const uint32_t elapsed = ending ? menu.endTextElapsed.value_or(total) : total;
         drawLevelOutro({true, elapsed, lines, segments});
         if (menu.page == MenuPage::NameEntry) {
             // 1962 frames a fixed string[8]; 197E uses 9px cells and +1/+1 shadow.

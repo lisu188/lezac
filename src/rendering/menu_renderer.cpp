@@ -94,9 +94,7 @@ public:
             case MenuPage::NameEntry:
                 break;
             case MenuPage::GameOver:
-                break;
             case MenuPage::CompletedGame:
-                drawCompletedGameMenu();
                 break;
         }
     }
@@ -198,25 +196,6 @@ public:
         }
     }
 
-    void drawCompletedGameMenu() {
-        text_.text(90, 58, "ECCELLENTE>>>", 0xffffe060u, false, 0xff101010u);
-        text_.text(54, 76, "HAI COMPLETATO IL GIOCO", 0xffffffffu, false, 0xff101010u);
-        drawFinalScores(112);
-        text_.text(78, 166, "ENTER: MENU", 0xff90ffb0u, false, 0xff101010u);
-    }
-
-    void drawFinalScores(int y) {
-        if (menu_.scores[0] != 0) {
-            text_.text(82, y, "P1 FINAL SCORE " + std::to_string(menu_.scores[0]),
-                 0xffffe060u, false, 0xff101010u);
-            y += 12;
-        }
-        if (menu_.playerCount > 1 && menu_.scores[1] != 0) {
-            text_.text(82, y, "P2 FINAL SCORE " + std::to_string(menu_.scores[1]),
-                 0xffffe060u, false, 0xff101010u);
-        }
-    }
-
     void drawRecordLine(size_t i, int y) {
         text_.text(52, y, std::to_string(i + 1) + " L" +
                         std::to_string(menu_.records[i].level) + " " + menu_.records[i].name,
@@ -239,12 +218,14 @@ void GameRenderer::drawPatternBackground(const LevelIntroPattern& pattern) {
 }
 
 void GameRenderer::drawMenu(const MenuView& menu) {
-    if (menu.page == MenuPage::GameOver || menu.page == MenuPage::Records ||
+    const bool victory = menu.page == MenuPage::CompletedGame;
+    if (victory || menu.page == MenuPage::GameOver || menu.page == MenuPage::Records ||
         menu.page == MenuPage::NameEntry) {
         drawPatternBackground(menu.endScreenPattern);
         std::vector<OutroLine> lines;
-        if (menu.page == MenuPage::GameOver) {
-            lines = LevelFlow::gameOverLines(menu.italian, menu.scores);
+        if (victory || menu.page == MenuPage::GameOver) {
+            const auto reason = victory ? EndReason::CompletedGame : EndReason::GameOver;
+            lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores);
         } else if (menu.page == MenuPage::NameEntry) {
             // 1845 scans upward from slot seven, stopping before equal scores.
             const auto signedScore = [](uint32_t score) {
@@ -274,15 +255,14 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             }
         }
         std::vector<OutroSegment> segments;
-        uint32_t settledElapsed = 0;
+        uint32_t total = 0;
         for (size_t i = 0; i < lines.size(); ++i) {
-            const uint32_t duration = static_cast<uint32_t>(lines[i].text.size() + kLevelOutroColorSpan) *
-                                      kLevelIntroCharacterDelayMs;
-            segments.push_back({0, duration, static_cast<int>(i), -1, true});
-            settledElapsed = std::max(settledElapsed, duration);
+            const uint32_t start = total;
+            total += lines[i].typingDurationMs();
+            segments.push_back({start, total, static_cast<int>(i), -1, true});
         }
-        // Settled key-wait presentation only; end-run typing/record ordering remains separate work.
-        drawLevelOutro({true, settledElapsed, lines, segments});
+        const uint32_t elapsed = victory ? menu.victoryElapsed.value_or(total) : total;
+        drawLevelOutro({true, elapsed, lines, segments});
         if (menu.page == MenuPage::NameEntry) {
             // 1962 frames a fixed string[8]; 197E uses 9px cells and +1/+1 shadow.
             canvas_.rect(122, 58, 76, 13, argb(presentation_.palette(), 7));
@@ -335,7 +315,7 @@ void GameRenderer::drawLevelOutro(const OutroView& outro) {
         const OutroLine& line = lines[static_cast<size_t>(seg.line)];
         const size_t steps = std::min(line.text.size() + kLevelOutroColorSpan,
             static_cast<size_t>((elapsed - seg.start) / kLevelIntroCharacterDelayMs) + 1);
-        // Name entry spaces the small face at 11px; other 11px headlines use the large face.
+        // Name entry and the first victory line use the small face at 11px.
         const bool large = line.cell == 11 && !line.smallFont;
         const int startX = kScreenW / 2 -
                 static_cast<int>(line.text.size()) * line.cell / 2;

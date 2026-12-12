@@ -6,10 +6,17 @@
 namespace lezac::ui {
 using resources::vga6To8;
 
-std::vector<OutroLine> LevelFlow::gameOverLines(bool italian, const std::array<uint32_t, 2>& scores) {
-    std::vector<OutroLine> lines{
-        {"GAME OVER", 11, 31, 25, 77, -1},
-        {italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1}};
+std::vector<OutroLine> LevelFlow::endRunLines(EndReason reason, bool italian,
+                                             const std::array<uint32_t, 2>& scores) {
+    std::vector<OutroLine> lines;
+    if (reason == EndReason::CompletedGame) {
+        // 1B8C..1BC1 uses two fixed Italian strings, then the localized score block.
+        lines.push_back({"ECCELLENTE!!!", 11, 31, 25, 55, -1, true});
+        lines.push_back({"HAI COMPLETATO IL GIOCO", 11, 31, 25, 66, -1});
+    } else {
+        lines.push_back({"GAME OVER", 11, 31, 25, 77, -1});
+    }
+    lines.push_back({italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1});
     int y = 121;
     for (size_t p = 0; p < scores.size(); ++p) {
         // 1C4B treats the stored score as a signed long and omits nonpositive values.
@@ -20,6 +27,22 @@ std::vector<OutroLine> LevelFlow::gameOverLines(bool italian, const std::array<u
         y += 11;
     }
     return lines;
+}
+
+bool LevelFlow::skipVictoryLine(uint32_t now, bool italian, const std::array<uint32_t, 2>& scores) {
+    const auto elapsed = victoryElapsed(now);
+    if (!elapsed) return false;
+    uint32_t end = 0;
+    for (const auto& line : endRunLines(EndReason::CompletedGame, italian, scores)) {
+        end += line.typingDurationMs();
+        if (*elapsed < end) {
+            // 1622 zeroes this call's delay only. 1CF8 still reads a separate key.
+            victoryStart_ = now - end;
+            return true;
+        }
+    }
+    victoryStart_.reset();
+    return false;
 }
 
 LevelIntroPattern LevelFlow::makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive) {
@@ -115,9 +138,7 @@ std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     const std::vector<OutroLine> lines = levelOutroLines(italian);
     uint32_t t = 500;
     for (size_t k = 0; k < lines.size(); ++k) {
-        const uint32_t dur =
-            (static_cast<uint32_t>(lines[k].text.size()) + kLevelOutroColorSpan) *
-            kLevelIntroCharacterDelayMs;
+        const uint32_t dur = lines[k].typingDurationMs();
         segs.push_back({t, t + dur, static_cast<int>(k), -1, true});
         t += dur;
         if (lines[k].player >= 0) {

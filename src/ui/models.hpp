@@ -109,6 +109,10 @@ struct OutroLine {
     int y;
     int player;  // -1 for shared lines; 0/1 for the per-player lines
     bool smallFont = false;
+
+    uint32_t typingDurationMs() const {
+        return (static_cast<uint32_t>(text.size()) + kLevelOutroColorSpan) * kLevelIntroCharacterDelayMs;
+    }
 };
 
 struct OutroSegment {

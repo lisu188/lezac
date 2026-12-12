@@ -1587,18 +1587,11 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
         for (const GranRecord& record : bank.records) {
             granBytes.insert(granBytes.end(), record.bytes.begin(), record.bytes.end());
         }
-        if (granBytes.size() != 399 || granBytes[0] != 7) return;
-        size_t pos = 1;
-        const size_t recordCount = granBytes[0];
-        pos += recordCount * 0x26;
-        const size_t spritesBase = pos;
-        pos += recordCount;
-        const size_t pairsBase = pos;
-        pos += recordCount * 4;
-        const size_t extraCount = granBytes[pos++];
-        if (pos + extraCount * 16 != granBytes.size()) return;
+        if (!lezac::resources::GranLayout::hasLevel7Shape(granBytes)) return;
 
         const lezac::gameplay::GranGroup group(granBytes);
+        const size_t recordCount = group.actorCount();
+        const size_t extraCount = group.linkCount();
         const uint64_t firstBossVisualOrder = nextActorOrder_;
         const auto bossGroup = static_cast<uint16_t>(sharedActorCount() + 1);
         const auto visualBase = actorSlots_.state().visualCount;
@@ -1649,13 +1642,10 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
             actor.bossGroup = bossGroup;
             const size_t entryOrder = static_cast<size_t>(actor.bossVisual) - visualBase;
             if (entryOrder >= recordCount) continue;
-            const int dx = static_cast<int16_t>(granBytes[pairsBase + entryOrder * 4] |
-                                                (granBytes[pairsBase + entryOrder * 4 + 1] << 8));
-            const int dy = static_cast<int16_t>(granBytes[pairsBase + entryOrder * 4 + 2] |
-                                                (granBytes[pairsBase + entryOrder * 4 + 3] << 8));
-            actor.x = 100 + dx;
-            actor.y = 100 + dy;
-            const uint8_t entrySprite = granBytes[spritesBase + entryOrder];
+            const auto& entry = group.visual(entryOrder);
+            actor.x = 100 + entry.dx;
+            actor.y = 100 + entry.dy;
+            const uint8_t entrySprite = entry.sprite;
             actor.animCursor = static_cast<uint8_t>(record[0x16] - 1);
             actor.animStart = static_cast<uint8_t>(record[0x17] - 1);
             actor.animEnd = static_cast<uint8_t>(record[0x18] - 1);

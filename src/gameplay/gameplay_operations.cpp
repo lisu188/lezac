@@ -2267,24 +2267,21 @@ void GameplayOperations::drainPlayerDamageCounter(Player& player, int& energy, i
                                   bool& dead, int& timer, uint8_t& pending,
                                   uint8_t startMarker) {
         const uint8_t globalState = originalPlayerState(startMarker);
-        uint8_t amount = pending;
+        const uint8_t amount = pending;
         pending = 0;
-        if (dead) {
-            if (amount != 0) requestPlayerDamageSound();
-            updatePlayerHudEnergy(startMarker, static_cast<uint8_t>(energy), globalState);
-            return;
+        if (!dead) {
+            energy = static_cast<uint8_t>(std::clamp(energy, 0, 255) - amount);
+            writePlayerHealth(startMarker, energy);
         }
-        uint8_t updatedEnergy =
-            static_cast<uint8_t>(std::clamp(energy, 0, 255) - amount);
-        energy = static_cast<int>(updatedEnergy);
-        writePlayerHealth(startMarker, energy);
         if (amount != 0) requestPlayerDamageSound();
-        uint16_t hudEnergy = updatedEnergy;
-        if (static_cast<uint16_t>(updatedEnergy) > 0x00c8) {
-            // Death helper 30A3 leaves this count in DS:2074 while resetting
-            // the separate actor energy byte to 100 (3134).
-            hudEnergy = static_cast<uint16_t>(remainingObjectiveTiles());
+
+        // 7F9D replaces the request scratch even on a cache hit, not the
+        // playback cursor already latched at 1675. 7F40 skips inactive slots.
+        uint16_t hudEnergy = static_cast<uint8_t>(energy);
+        if (globalState == 1) sound_.writeSharedCursor(hudEnergy);
+        if (!dead && hudEnergy > 200) {
             beginPlayerDeath(player, energy, lives, dead, timer, startMarker);
+            hudEnergy = sound_.requestCursor(); // 30D9, not the refill at 3134
         }
         updatePlayerHudEnergy(startMarker, hudEnergy, globalState);
     }
@@ -2323,9 +2320,12 @@ void GameplayOperations::damagePlayersInTileArea(int tx0, int ty0, int tx1, int 
 
 void GameplayOperations::beginPlayerDeath(Player& player, int& energy, int& lives, bool& dead,
                           int& timer, uint8_t startMarker) {
-        // 1000:30C1..30F5 latches one shared gate at death. Waiting does not
-        // recompute it when objective tiles or the collected count change.
-        reentryGate_ = canReenterLevel();
+        // 30B1..30F5: the death request precedes the tile scan. The HUD
+        // and the latched reentry gate consume the same original count.
+        requestPlayerDeathSound();
+        const int remaining = remainingObjectiveTiles();
+        sound_.writeSharedCursor(static_cast<uint16_t>(remaining));
+        reentryGate_ = canReenterLevel(remaining);
         if (debugDeathGateObserver_) debugDeathGateObserver_(startMarker);
         pendingLifeLossFor(startMarker) = lives >= 0;
         deathStateTimerFor(startMarker) = kDeathStateTicks;
@@ -2343,13 +2343,11 @@ void GameplayOperations::beginPlayerDeath(Player& player, int& energy, int& live
             timer = 0;
             cursor.active = false;
             state2EffectEntryFor(startMarker).active = false;
-            requestPlayerDeathSound();
             if (allPlayersOutOfLives()) beginGameOver();
             return;
         }
         dead = true;
         timer = kDeathStateTicks;
-        requestPlayerDeathSound();
     }
 
 State2VisualCursor& GameplayOperations::state2VisualCursorFor(uint8_t startMarker) {
@@ -2449,8 +2447,8 @@ void GameplayOperations::finalizePendingLifeLoss(bool& dead, int& lives, int& ti
         }
     }
 
-bool GameplayOperations::canReenterLevel() const {
-        return collected_ + remainingObjectiveTiles() >= level_.requiredBonus;
+bool GameplayOperations::canReenterLevel(int remaining) const {
+        return collected_ + remaining >= level_.requiredBonus;
     }
 
 int GameplayOperations::remainingObjectiveTiles() const {

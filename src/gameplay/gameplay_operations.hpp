@@ -314,7 +314,7 @@ protected:
     bool& pendingLifeLossFor(uint8_t startMarker);
     void finalizePendingLifeLoss(bool& dead, int& lives, int& timer,
                                  uint8_t startMarker);
-    bool canReenterLevel() const;
+    bool canReenterLevel(int remaining) const;
     int remainingObjectiveTiles() const;
     void updateWaitingPlayerPlacement(Player& player);
     void updateReentry(Player& player, int& energy, int& lives, bool& dead,

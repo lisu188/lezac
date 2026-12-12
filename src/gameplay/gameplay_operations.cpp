@@ -3,7 +3,13 @@
 namespace lezac::gameplay::detail {
 namespace {
 
-void loadLevelActors(GameplayFixture& game) {
+void loadLevelEntities(GameplayFixture& game) {
+    // 2BA9..2BB6 reset live bounds before the intro, without erasing retired rows.
+    game.debrisQueue_.clear();
+    game.collapseQueue_.clear();
+    game.flameRecords_.clear();
+    game.explosionEffects_.clear();
+    game.nextCollapseFragmentWord_ = game.level_.fieldA;
     game.monsters_.clear();
     game.bonusDrops_.clear();
     game.pendingBonuses_.fill(0);
@@ -49,15 +55,10 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         player_ = {};
         player2_ = {};
         player2_.animation = ActorAnimation::initialize(21, 28, 1, 1);
-        loadLevelActors(fixture_);
+        loadLevelEntities(fixture_);
         cameraShakeTicks_ = cameraShakeOffset_ = 0;
         actorSlots_.resetForLevel(actorSpriteDescriptor(1));
-        explosionEffects_.clear();
-        flameRecords_.clear();
-        debrisQueue_.clear();
-        collapseQueue_.clear();
         ui_.setPaused(false);
-        nextCollapseFragmentWord_ = level_.fieldA;
         bonusRainTicks_ = 0;
         collected_ = 0;
         destroyed_ = 0;
@@ -162,7 +163,7 @@ void GameplayOperations::beginLevelForPlay(int index) {
         }
         collected_ = destroyed_ = 0;
         actorSlots_.beginLevelIntro();
-        loadLevelActors(fixture_);
+        loadLevelEntities(fixture_);
         presentation_.resetHudObjectivesForLevel();
         // 1000:2BF9 reloads all of BOMPAL before generating the intro, without resetting DS:79AD.
         presentation_.setPalette(assets_.palette());

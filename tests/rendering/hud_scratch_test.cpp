@@ -29,11 +29,57 @@ void checkObjectiveWritePhases() {
     };
     if (actual != expected) throw std::runtime_error("objective latch or palette write phase differs");
 }
+
+void checkGlyphWrites() {
+    using lezac::rendering::PresentationState;
+    constexpr uint16_t zero = 0x9db4; // Observed DS:2070 in the original two-player route.
+    for (unsigned value = 0; value < 256; ++value) {
+        PresentationState presentation;
+        std::vector<uint16_t> writes;
+        const auto record = [&](uint16_t word) { writes.push_back(word); };
+        presentation.prepareHudObjectives(30, 0, 0, static_cast<int>(value), 255 - static_cast<int>(value),
+                                          record, record);
+        const auto glyph = [&](unsigned digit) { return static_cast<uint16_t>(zero + 64 * (digit % 10)); };
+        const auto other = 255 - value;
+        const std::vector<uint16_t> expected{
+            0xd028, glyph(value), 0xd01f, glyph(value / 10), 0xd016,
+            0xe428, glyph(other), 0xe41f, glyph(other / 10), 0xe416,
+        };
+        if (writes != expected) throw std::runtime_error("objective glyph and destination order differs");
+    }
+    for (size_t player : {0u, 1u}) {
+        PresentationState presentation;
+        const uint16_t x = player == 0 ? 0 : 180;
+        for (size_t slot = 0; slot < 9; ++slot) for (uint16_t offset = 0; offset < 640; offset += 8) {
+            auto state = presentation.snapshot();
+            auto& reel = state.hudScores[player];
+            reel = {};
+            reel.phase = 1;
+            reel.current[slot] = reel.target[slot] = offset;
+            presentation.restore(state);
+            uint16_t cursor = static_cast<uint16_t>(0xdc00 + x);
+            std::vector<uint16_t> actual, expected{cursor, cursor};
+            const auto record = [&](uint16_t word) { actual.push_back(word); };
+            for (int digit = 8; digit >= 0; --digit) {
+                if (digit == 0 || (offset && static_cast<size_t>(digit) <= slot))
+                    expected.push_back(static_cast<uint16_t>(zero + (static_cast<size_t>(digit) == slot ? offset : 0)));
+                cursor = static_cast<uint16_t>(cursor + 9);
+                expected.push_back(cursor);
+            }
+            presentation.advanceScoreReel(player, x, record, record);
+            if (actual != expected) throw std::runtime_error("last rolling glyph or leading zero suppression differs");
+            actual.clear();
+            presentation.advanceScoreReel(player, x, record, record);
+            if (!actual.empty()) throw std::runtime_error("settled score rewrote HUD scratch");
+        }
+    }
+}
 }
 
 int main() {
     using lezac::rendering::PresentationState;
     checkObjectiveWritePhases();
+    checkGlyphWrites();
     for (size_t player : {0u, 1u}) {
         PresentationState presentation;
         const uint16_t destination = player == 0 ? 0 : 180;
@@ -70,16 +116,23 @@ int main() {
                     if (moving) reel.target[0] = 64;
                 }
                 presentation.restore(state);
-                std::vector<uint16_t> actual, expected;
+                std::vector<uint16_t> actual, expected, sources, expectedSources;
                 for (int player = 0; player < count; ++player) {
-                    if ((gate & (1u << player)) != 0) continue;
+                    const bool active = (gate & (1u << player)) == 0;
+                    presentation.updateHudScore(static_cast<size_t>(player), 0, active, x,
+                        [&](uint16_t value) { actual.push_back(value); },
+                        [&](uint16_t value) { sources.push_back(value); });
+                    if (!active) continue;
+                    if (phase < 2) {
+                        expectedSources.push_back(static_cast<uint16_t>(0xdc00u + x));
+                        expectedSources.push_back(static_cast<uint16_t>(0x9db4 + (moving && phase == 1 ? 16 : 0)));
+                    }
                     expected.push_back(static_cast<uint16_t>(player * 46));
                     if (phase < 2) for (unsigned digit = 0; digit <= 9; ++digit)
                         expected.push_back(static_cast<uint16_t>(0xdc00u + x + digit * 9));
                 }
-                presentation.updateHudScores(count, {{0, 0}}, {{(gate & 1) != 0, (gate & 2) != 0}}, {{0, 0}},
-                    [&](uint16_t value) { actual.push_back(value); }, {{x, x}});
-                if (actual != expected) throw std::runtime_error("score shared-word write order differs");
+                if (actual != expected || sources != expectedSources)
+                    throw std::runtime_error("score shared-word write order differs");
                 ++scores;
             }
     if (objectives != 4 || scores != 192) throw std::runtime_error("HUD scratch coverage differs");

@@ -635,8 +635,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
                 updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
             }
         }
-        drainPlayerDamageCounters();
-        updateHudScores();
+        drainPlayerDamageCounters(true);
         updateFlashes();
         updateCameraShake();
         updateBonusRain();
@@ -651,14 +650,17 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
 void GameplayOperations::prepareHudObjectives() {
         presentation_.prepareHudObjectives(static_cast<uint16_t>(logicTick_), collected_, destructionPercent(),
                                            level_.requiredBonus, level_.requiredDestruction,
-                                           [this](uint16_t value) { actorSlots_.setSharedResult(value); });
+                                           [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                                           [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
-void GameplayOperations::updateHudScores() {
-        presentation_.updateHudScores(playerCount_, {{score_, score2_}}, {{playerDead_, player2Dead_}},
-                                      {{deathStateTimer_, deathStateTimer2_}},
-                                      [this](uint16_t value) { actorSlots_.setSharedResult(value); },
-                                      actorSlots_.hudScoreDestinations());
+void GameplayOperations::updateHudScore(size_t player) {
+        const bool active = player == 0 ? !playerDead_ || deathStateTimer_ != 0
+                                        : !player2Dead_ || deathStateTimer2_ != 0;
+        presentation_.updateHudScore(player, player == 0 ? score_ : score2_, active,
+                                     actorSlots_.hudScoreDestinations().at(player),
+                                     [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                                     [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
 bool GameplayOperations::activateLaunchPad(Player& player, bool down, int localY) {
@@ -762,7 +764,8 @@ void GameplayOperations::updateLevelOutro(uint32_t now) {
             },
             [this](size_t p) {
                 presentation_.advanceScoreReel(p, actorSlots_.hudScoreDestinations().at(p),
-                    [this](uint16_t value) { actorSlots_.setSharedResult(value); });
+                    [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                    [this](uint16_t value) { sound_.writeSharedCursor(value); });
             },
             [this](size_t p) {
                 if (randomRangeValue(0, 4) > 2) requestSoundCursor(0x21, 10);
@@ -2263,12 +2266,16 @@ void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount )
         pending = static_cast<uint8_t>(pending + amount);
     }
 
-void GameplayOperations::drainPlayerDamageCounters() {
+void GameplayOperations::drainPlayerDamageCounters(bool refreshScores) {
+        // 7F5C..8044: finish each player's health and score before the next
+        // player reuses DS:2074. Damage-only probes stop before the reel.
         drainPlayerDamageCounter(player_, energy_, lives_, playerDead_, reentryTimer_,
                                  pendingDamage_, 1);
+        if (refreshScores) updateHudScore(0);
         if (playerCount_ > 1) {
             drainPlayerDamageCounter(player2_, energy2_, lives2_, player2Dead_,
                                      reentryTimer2_, pendingDamage2_, 2);
+            if (refreshScores) updateHudScore(1);
         } else {
             pendingDamage2_ = 0;
         }

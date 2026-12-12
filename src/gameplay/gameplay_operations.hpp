@@ -211,7 +211,7 @@ protected:
     void updatePlayerReentryPrepass(const FrameControls& controls);
     void updateWithControls(const FrameControls& controls, float dt);
     void prepareHudObjectives();
-    void updateHudScores();
+    void updateHudScore(size_t player);
     bool activateLaunchPad(Player& player, bool down, int localY);
     void spawnLaunchPadMarker(int playerX, int localY);
     void spawnPortalMarker(int x, int y);
@@ -291,7 +291,7 @@ protected:
     void releaseMonsterSlot(ActiveMonster& monster);
     void updateDamageCooldowns();
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1);
-    void drainPlayerDamageCounters();
+    void drainPlayerDamageCounters(bool refreshScores);
     void drainPlayerDamageCounter(Player& player, int& energy, int& lives,
                                   bool& dead, int& timer, uint8_t& pending,
                                   uint8_t startMarker);

@@ -25687,12 +25687,18 @@ public:
             if (!condition) throw std::runtime_error(message);
         };
         presentation_.resetHudObjectivesForLevel(); collected_ = 0; logicTick_ = 1;
-        actorSlots_.setSharedResult(0x55aa); prepareHudObjectives();
-        require(actorSlots_.state().success == 0xe416, "dirty objective helper did not own the shared cursor");
-        actorSlots_.setSharedResult(0xa55a); prepareHudObjectives();
-        require(actorSlots_.state().success == 0xa55a, "clean objective helper rewrote the shared cursor");
+        actorSlots_.setSharedResult(0x55aa); sound_.writeSharedCursor(0x55aa);
+        prepareHudObjectives();
+        require(actorSlots_.state().success == 0xe416 &&
+                sound_.requestCursor() == 0x9db4 + ((level_.requiredDestruction / 10) % 10) * 64,
+                "dirty objective helper lost the destruction tens source or destination");
+        actorSlots_.setSharedResult(0xa55a); sound_.writeSharedCursor(0xa55a);
+        prepareHudObjectives();
+        require(actorSlots_.state().success == 0xa55a && sound_.requestCursor() == 0xa55a,
+                "clean objective helper rewrote a shared word");
         collected_ = 1; prepareHudObjectives();
-        require(actorSlots_.state().success == 0xd016, "bonus-only helper did not own the shared cursor");
+        require(actorSlots_.state().success == 0xd016 && sound_.requestCursor() == 0x9db4,
+                "bonus-only helper lost the first level's final zero glyph");
         size_t cases = 0;
         for (int count : {1, 2}) for (uint8_t phase : {uint8_t{0}, uint8_t{1}, uint8_t{2}, uint8_t{255}})
             for (unsigned gate = 0; gate < 4; ++gate) for (uint16_t destination : {uint16_t{180}, uint16_t{65535}}) {
@@ -25710,14 +25716,21 @@ public:
                 for (size_t slot = 1; slot <= actorSlots_.count(); ++slot) orders[slot] = actorSlots_.order(slot);
                 actorSlots_.restoreForFixture(backing, orders);
                 actorSlots_.setSharedResult(0x55aa);
-                uint16_t expected = 0x55aa;
-                for (int index = 0; index < count; ++index) if ((gate & (1u << index)) == 0)
-                    expected = phase < 2 ? static_cast<uint16_t>(0xdc00u + destination + 81u) :
-                        static_cast<uint16_t>(index * 46);
-                updateHudScores();
-                require(actorSlots_.state().success == expected, "score owner lost phase, player, destination or skip gate");
+                sound_.writeSharedCursor(0xa55a);
+                uint16_t expected = 0x55aa, expectedSource = 0xa55a;
+                for (int index = 0; index < count; ++index) {
+                    if ((gate & (1u << index)) == 0) {
+                        expected = phase < 2 ? static_cast<uint16_t>(0xdc00u + destination + 81u) :
+                            static_cast<uint16_t>(index * 46);
+                        if (phase < 2) expectedSource = 0x9db4;
+                    }
+                    updateHudScore(static_cast<size_t>(index));
+                }
+                require(actorSlots_.state().success == expected && sound_.requestCursor() == expectedSource,
+                        "score owner lost phase, player, source, destination or skip gate");
                 const auto before = actorSlots_.state(); draw();
-                require(actorSlots_.state().success == before.success, "drawing synthesized a shared HUD cursor");
+                require(actorSlots_.state().success == before.success && sound_.requestCursor() == expectedSource,
+                        "drawing synthesized a shared HUD word");
                 ++cases;
             }
         require(cases == 64 && legacyActorAdoptions_ == 0 && legacyActorRetirements_ == 0,
@@ -28354,8 +28367,7 @@ public:
         bombInventory_.selected = BombType::Large;
         bombInventory_.counts = {199, 7, 3, 1};
 
-        drainPlayerDamageCounters();
-        updateHudScores();
+        drainPlayerDamageCounters(true);
         sampleHudInventory(0, bombInventory_, originalPlayerState(1));
         const int hudY = kScreenH - 46;
         FrameInspection first = inspectRenderedFrame("hud-stats-live-first");
@@ -28406,7 +28418,8 @@ public:
         playerDead_ = player2Dead_ = pendingLifeLoss_ = pendingLifeLoss2_ = false;
         levelRestartPromoted_ = false;
         prepareHudObjectives();
-        updateHudScores();
+        updateHudScore(0);
+        updateHudScore(1);
         sampleHudInventory(0, bombInventory_, originalPlayerState(1));
         sampleHudInventory(1, bombInventory2_, originalPlayerState(2));
         presentation_.updateHudEnergy(0, energy_, 1);
@@ -29302,7 +29315,7 @@ void initSdl() {
 
     void prepareHudObjectives() { return withGameplay([&](auto& game) -> decltype(auto) { return game.prepareHudObjectives(); }); }
 
-    void updateHudScores() { return withGameplay([&](auto& game) -> decltype(auto) { return game.updateHudScores(); }); }
+    void updateHudScore(size_t player) { return withGameplay([&](auto& game) -> decltype(auto) { return game.updateHudScore(player); }); }
 
     bool activateLaunchPad(Player& player, bool down, int localY) { return gameplayReplay_.activateLaunchPad(player, down, localY); }
 
@@ -29718,7 +29731,7 @@ void initSdl() {
 
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1) { return gameplayReplay_.queuePlayerDamage(startMarker, amount); }
 
-    void drainPlayerDamageCounters() { return gameplayReplay_.drainPlayerDamageCounters(); }
+    void drainPlayerDamageCounters(bool refreshScores = false) { return gameplayReplay_.drainPlayerDamageCounters(refreshScores); }
 
     void drainPlayerDamageCounter(Player& player, int& energy, int& lives,
                                   bool& dead, int& timer, uint8_t& pending,

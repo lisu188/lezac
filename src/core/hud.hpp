@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/constants.hpp"
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -35,11 +37,29 @@ struct HudEnergyBar {
     }
 };
 
+struct HudDigitAtlas {
+    static constexpr int firstTile = 121;
+    static constexpr int tileBytes = kTileSize * kTileSize;
+    static constexpr int payloadOffset = firstTile * tileBytes;
+
+    // 2916 stores tile base + 1E40 at DS:2070. A rolling digit may
+    // start partway through a tile and read the following row block.
+    static constexpr uint16_t source(int offset) {
+        return static_cast<uint16_t>(kOriginalTileBase + payloadOffset + offset);
+    }
+};
+
 struct HudScoreReel {
     uint32_t value = 0;
     std::array<uint16_t, 9> current{};
     std::array<uint16_t, 9> target{};
     uint8_t phase = 2;
+
+    std::size_t highestVisibleDigit() const {
+        std::size_t digit = current.size() - 1;
+        while (digit != 0 && current[digit] == 0) --digit;
+        return digit; // 127F forces the units digit even for an all-zero score.
+    }
 
     void setValue(uint32_t next) {
         if (value != next) {
@@ -52,7 +72,7 @@ struct HudScoreReel {
         uint32_t remaining = value;
         std::size_t digit = 0;
         do {
-            target[digit++] = static_cast<uint16_t>((remaining % 10) * 64);
+            target[digit++] = static_cast<uint16_t>((remaining % 10) * HudDigitAtlas::tileBytes);
             remaining /= 10;
         } while (remaining != 0 && digit < 8);
         phase = 1;

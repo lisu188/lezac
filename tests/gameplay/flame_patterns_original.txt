@@ -1,0 +1,8 @@
+capacity 1 f43471b991c07183
+capacity 2 1b936bc7faf9aa13
+capacity 3 6c9e302f854c3c35
+capacity 4 5ffe534c749888b4
+overlap 0 ecd2296f0cfacd03
+overlap 175 e5f9ed944c8fd9e3
+overlap 197 e427630fa4ceda47
+overlap 198 17afb9c4ff31513e

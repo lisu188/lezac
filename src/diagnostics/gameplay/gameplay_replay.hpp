@@ -9,10 +9,10 @@ public:
     const gameplay::GameplayFixture& fixture() const { return fixture_; }
     gameplay::GameplayView view() const { return currentView(); }
     void replaceFixture(const gameplay::GameplayFixture& fixture) { fixture_ = fixture; }
-    void setFireLatch(uint8_t player, bool held) { (player == 2 ? reentryFire2_ : reentryFire1_) = held; }
+    using GameplayOperations::setFireLatch;
     void setRandomSeed(uint32_t seed) { randomSeed_ = seed; }
     void releasePortalDown(uint8_t bank) { portalDownConsumed_.at(bank) = false; }
-    void fireAtPlayer(uint8_t player, int x, int y) { tryActivePlayerFireAt(player == 2 ? player2_ : player_, x, y, player); }
+    using GameplayOperations::fireAtPlayer;
     void initializeAssetState(bool preview) {
         actorSlots_.setSavedViewportColumns(40);
         actorSlots_.setSpriteBankTag(1);

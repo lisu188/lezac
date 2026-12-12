@@ -129,6 +129,13 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
     replay.buildBackdropBuffer();
     require(*live.snapshotOwned() == replay.fixture(), "initial recovered session state differs");
     const auto initial = live.snapshotOwned();
+    for (int player : {1, 2}) {
+        replay.setFireLatch(player, true);
+        require(*initial != replay.fixture(), "fixture equality omitted a player fire latch");
+        replay.setFireLatch(player, false);
+        require(*initial == replay.fixture(), "released fire latch changed another fixture field");
+    }
+
     replay.fixture().player_.x += 32;
     replay.fixture().level_.tiles[0] ^= 1;
     replay.fixture().damageLaneData_[100] ^= 1;

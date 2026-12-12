@@ -74,7 +74,7 @@ public:
     void requestSuperFlash();
     void advanceHudPalette();
     void beginResultScore(size_t player, uint32_t value);
-    void advanceResultScore(size_t player);
+    void advanceScoreReel(size_t player, uint16_t hudX, const HudWordWriter& writeShared);
     void freezeOutroBackdrop(const Canvas& canvas);
     std::vector<uint32_t> resolveOutroBackdrop() const;
     const std::vector<uint32_t>& outroBackdrop() const { return outroBackdrop_; }

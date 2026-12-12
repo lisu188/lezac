@@ -971,7 +971,7 @@ public:
 
         auto objectivePos = findObjectiveTileForSmoke();
         if (!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
-            canReenterLevel()) {
+            canReenterLevel(remainingObjectiveTiles())) {
             throw std::runtime_error("objective destruction did not block reentry");
         }
         energy_ = 0;
@@ -4767,7 +4767,7 @@ public:
         resetLevel(0);
         auto objectivePos = findObjectiveTileForSmoke();
         if (!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
-            canReenterLevel()) {
+            canReenterLevel(remainingObjectiveTiles())) {
             throw std::runtime_error("death autoplayer could not create unwinnable level");
         }
         int missingObjectiveTiles = remainingObjectiveTiles();
@@ -10333,7 +10333,7 @@ public:
                 if (reentryGate_ != gate || timer != 60) throw std::runtime_error("death gate latch");
                 if (gate) level_.tiles.assign(level_.tiles.size(), 0);
                 else level_.tiles = originalTiles;
-                if (canReenterLevel() == gate) throw std::runtime_error("gate mutation stimulus");
+                if (canReenterLevel(remainingObjectiveTiles()) == gate) throw std::runtime_error("gate mutation stimulus");
                 for (int tick = 0; tick < 59; ++tick) {
                     updateReentry(player, energy, lives, dead, timer, static_cast<uint8_t>(marker), false);
                 }
@@ -26081,6 +26081,9 @@ public:
                 seed(marker, health);
                 const uint8_t wrapped = static_cast<uint8_t>(health - damage);
                 const auto soundBefore = sound_.requestAttemptCount();
+                const auto expectedHud = wrapped > 200 ? static_cast<uint16_t>(remainingObjectiveTiles())
+                                                       : static_cast<uint16_t>(wrapped);
+                sound_.writeSharedCursor(0xa55a);
                 bool firstWrite = true;
                 debugPlayerHealthWriteObserver_ = [&](uint8_t observed, uint8_t value) {
                     if (!firstWrite) return;
@@ -26091,6 +26094,9 @@ public:
                 debugDeathGateObserver_ = [&](uint8_t observed) {
                     require(observed == marker, "health regression crossed player identity");
                     require(rawHealth() == (marker == 2 ? wrapped : 19), "queued damage did not reach storage before death dispatch");
+                    require(sound_.requestAttemptCount() == soundBefore + (damage != 0 ? 2u : 1u) &&
+                        sound_.requestSelector() == kPlayerDeathSoundPriority && sound_.requestCursor() == expectedHud,
+                        "death gate did not follow the death request and objective scan");
                     ++fatalChecks;
                 };
                 uint8_t pending = damage;
@@ -26099,6 +26105,7 @@ public:
                 debugPlayerHealthWriteObserver_ = {};
                 check(marker, wrapped > 200 ? 100 : wrapped, "post-damage or death owned health differs");
                 require(pending == 0, "health regression did not drain queued damage");
+                require(sound_.requestCursor() == expectedHud, "health or objective count missing from HUD scratch");
                 require(sound_.requestAttemptCount() == soundBefore + (damage != 0 ? 1u : 0u) + (wrapped > 200 ? 1u : 0u),
                     "health regression did not count the damage and death requests");
             }
@@ -26117,6 +26124,18 @@ public:
             uint8_t pending = 255;
             drainPlayerDamageCounter(player, energy, lives, dead, timer, pending, marker);
             check(marker, 75, "dying-player queued damage changed retained health");
+            pendingLifeLossFor(marker) = true;
+            pending = 1;
+            drainPlayerDamageCounter(player, energy, lives, dead, timer, pending, marker);
+            require(sound_.requestCursor() == 75 && sound_.requestSelector() == kPlayerDamageSoundPriority,
+                "active dying player did not replace the hurt request with retained health");
+            pendingLifeLossFor(marker) = false;
+            for (int remainingLives : {2, -1}) {
+                lives = remainingLives;
+                sound_.writeSharedCursor(0xa55a);
+                drainPlayerDamageCounter(player, energy, lives, dead, timer, pending, marker);
+                require(sound_.requestCursor() == 0xa55a, "inactive player overwrote HUD scratch");
+            }
             for (BonusType type : {BonusType::Present, BonusType::JollyCloud, BonusType::YellowBombBox,
                     BonusType::GreenBombBox, BonusType::BigDiamond}) {
                 seed(marker, 41);
@@ -26133,6 +26152,16 @@ public:
                 require(dead != gate && reentryFire1_ != gate && reentryFire2_ != gate, "reentry health crossed its control gate");
             }
         }
+        // The HUD consumes a word, but the actor refill and cache are bytes.
+        seed(2, 0);
+        require(level_.tiles.size() >= 257, "missing tile space for objective-count regression");
+        std::fill(level_.tiles.begin(), level_.tiles.end(), static_cast<uint8_t>(level_.objectiveTile ^ 1));
+        std::fill_n(level_.tiles.begin(), 257, level_.objectiveTile);
+        actorSlots_.hudEnergyCache(1) = 0;
+        uint8_t fatalDamage = 1;
+        drainPlayerDamageCounter(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, fatalDamage, 2);
+        require(sound_.requestCursor() == 257 && actorSlots_.hudEnergyCache(1) == 1 && rawHealth() == 100,
+            "death count was truncated or confused with actor health");
         require(observations == 5141 && fatalChecks == 330 && bonusWrites == 1334 && damageOrderChecks == 1536,
             "player health coverage changed");
         require(legacyActorAdoptions_ == 0 && legacyActorRetirements_ == 0, "health regression used legacy projection");
@@ -29756,7 +29785,7 @@ void initSdl() {
     void finalizePendingLifeLoss(bool& dead, int& lives, int& timer,
                                  uint8_t startMarker) { return gameplayReplay_.finalizePendingLifeLoss(dead, lives, timer, startMarker); }
 
-    bool canReenterLevel() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.canReenterLevel(); }); }
+    bool canReenterLevel(int remaining) const { return withGameplay([&](auto& game) -> decltype(auto) { return game.canReenterLevel(remaining); }); }
 
     int remainingObjectiveTiles() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.remainingObjectiveTiles(); }); }
 

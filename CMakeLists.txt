@@ -224,7 +224,10 @@ if(BUILD_TESTING)
     target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
-    set_tests_properties(gameplay_owned_fixture_api PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    add_test(NAME flame_physical_planes_original COMMAND lezac_gameplay_api_test --flame-planes)
+    set_tests_properties(flame_physical_planes_original PROPERTIES
+        PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=32 natural_gameplay=0")
+    set_tests_properties(gameplay_owned_fixture_api flame_physical_planes_original PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_test(NAME gameplay_live_no_fixture_bridge COMMAND lezac_cpp --debug-gameplay-live-ownership
         ${CMAKE_CURRENT_BINARY_DIR}/live-session-ownership)

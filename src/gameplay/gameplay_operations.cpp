@@ -2835,16 +2835,21 @@ void GameplayOperations::seedFlameRecords(int cell, int type) {
     }
 
 void GameplayOperations::updateFlameRecords() {
-        auto object = [&](int cell) -> uint8_t {
-            return cell >= 0 && static_cast<size_t>(cell) < level_.tiles.size() ? level_.tiles[cell] : 1;
+        // 4688 indexes the full object segment. The doubled word offset
+        // wraps independently at 4724 and the two allocations can overlap.
+        auto object = [&](uint16_t cell) {
+            return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
         };
-        auto stamp = [&](int cell, uint8_t value) {
-            if (cell >= 0 && static_cast<size_t>(cell) < level_.tiles.size()) level_.tiles[cell] = value;
+        auto stamp = [&](uint16_t cell, uint8_t value) {
+            mapPlaneMemory_.writeObject(cell, value, level_.tiles, level_.wordLayer);
+        };
+        auto mapWord = [&](uint16_t cell) {
+            return mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer);
         };
         // Descending live slots. New chain-reaction records wait until next pass.
         for (size_t slot = flameRecords_.size(); slot > 0; --slot) {
             const size_t index = slot - 1;
-            FlameRecord ray = flameRecords_[index];
+            const FlameRecord ray = flameRecords_[index];
             int vx = ray.vx, subX = ray.subX, vy = ray.vy, subY = ray.subY;
             auto memory = damageLaneMemory({&vx, &subX, &vy, &subY});
             int delta = 0;
@@ -2859,15 +2864,15 @@ void GameplayOperations::updateFlameRecords() {
             integrate(vx, subX, 1);
             integrate(vy, subY, level_.width);
             if (delta != 0) {
-                const int target = static_cast<uint16_t>(ray.cell + delta);
+                const auto target = static_cast<uint16_t>(ray.cell + delta);
                 const uint8_t code = object(target);
-                uint16_t word = wordAt(target % level_.width, target / level_.width);
                 if (code == 0x66) {
                     // 1000:468E: consume the chain tile even when the pool is full.
-                    stamp(target, word > 0x7fff ? 0xff : 0);
-                    if (word <= 0x7fff && static_cast<size_t>(target) < level_.wordLayer.size()) {
-                        level_.wordLayer[target] = 0;
-                        word = 0;
+                    if (mapWord(target) > 0x7fff) {
+                        stamp(target, 0xff);
+                    } else {
+                        stamp(target, 0);
+                        mapPlaneMemory_.writeWord(target, 0, level_.tiles, level_.wordLayer);
                     }
                     seedFlameRecords(target, 1);
                     requestSoundOffset(explosionSoundOffset(1), explosionSoundSelector(1));
@@ -2875,12 +2880,11 @@ void GameplayOperations::updateFlameRecords() {
                 if (code == 0 || code == 0x75) {
                     if (object(ray.cell) == 0x75) stamp(ray.cell, 0);
                     stamp(target, ray.glyph);
-                    ray.cell = static_cast<uint16_t>(target);
-                    flameRecords_[index].cell = ray.cell;
-                } else if (word != 0) {
+                    flameRecords_[index].cell = target;
+                } else if (const auto word = mapWord(target); word != 0) {
                     uint8_t seededClass = 0;
                     if ((word & kDamagedWordBit) == 0) {
-                        queueTileDamage(target % level_.width, target / level_.width, 0, 0, true, &seededClass);
+                        queuePhysicalTileDamage(target, 0, 0, true, &seededClass);
                     }
                     const bool flagged = (word & kDamagedWordBit) != 0;
                     const bool debris = flagged ? (word & 0x7fff) >= kDeferredThreshold : seededClass != 0;

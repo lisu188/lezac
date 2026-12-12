@@ -8768,8 +8768,11 @@ if(BUILD_TESTING)
         add_test(NAME natural_level6_frontier_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
                     --frontier --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_frontier_out)
+        add_test(NAME natural_level6_western_shaft_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_terrain.py
+                    --western-shaft --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_western_shaft_out)
         set_tests_properties(natural_level6_terrain_original natural_level6_retreat_original
-            natural_level6_frontier_original PROPERTIES
+            natural_level6_frontier_original natural_level6_western_shaft_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture

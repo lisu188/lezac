@@ -208,3 +208,24 @@ magnitude-64 fixture with starting credits 65533, 65534 and 65535
 produced 65535, 0 and 1. These were seeded CPU tests, not campaign
 states. A final cast in the old replay writer hid the difference between
 a wrapped live word and an oversized integer.
+
+## Western shaft: 733 credits and two consecutive hits
+
+The western-shaft input branches from the retreat recording, not from
+the 504-credit frontier. Both inputs share 884 key events and the frame at
+19642 (500 credits, eight objectives, six health). The next input goes left
+instead of right. DOS loses one health after the update at 19792 and one
+more at 19793, retaining all eight objectives. At 20596 the destruction
+counter changes from 724 to 733 during the update. At 21500 the collapse
+queue is empty and the HUD still shows 26 percent of the original 2724
+cells. The destruction flag is clear: 357 more credits are needed for 1090.
+
+The natural_level6_western_shaft_original test checks 1859 consecutive
+320 by 200 RGB frames and 3718 presentation and post-update state samples,
+including both map planes, health, HUD latches, and the same physical
+actor storage as the retreat recording. It also checks all five preceding
+result reels. The shared frame is counted once when combining windows:
+the route from 16501 through 21500 covers 5000 Level 6 gameplay frames,
+not every intervening menu or transition in the campaign. Only the input,
+numeric observations and hashes are distributed. This is not a Level 6
+clear, a Level 7 transition, or proof of whole-game timing or sound.

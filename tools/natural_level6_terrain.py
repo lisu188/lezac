@@ -1,6 +1,6 @@
 """Verify consecutive natural Level 6 destruction windows against DOS."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import gzip
 import hashlib
 import json
@@ -30,6 +30,7 @@ class Window:
     initial_display: int
     credits: dict
     display: dict
+    health_changes: dict = field(default_factory=dict)
 
     @property
     def route(self):
@@ -47,34 +48,45 @@ FRONTIER = Window('frontier', RETREAT.last, 20500,
     '7b37976ffd9a1f60cf7d8fd79efa90513dad84c7decaca2e92cc8d62c82f5a1f',
     'd411087ef9d7c6dea1ccd48940090bc903399b97ce52d116d379940676b2f87c', 500, 17,
     {19839:504}, {19653:18})
+WESTERN_SHAFT = Window('western-shaft', RETREAT.last, 21500,
+    'e4f9c73bbb59bed8b1e6690f9b756d8126b8cd425f14c6235735e9003494520f',
+    'aea7385f51b52e19dd39ce29e6c1a9c54c983ffd0a9fdc2e15748aeca710f685', 500, 17,
+    {19864:505,20117:509,20159:515,20227:534,20232:540,20238:549,20255:568,20387:582,20395:593,
+     20404:614,20411:634,20419:646,20504:650,20513:672,20522:680,20542:705,20547:709,20580:713,
+     20585:724,20596:733},
+    {19653:18,20253:20,20403:21,20433:23,20523:24,20553:26},
+    health_changes={19792:5,19793:4})
 
 
 def validate_progress(rows, window=TERRAIN):
     require([r['tick'] for r in rows] == list(range(window.first,window.last+1)), 'terrain progress interval differs')
     credit, display = window.initial_credit, window.initial_display
+    health = 6
     for r in rows:
         t = r['tick']
         display = window.display.get(t,display)
         for ph in upper.west.PHASES:
             if ph == 'post_update':
                 credit = window.credits.get(t,credit)
+                health = window.health_changes.get(t,health)
             s = r[ph]
             require((s['destroyed'],s['collected'],s['health'],s['flags'],s['hud']) ==
-                    (credit,8,6,[1,0],[8,display,display]), f'{t} {ph}: terrain credit or HUD differs')
+                    (credit,8,health,[1,0],[8,display,display]), f'{t} {ph}: terrain progress, health or HUD differs')
 
 
 def predecessor(ref, window):
     if window == TERRAIN:
         return upper.original(ref)[0][-1], None
-    require(window in (RETREAT, FRONTIER), 'unknown terrain window')
+    require(window in (RETREAT, FRONTIER, WESTERN_SHAFT), 'unknown terrain window')
     rows, actors = original(ref, TERRAIN if window == RETREAT else RETREAT)
     return rows[-1], actors[-1]
 
 
 def original(ref, window=TERRAIN):
+    limit = 3_000_000 if window == WESTERN_SHAFT else 2_000_000
     with gzip.open(entry.FIXTURE/(window.name+'.json.gz'),'rb') as f:
-        buf = f.read(2_000_001)
-    require(len(buf) <= 2_000_000 and hashlib.sha256(buf).hexdigest() == window.data_sha,
+        buf = f.read(limit+1)
+    require(len(buf) <= limit and hashlib.sha256(buf).hexdigest() == window.data_sha,
             'Level 6 terrain reference fingerprint differs')
     data = entry.fidelity.strict_json(buf.decode('ascii'))
     require(data['format'] == f'lezac.level6.{window.name}.v1' and data['route'] == window.route_sha,
@@ -98,10 +110,11 @@ if __name__ == '__main__':
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     windows = parser.add_mutually_exclusive_group()
-    windows.add_argument('--retreat',action='store_true')
-    windows.add_argument('--frontier',action='store_true')
+    for window in (RETREAT, FRONTIER, WESTERN_SHAFT):
+        windows.add_argument('--'+window.name, dest='window', action='store_const', const=window)
+    parser.set_defaults(window=TERRAIN)
     args = parser.parse_args()
-    window = FRONTIER if args.frontier else RETREAT if args.retreat else TERRAIN
+    window = args.window
     result = entry.previous.replay_checked(args.exe,args.out,lambda exe,case:
             entry.previous.run_pinned_route(exe,case,window.route,window.route_sha,first=window.first,campaign=True),
             lambda case: compare(case,window))

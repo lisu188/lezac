@@ -56,7 +56,7 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         player2Dead_ = false;
         reentryTimer_ = 0;
         reentryTimer2_ = 0;
-        reentryFire1_ = reentryFire2_ = false;
+        fireLatches_.clear();
         reentryGate_ = true;
         noActivePlayerTicks_ = 0;
         levelRestartPromoted_ = false;
@@ -265,7 +265,7 @@ UiActions GameplayOperations::uiActions() {
             [this] { requestRecordNameCommitSound(); },
             [this] { requestRecordsPageSound(); },
             [this](int player) {
-                (player == 2 ? reentryFire2_ : reentryFire1_) = true;
+                fireLatches_.forPlayer(player) = true;
             },
             [this](int delta) { adjustGameplayViewWidth(delta); },
             [this] { abortRun(); },
@@ -303,7 +303,7 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
     }
 
 void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int y, uint8_t playerIndex) {
-        if (!(playerIndex == 2 ? reentryFire2_ : reentryFire1_)) return;
+        if (!fireLatches_.forPlayer(playerIndex)) return;
         Player launch = player;
         launch.x = static_cast<float>(x);
         launch.y = static_cast<float>(y);
@@ -527,24 +527,23 @@ void GameplayOperations::updatePlayerReentryPrepass(const FrameControls& control
         // State-2 countdown precedes both actor passes (1000:7C89).
         // 1000:7E9D/7EA2 clear BOTH latches on the first successful reentry.
         if (!reentryGate_) noActivePlayerTicks_ = kSharedReentryTicks - 1;
-        reentryFire1_ = reentryFire1_ || controls.p1Reenter;
-        reentryFire2_ = reentryFire2_ || controls.p2Reenter;
+        fireLatches_.merge(controls.p1Reenter, controls.p2Reenter);
         sampleHudInventory(0, bombInventory_, originalPlayerState(1));
         if (playerDead_) {
             updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
                           playerCount_ == 1 || player2Dead_);
         }
         // 7DB5 samples each latch into DS:79A3 before reentry clears both.
-        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && reentryFire1_);
-        if (playerDead_ && reentryFire1_)
+        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && fireLatches_.first);
+        if (playerDead_ && fireLatches_.first)
             tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_, damageCooldown_, 1);
         if (playerCount_ > 1) sampleHudInventory(1, bombInventory2_, originalPlayerState(2));
         if (playerCount_ > 1 && player2Dead_) {
             updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2,
                           playerDead_);
         }
-        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && reentryFire2_);
-        if (playerCount_ > 1 && player2Dead_ && reentryFire2_)
+        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && fireLatches_.second);
+        if (playerCount_ > 1 && player2Dead_ && fireLatches_.second)
             tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
     }
 
@@ -2526,7 +2525,7 @@ void GameplayOperations::tryReenterPlayer(Player& player, int& energy, int& live
         state2EffectEntryFor(startMarker).active = false;
         (void)damageCooldown;
         dead = false;
-        reentryFire1_ = reentryFire2_ = false;
+        fireLatches_.clear();
         actorSlots_.setPlayerBehavior(startMarker - 1, startMarker - 1);
         energy = 100;
         writePlayerHealth(startMarker, energy);
@@ -2612,7 +2611,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
         if (!hasBomb(inventory, inventory.selected)) return;
         // Both latches are consumed after a constructor attempt, even when
         // the shared actor pool rejects it (1000:6CA9..6CAE).
-        reentryFire1_ = reentryFire2_ = false;
+        fireLatches_.clear();
         if (sharedActorCount() >= 30) return;
         // Original pixel->tile mapping, from the blast routine at 655B..6582
         // (re-read this session: base = ((py>>3)-1)*width + (((px+4)>>3)-1))

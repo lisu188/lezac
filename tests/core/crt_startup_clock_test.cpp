@@ -1,5 +1,5 @@
 #include "core/crt_startup_clock.hpp"
-#include "core/dos_time.hpp"
+#include "core/crt_startup_measurement.hpp"
 
 #include <array>
 #include <cstdint>
@@ -136,6 +136,158 @@ void replay(const Capture& capture) {
             "computed startup timing differs");
 }
 
+struct MeasurementCapture {
+    int grant;
+    uint32_t bios, steps, timers, samples;
+    uint64_t clockHash, stateHash;
+    uint16_t elapsed;
+};
+
+constexpr std::array measurements{
+    MeasurementCapture{5386, 1480244, 8984605, 27, 712, 7101756739623704311ull, 7043932842066939919ull, 99},
+    MeasurementCapture{5385, 65525, 14974558, 45, 1405, 7179201099810412689ull, 2848157197683541564ull, 99},
+    MeasurementCapture{5387, 132161, 8984605, 27, 712, 11221675043397877819ull, 15492692465245452120ull, 99},
+    MeasurementCapture{5385, 0, 8984605, 27, 712, 13689160478018110162ull, 2078815073422005016ull, 99},
+    MeasurementCapture{5382, 222520, 8984605, 27, 712, 11334490834637990883ull, 13419857324369916309ull, 99},
+    MeasurementCapture{5388, 327735, 8984605, 27, 712, 949907316701166218ull, 15862072943224892450ull, 98}
+};
+
+constexpr DosGetTimeRegisters caller{15852,1089,1138,55218,537,50590,16370,1965,4687,4687,7870,16364,0x247f,0x7206};
+constexpr uint16_t psp = 1949;
+
+struct Digest {
+    uint64_t hash = 14695981039346656037ull;
+    void word(uint64_t value) {
+        hash = (hash ^ (value & 255u)) * 1099511628211ull;
+        hash = (hash ^ ((value >> 8) & 255u)) * 1099511628211ull;
+    }
+    void dword(uint32_t value) { word(value); word(value >> 16); }
+};
+
+void measurement(const MeasurementCapture& capture) {
+    Memory memory;
+    const auto bus = memory.bus();
+    bus.writeDword(0, 0x70, 0xf0001260);
+    bus.writeDword(0, 0x84, 0xf00014a0);
+    bus.writeDword(0x40, 0x6c, capture.bios);
+    memory.at(0x40, 0) = 248;
+    CrtStartupClock clock(capture.grant);
+    CrtCalibrationOperation calibration(entry);
+    clock.advance(calibration, 1'000'000, bus);
+    require(calibration.finished() && memory.read(entry.ds, 0x7f68) == 544, "startup calibration differs");
+
+    // CRT file initialization before 247F is still measured, not translated.
+    clock.advanceCaller(208);
+    bus.writeDword(psp, 0x2e, 0x1ebe3fde);
+    constexpr std::array<uint16_t, 7> initialStack{4687,1540,4301,50590,4687,50590,9978};
+    for (unsigned i = 0; i < initialStack.size(); ++i)
+        memory.write(caller.ss, static_cast<uint16_t>(0x3fe0 + 2 * i), initialStack[i]);
+
+    CrtStartupMeasurement op(caller, psp);
+    Digest timeline, states;
+    uint32_t steps = 0, samples = 0;
+    auto sample = [&](const PicWorkClockSnapshot& pic) {
+        const auto& r = op.snapshot().registers;
+        states.dword(steps);
+        states.word(r.cs); states.word(r.ip);
+        states.word(pic.ticks); states.word(pic.cycles); states.word(pic.cycleLeft);
+        states.dword(bus.readDword(0x40, 0x6c));
+        for (auto v : {r.ax,r.bx,r.cx,r.dx,r.si,r.di,r.bp,r.ds,r.es,r.ss,r.sp}) states.word(v);
+        states.word(r.flags & 0x7fd7u);
+        states.word(memory.read(r.ds, 0x1afa));
+        states.dword(bus.readDword(psp, 0x2e));
+        for (uint16_t p : std::array<uint16_t,4>{0x79a4,0x79a8,0x79aa,0x79ac}) states.word(memory.read(r.ds, p));
+        for (uint16_t p = 0x3fe0; p <= 0x3fec; p += 2) states.word(memory.read(r.ss, p));
+        ++samples;
+    };
+    auto observe = [&](uint16_t cs, uint16_t ip, const PicWorkClockSnapshot& pic) {
+        if (cs == caller.cs || cs == caller.cs + 0x920 || (cs == entry.cs && ip == 0x29c) ||
+            (cs == 0xf000 && ip >= 0x14a0 && ip <= 0x14af))
+            sample(pic);
+        timeline.word(cs); timeline.word(ip);
+        timeline.word(pic.ticks); timeline.word(pic.cycles); timeline.word(pic.cycleLeft);
+        timeline.word(memory.at(0x40, 0x6c));
+        ++steps;
+    };
+    while (!op.finished()) {
+        const auto& delay = op.snapshot().delay;
+        const unsigned budget = delay && delay->registers.dx > 1 ? 3983u : 1u;
+        require(steps < 16'000'000 && op.advance(clock, budget, bus, observe) > 0, "measurement stalled");
+        op = CrtStartupMeasurement(op.snapshot());
+        clock = CrtStartupClock(clock.snapshot());
+    }
+    sample(clock.clock());
+    const auto& r = op.snapshot().registers;
+    if (steps != capture.steps || samples != capture.samples || timeline.hash != capture.clockHash ||
+        states.hash != capture.stateHash || clock.clock().timerDeliveries != 2 + capture.timers) {
+        std::cerr << "grant=" << capture.grant << " steps=" << steps << " samples=" << samples
+                  << " clock=" << timeline.hash << " states=" << states.hash << '\n';
+        throw std::runtime_error("original startup caller trajectory differs");
+    }
+    require(memory.read(r.ss, r.sp) == capture.elapsed && r.sp == r.bp - 2 && r.ax == capture.elapsed,
+            "startup elapsed local differs");
+    require(startupTimingFromElapsed(r.ax) == StartupTimingWords{uint16_t(r.ax == 98 ? 82 : 81), 16, 2},
+            "timing words from measured caller differ");
+}
+
+void callerBoundaries() {
+    Memory memory;
+    const auto bus = memory.bus();
+    CrtStartupClock clock(5000);
+    CrtStartupMeasurement op(caller, psp);
+    const auto cursor = op.snapshot();
+    const auto initial = clock.snapshot();
+    require(op.advance(clock, 0, {}) == 0 && clock.snapshot() == initial && op.snapshot() == cursor,
+            "zero caller grant touched state");
+
+    auto rejected = [&](CrtStartupMeasurement attempt) {
+        try {
+            attempt.advance(clock, 16, bus);
+        } catch (const std::domain_error&) {
+            return;
+        }
+        throw std::runtime_error("invalid startup caller accepted");
+    };
+    memory.write(caller.ds, 0x1afa, 0x3de5);
+    rejected(op);
+    memory.write(caller.ds, 0x1afa, 0x3de4);
+    require(op.advance(clock, 13, bus) == 13 && op.snapshot().registers.ip == 0x248d,
+            "stack check rejected exact available space");
+    auto local = op.snapshot();
+    local.registers.ip = 0x2495;
+    rejected(CrtStartupMeasurement(local));
+
+    local.registers.ip = 0x24fb;
+    for (auto elapsed : std::array<uint16_t, 7>{0, 1, 299, 300, 32767, 32768, 65535}) {
+        memory.write(caller.ss, local.registers.sp, elapsed);
+        CrtStartupMeasurement trial(local);
+        trial.advance(clock, 2, bus);
+        if (trial.snapshot().registers.ip == 0x2501) trial.advance(clock, 2, bus);
+        require(trial.snapshot().registers.ip == (elapsed >= 1 && elapsed < 300 ? 0x2508 : 0x2495),
+                "startup signed retry bounds differ");
+    }
+
+    // Synthetic edge: expire PIT0 after GetTime has sampled the BIOS but
+    // before LOOP finishes. IRET must still return the pre-interrupt time.
+    auto edge = CrtStartupClock(3).snapshot();
+    edge.clock.queue.front() = {1.01f, PicClockEventKind::Pit0, 0};
+    edge.clock.queue.pop_back();
+    CrtStartupClock interrupted(edge);
+    bus.writeDword(0, 0x70, 0xf0001260);
+    bus.writeDword(0, 0x84, 0xf00014a0);
+    local.registers.ip = 0x2495;
+    CrtStartupMeasurement dos(local);
+    for (unsigned i = 0; i < 328; ++i) {
+        require(dos.advance(interrupted, 1, bus) == 1, "GetTime stalled");
+        dos = CrtStartupMeasurement(dos.snapshot());
+        interrupted = CrtStartupClock(interrupted.snapshot());
+    }
+    const auto& r = dos.snapshot().registers;
+    require(r.ip == 0x249a && r.cs == caller.cs && r.sp == local.registers.sp && !r.cx && !r.dx &&
+            bus.readDword(0x40, 0x6c) == 1 && interrupted.clock().timerDeliveries == 1,
+            "DOS callback resampled the BIOS after the interrupt");
+}
+
 void boundaries() {
     auto reject = [](auto action) {
         try {
@@ -169,8 +321,10 @@ void boundaries() {
 int main() {
     try {
         boundaries();
+        callerBoundaries();
         for (const auto& capture : captures) replay(capture);
-        std::cout << "crt_startup_clock=ok starts=4 timers=116 recorded_tick_changes=0\n";
+        for (const auto& capture : measurements) measurement(capture);
+        std::cout << "crt_startup_clock=ok starts=10 caller_traces=6 recorded_tick_changes=0\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "crt_startup_clock=failed " << e.what() << '\n';

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/crt_delay.hpp"
+#include "core/dos_time.hpp"
 #include "core/pacing_device_clock.hpp"
 #include "core/timer_irq.hpp"
 
@@ -56,9 +57,18 @@ public:
             observe(r.cs, r.ip, clock());
             op.advance(1, memory);
             ++used;
-            if (next(false, r.flags)) serviceTimer(r, op.snapshot().routineSegment, bus, observe);
+            if (next(false, r.flags))
+                serviceTimer(r, static_cast<uint16_t>(op.snapshot().routineSegment - 0x084a), 0, bus, observe);
         }
         return used;
+    }
+
+    // Called after a translated foreground instruction, with its post-state.
+    // DOSBox callbacks exit the normal core before taking the next dispatch.
+    template<class Observer>
+    void finishCallerInstruction(const DosGetTimeRegisters& r, uint16_t game, bool callback,
+                                 const TimerIrqBus& bus, Observer& observe) {
+        if (next(callback, r.flags)) serviceTimer(r, game, r.si, bus, observe);
     }
 
 private:
@@ -99,8 +109,8 @@ private:
         return boundary.timerDelivered;
     }
 
-    template<class Observer>
-    void serviceTimer(const CrtDelayRegisters& r, uint16_t crt, const TimerIrqBus& bus, Observer& observe) {
+    template<class Registers, class Observer>
+    void serviceTimer(const Registers& r, uint16_t game, uint16_t si, const TimerIrqBus& bus, Observer& observe) {
         if (bus.readDword(0, 0x70) != 0xf0001260u)
             throw std::domain_error("Startup requires the original BIOS INT 1Ch vector");
         uint16_t sp = r.sp;
@@ -108,9 +118,8 @@ private:
             sp = static_cast<uint16_t>(sp - 2u);
             bus.writeWord(r.ss, sp, value);
         }
-        TimerIrqOperation timer({r.ax, r.bx, r.cx, r.dx, 0, r.di, r.bp, 0xf000, r.ds, r.es, r.ss,
-                                 sp, 0xfea5, r.flags & ~uint32_t{0x300}},
-                                static_cast<uint16_t>(crt - 0x084a), 0);
+        TimerIrqOperation timer({r.ax, r.bx, r.cx, r.dx, si, r.di, r.bp, 0xf000, r.ds, r.es, r.ss,
+                                 sp, 0xfea5, r.flags & ~uint32_t{0x300}}, game, 0);
         auto irq = bus;
         irq.outByte = [&](uint16_t port, uint8_t value) {
             if (port != 0x20 || value != 0x20) throw std::domain_error("Unexpected BIOS port write");
@@ -127,7 +136,7 @@ private:
         }
         const auto& t = timer.snapshot().registers;
         if (t.cs != r.cs || t.ip != r.ip || t.ss != r.ss || t.sp != r.sp ||
-            t.ax != r.ax || t.dx != r.dx || t.ds != r.ds || ((t.flags ^ r.flags) & 0x7fd5u))
+            t.si != si || t.ax != r.ax || t.dx != r.dx || t.ds != r.ds || ((t.flags ^ r.flags) & 0x7fd5u))
             throw std::domain_error("BIOS timer failed to restore the suspended CRT call");
     }
 

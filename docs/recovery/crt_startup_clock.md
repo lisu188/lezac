@@ -31,7 +31,7 @@ GetTime samples.
   14 dispatches including the BIOS wrapper and port 20h EOI. The existing
   PIC owns port charges, PIT recurrence, millisecond grants and delivery.
   The clock completes each IRQ before returning a foreground grant.
-- The caller gaps use separately counted work, **not** translated caller
+- The four isolated comparisons use separately counted work, **not** translated caller
   logic. From 008A to the settling call there are 223 dispatches; from
   each delay return to the GetTime observation there are 328, plus five
   from the first observation to the next call. The original trace verified
@@ -86,3 +86,88 @@ Separate grant-level trace SHA-256:
 
 Only compact comparison constants and hashes are committed. Raw traces,
 code images and screenshots stay private.
+
+## Translated startup caller
+
+The four isolated clock comparisons above still use measured gaps as
+controls. Six additional original runs now check the continuous caller at
+`1000:247F..2508` via [CrtStartupMeasurement](../../src/core/crt_startup_measurement.hpp)
+in the same test. The segment at runtime was 07AD, not 1000. Timing starts at
+the calibration entry as before. Between its return at CRT:008A and game:247F
+there are still 208 measured foreground dispatches in one grant. That
+initialization path, its register handoff, the initial seven stack words
+and PSP stack pointer are inputs. From 247F to 2508 there is **no** supplied
+interval length, time sample, IRQ schedule, retry count or delay argument.
+
+The Pascal stack check at CS+0920:04DF reserves 512 bytes plus the two-byte
+local, compared to DS:1AFA. The good path returns to 248A. A stack
+error at 04F1 stops the model; the Pascal error handler is not translated.
+Startup pushes 500 and calls CRT Delay with return IP 2495. Then:
+
+1. INT 21h/AH=2Ch reaches F000:14A0 via vector 0084. The callback at
+   14A1 samples the BIOS, writes PSP:002E, and returns through a 320-step
+   LOOP at 14AB. The sample is **before** the wait. The first read populates
+   DS:79A8, 79A9, 79A4 (second, hundredth, minute).
+2. The 1000 delay returns to 24AE for another GetTime. The following
+   69 bytes at 24B3 and 791E are byte-identical in the supplied executable
+   (SHA-256 `bd0d56c431388ab3e96036b3f042134a7fb072239d3827213c9add17276bfa2d`).
+   Both use 16-bit arithmetic. The last three bytes differ: 89 46 FE
+   stores the elapsed word at SS:BP-2; A3 74 20 stores it at DS:2074
+   in gameplay. They share the C++ stepper, including live stack reads.
+3. Signed JLE/JGE comparisons reject values outside 1..299. In the hour
+   crossing, 59:59.59 to 00:00.58 produced 33315 (negative as int16).
+   The CPU resumed at 2495 and repeated only the measurement, not the
+   settling delay. The second sample pair gave 99. A minute crossing
+   (00:59.61 to 01:00.60) needed no retry.
+
+The last observed boundary is **before** the first Real48 conversion.
+The prior high-level rounding rule is applied separately and checked
+against the three words observed at 2581. A separate synthetic test
+expires PIT0 during the DOS loop. It is not counted as an original IRQ.
+The App's normal scheduler does not yet execute this startup operation.
+
+### Six uninterrupted comparisons
+
+| Start | Initial grant | Initial BIOS | Dispatches | IRQ0 | Caller states | Elapsed | Timing |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| natural | 5386 | 1480244 | 8984605 | 27 | 712 | 99 | 81,16,2 |
+| rollover | 5385 | 65525 | 14974558 | 45 | 1405 | 99 | 81,16,2 |
+| minute | 5387 | 132161 | 8984605 | 27 | 712 | 99 | 81,16,2 |
+| midnight | 5385 | 0 | 8984605 | 27 | 712 | 99 | 81,16,2 |
+| dir2 | 5382 | 222520 | 8984605 | 27 | 712 | 99 | 81,16,2 |
+| short | 5388 | 327735 | 8984605 | 27 | 712 | 98 | 82,16,2 |
+
+Private WSL DOSBox 0.74-3, normal core at 6000, dummy SDL audio/video,
+temporary verified canonical assets, 0600-paragraph resident, no guest
+probe writes during startup. Launch command:
+`env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy LEZAC_T843=1 dosbox -conf dosbox.conf -c 'mount c <copy>' -c 'c:' -c L1ORACLE.COM -c LEZAC.EXE`.
+Only dir2 prepended
+two `dir c:` commands before the game. The observer checked the first
+43,552 relocated image bytes. For clock edges, only the child process's
+TZ offset varied, targeting local seconds 3599, 7259, 86399, 12222,
+18001 respectively. The midnight sample **started** at BIOS zero; only
+rollover actually crossed an hour inside the measurement.
+
+The 59,897,583 dispatches (including 180 IRQ0 deliveries) use the
+same clock digest layout as above from 247F inclusive to 2508 exclusive.
+The 4,965 state observations include each non-CRT foreground step,
+the first dispatch of each Delay, and the 2508 endpoint. The second
+FNV-1a digest uses these little-endian words in order (dwords noted):
+
+- zero-based dispatch index (dword), CS, IP, PIC_Ticks, CPU_Cycles,
+  CPU_CycleLeft, BIOS count (dword);
+- AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP, FLAGS masked with 7FD7;
+- DS:1AFA, PSP:002E (dword), DS:79A4, 79A8, 79AA, 79AC, then the
+  seven stack words SS:3FE0 through 3FEC.
+
+Observer binary: `634a1ddac96fefab37ffb9077a45c5dedfb29df77d43ce0b3f0666b6db7dde62`.
+The original executable hash is unchanged. Recordings remain private.
+
+| Start | Clock log SHA-256 |
+| --- | --- |
+| natural | `7e0fb8b6d03ffe1b9c01db914a95a58df6cbb14c0f26c0919fc0d05f72a80937` |
+| rollover | `233318cf636b7edcfc23938e503c295ad27cf0c78e44f8380f9dc39d5c05a9a6` |
+| minute | `93bc9856b123208950820761ab36ec7fe3f4d2f9fc71816e42a5008d54edabbc` |
+| midnight | `8b3eeafdcb1fe4d065fb0270d53e6c71b21e561d1636017025a55ca86a9e26b5` |
+| dir2 | `c5f8815b3560b186fd166f5d13ede303279c0463b34ea7cbabbf3f1c7bf6512c` |
+| short | `c7ec5d1986c44797154f1f7ccaaedc614b4d8405beb71bf69391665bcf9d5c8a` |

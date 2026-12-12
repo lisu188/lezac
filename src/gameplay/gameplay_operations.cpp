@@ -3463,31 +3463,30 @@ void GameplayOperations::updateDebrisRecords() {
             auto laneGlobals = damageLaneMemory({&vx, &subX, &vy, &subY});
             uint8_t code = debrisQueue_[i].lookup;
             const uint16_t fw = debrisQueue_[i].flaggedWord;
+            const auto physicalSlot = static_cast<uint16_t>(slot);
+            auto observe = [&](FragmentPhase phase) {
+                if (!services_.fragmentObserver) return;
+                services_.fragmentObserver({phase, static_cast<uint16_t>(logicTick_), physicalSlot,
+                    static_cast<uint16_t>(kDebrisRecordIndexBase + debrisQueue_.size()),
+                    pos, fw, code, objectByteAt(pos), objectByteAt(pos + width), wordCellAt(pos),
+                    vx, subX, vy, subY, randomSeed_});
+            };
+            observe(FragmentPhase::Load);
 
-            // Fragile-word auto-shatter 49A4..49C8: raw words 0x7FBD..0x7FFF
-            // shatter even without a landing when still carrying a non-shatter
-            // glyph.
-            if (fw > kDebrisFragileWordFloor && code <= 0x66) {
+            // 49A4..49C8: the fragile start advances again before the first map stamp.
+            if (debrisQueue_[i].startsShattering()) {
                 code = kDebrisShatterFrame;
                 debrisQueue_[i].lookup = code;
                 requestSoundCursor(kDebrisAutoShatterSoundCursor,
                                    kDebrisAutoShatterSoundPriority);
             }
-
-            // Shatter frame stepper 49CB..4A18: one frame per tick; reaching
-            // 0x79 picks the terminal glyph (0x6B+Random(5) for fragile words,
-            // else 0xFF which dissolves through the consume path below); the
-            // object plane is restamped every tick while code >= 0x76.
             if (code >= kDebrisShatterFrame) {
-                code = static_cast<uint8_t>(code + 1);
-                if (code == kDebrisShatterLastStep) {
-                    code = fw > kDebrisFragileWordFloor
-                               ? static_cast<uint8_t>(kDebrisTerminalBase +
-                                                      randomRangeValue(0, 5))
-                               : kDebrisDissolveByte;
-                }
-                debrisQueue_[i].lookup = code;
+                observe(FragmentPhase::Advance);
+                debrisQueue_[i].advanceShatter(randomSeed_);
+                code = debrisQueue_[i].lookup;
+                observe(FragmentPhase::Selected);
                 setObjectByte(pos, code);
+                observe(FragmentPhase::Stamped);
             }
 
             // 0xFF consume 4A1B..4A75: the fragment dissolves (both planes
@@ -3495,9 +3494,10 @@ void GameplayOperations::updateDebrisRecords() {
             // (guard 4A5B is word > 0 only; the seeder rejects the rest).
             if (objectByteAt(pos) == kDebrisDissolveByte) {
                 setObjectByte(pos, 0);   // 4A31
-                setWordCell(pos, 0);     // 4A49
                 debrisQueue_.erase(debrisQueue_.begin() +
                                    static_cast<std::ptrdiff_t>(i));  // 4A39 -> 458D
+                setWordCell(pos, 0);     // 4A49
+                observe(FragmentPhase::Removed);
                 const int above = pos - width;
                 if (wordCellAt(above) > 0) {                        // 4A5B
                     queuePhysicalTileDamage(static_cast<uint16_t>(above));  // 4A72 -> 370E
@@ -3544,21 +3544,23 @@ void GameplayOperations::updateDebrisRecords() {
                         ++vx;
                     }
                 }
-                // Landing shatter 4AE6..4B32. The dice is
-                // (DS:78C2 + slot) mod 6 â€” a frame counter, not the RNG; the
-                // ADD AX at 4AFD wraps before unsigned DIV 6 at 4B05. The
-                // port's logicTick_ stands in for DS:78C2 (INFERRED @unevidenced:debris_shatter_dice_phase,
-                // equivalence, phase not pinned against the original).
-                if (vy > 0 && vy > kDebrisLandingShatterVyGate && code > 0x66 &&
-                    static_cast<uint16_t>(logicTick_ + static_cast<uint32_t>(slot)) % 6u > 2u) {
-                    setObjectByte(pos, kDebrisShatterFrame);  // 4B16
-                    debrisQueue_[i].lookup = kDebrisShatterFrame;
-                    code = kDebrisShatterFrame;
-                    requestSoundCursor(kDebrisLandingShatterSoundCursor,
-                                       kDebrisLandingShatterSoundPriority);
+                // A landing can restart playback after this same tick stamped 0x77.
+                // Broad clock equivalence outside the observed routes remains
+                // INFERRED @unevidenced:debris_shatter_dice_phase.
+                if (debrisQueue_[i].checksLanding(vy)) {
+                    observe(FragmentPhase::Landing);
+                    if (DebrisRecord::landingPhase(logicTick_, physicalSlot)) {
+                        setObjectByte(pos, kDebrisShatterFrame);  // 4B16
+                        debrisQueue_[i].lookup = kDebrisShatterFrame;
+                        code = kDebrisShatterFrame;
+                        observe(FragmentPhase::Restart);
+                        requestSoundCursor(kDebrisLandingShatterSoundCursor,
+                                           kDebrisLandingShatterSoundPriority);
+                    }
                 }
             }
 
+            observe(FragmentPhase::Move);
             // Move 4B35..4CB5.
             if (delta != 0) {
                 const int dest = static_cast<uint16_t>(pos + delta);

@@ -6532,6 +6532,15 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION
             "^debris_shatter_playback=ok level=2 chain=0x76,0x77,0x78,0xff ticks_per_glyph=1 terminal=dissolve word=0xc007 port_stepper_matches=1 rest_lifetime_claim=0 stale_slots_not_liveness=1 visual_claim=0")
 
+    add_test(NAME natural_fragment_playback
+        COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_fragment_playback.py
+                --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_fragment_playback_out)
+    set_tests_properties(natural_fragment_playback PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        TIMEOUT 300 LABELS "level1;level2;original;fullframe;natural-route"
+        PASS_REGULAR_EXPRESSION
+            "natural_fragment_playback=ok visits=5322 events=10772 stamps=34 landing_writes=12 restarts=4 fragile_terminals=2 removals=8 map_bytes=10949880 frames=585 observer_neutral=1 whole_game_claim=0")
+
     add_test(NAME natural_forward_debris_writeback
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-natural-forward-debris-writeback
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/natural_forward_debris_writeback_original_level2.txt)

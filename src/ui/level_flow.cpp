@@ -1,4 +1,5 @@
 #include "ui/level_flow.hpp"
+#include "ui/record_store.hpp"
 #include "resources/palette.hpp"
 #include <algorithm>
 #include <utility>
@@ -30,6 +31,32 @@ std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
     return lines;
 }
 
+std::vector<TypingLine> LevelFlow::recordPromptLines(uint8_t player, uint32_t score,
+        std::span<const resources::Record> records, TypingDelay delay) {
+    const auto rank = RecordStore::insertionIndex(records, score) + 1;
+    // 18E6..1959 uses the same four Italian strings in both languages.
+    return {{"GIOCATORE " + std::to_string(player), 11, 31, 25, 10, -1, true, delay},
+            {"HAI OTTENUTO IL " + std::to_string(rank) + " POSTO", 11, 31, 25, 21, -1, true, delay},
+            {"NEI RECORDS !!!", 11, 31, 25, 32, -1, true, delay},
+            {"INSERISCI IL TUO NOME:", 11, 31, 25, 43, -1, true, delay}};
+}
+
+void LevelFlow::beginEndText(uint32_t now, std::span<const TypingLine> lines) {
+    endText_.reset();
+    if (lines.empty()) return;
+    auto& text = endText_.emplace(EndText{now, lines.front().delay});
+    uint32_t elapsed = 0;
+    for (const auto& line : lines) {
+        elapsed += line.durationMs();
+        text.lineEnds.push_back(elapsed);
+    }
+}
+
+bool LevelFlow::endTextTyping(uint32_t now) const {
+    const auto elapsed = endTextElapsed(now);
+    return elapsed && *elapsed < endText_->lineEnds.back();
+}
+
 std::optional<uint32_t> LevelFlow::endTextElapsed(uint32_t now) const {
     if (!endText_) return std::nullopt;
     const auto& text = *endText_;
@@ -37,15 +64,12 @@ std::optional<uint32_t> LevelFlow::endTextElapsed(uint32_t now) const {
     return elapsed < text.skipAt ? elapsed : text.skipTo + (elapsed - text.skipAt);
 }
 
-bool LevelFlow::skipEndLine(uint32_t now, EndReason reason, bool italian,
-                            const std::array<uint32_t, 2>& scores) {
+bool LevelFlow::skipEndLine(uint32_t now) {
     const auto elapsed = endTextElapsed(now);
     if (!elapsed) return false;
     auto& text = *endText_;
     if (*elapsed < text.skipAt) return true;
-    uint32_t end = 0;
-    for (const auto& line : endRunLines(reason, italian, scores, text.delay)) {
-        end += line.durationMs();
+    for (const auto end : text.lineEnds) {
         if (*elapsed < end) {
             // 1619 polls after Delay. 1622 zeroes this call's remaining delays
             // only; the next line gets a fresh delay and 1CF8 still reads a key.

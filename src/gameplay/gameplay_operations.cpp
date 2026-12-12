@@ -282,8 +282,14 @@ UiActions GameplayOperations::uiActions() {
             [this] {
                 presentation_.setPalette(assets_.palette());
                 endScreenPattern_ = makeLevelIntroPattern();
+                if (levelFlow_.interactiveEnabled()) {
+                    const auto& pending = recordStore_.pending();
+                    levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::recordPromptLines(
+                        pending.player, pending.score, recordStore_.records(), ui_.levelTypingDelay()));
+                }
             },
             [this] { return remainingPlayerCount() == 1; },
+            [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
     }
 
@@ -303,8 +309,8 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
         }
         const uint32_t now = presentationMilliseconds();
         const auto& state = ui_.snapshot();
-        if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame) &&
-            levelFlow_.skipEndLine(now, state.lastEndReason, state.italian, {score_, score2_})) return;
+        if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
+                           state.page == MenuPage::NameEntry) && levelFlow_.skipEndLine(now)) return;
         const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
                               !ui_.mainMenuProgress(now).waitingForKey;
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
@@ -2636,7 +2642,9 @@ void GameplayOperations::abortRun() {
         // The next beginLevelForPlay owns freeing and replacing that allocation.
         actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(EndReason::GameOver, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
-        if (levelFlow_.interactiveEnabled()) levelFlow_.beginEndText(presentationMilliseconds(), ui_.levelTypingDelay());
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                EndReason::GameOver, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::beginEndRun(EndReason reason) {
@@ -2648,7 +2656,9 @@ void GameplayOperations::beginEndRun(EndReason reason) {
         // ending instead of loading another map. Keep the last valid map index.
         if (victory) actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
-        if (levelFlow_.interactiveEnabled()) levelFlow_.beginEndText(presentationMilliseconds(), ui_.levelTypingDelay());
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                reason, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::finalizePendingRecord() {

@@ -36,10 +36,11 @@ void checkVictoryTiming() {
     constexpr uint32_t start = UINT32_MAX - 100;
     require(!flow.endTextElapsed(start), "inactive victory is not settled");
     const auto skip = [&](uint32_t now) {
-        return flow.skipEndLine(now, EndReason::CompletedGame, true, scores);
+        return flow.skipEndLine(now);
     };
     for (const uint16_t ms : std::array<uint16_t, 2>{81, 82}) {
-        flow.beginEndText(start, ui::TypingDelay{ms});
+        const auto timed = LevelFlow::endRunLines(EndReason::CompletedGame, true, scores, ui::TypingDelay{ms});
+        flow.beginEndText(start, timed);
         uint32_t elapsed = 0;
         uint32_t now = start;
         for (size_t i = 0; i < lines.size(); ++i) {
@@ -53,9 +54,9 @@ void checkVictoryTiming() {
             require(flow.endTextElapsed(now) == elapsed, "early key did not skip just the current line");
         }
         require(!skip(now), "final key was consumed as a skip");
-        flow.beginEndText(start, ui::TypingDelay{ms});
+        flow.beginEndText(start, timed);
         require(!skip(start + 90u * ms), "key at the last delay did not acknowledge");
-        flow.beginEndText(start, ui::TypingDelay{ms});
+        flow.beginEndText(start, timed);
         require(skip(start + 90u * ms - 1u), "last delay was skipped too soon");
         flow.reset();
         require(!flow.endTextElapsed(start), "victory typing survived level reset");

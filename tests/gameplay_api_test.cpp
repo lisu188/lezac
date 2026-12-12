@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 
 using namespace lezac;
@@ -364,7 +365,19 @@ void checkEndAcknowledgement(const resources::AssetCatalog& assets, ui::EndReaso
     game.onUiKey(ui::Key::One, running);
     require(running && host.ui.snapshot().page == ui::MenuPage::NameEntry &&
             host.records.hasPendingRecord() && host.records.pending().name.empty() &&
-            !host.flow.endTextElapsed(host.milliseconds), "acknowledgement did not open an empty name entry");
+            host.flow.endTextElapsed(host.milliseconds) == 0u, "acknowledgement did not start prompt typing");
+}
+
+void writeMenuFrame(Host& host, const rendering::MenuView& view, std::ofstream& output) {
+    host.renderer.drawMenu(view);
+    std::vector<char> rgb;
+    rgb.reserve(192000);
+    for (const auto pixel : host.canvas.pixels()) {
+        rgb.push_back(static_cast<char>(pixel >> 16));
+        rgb.push_back(static_cast<char>(pixel >> 8));
+        rgb.push_back(static_cast<char>(pixel));
+    }
+    output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
 }
 
 void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
@@ -408,15 +421,7 @@ void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::
             const auto view = game.menuRenderView();
             require(view.page == ui::MenuPage::GameOver && view.endTextElapsed == (i +
                     (test.skip && i >= 5 ? 9u : 0u)) * 81, "Game Over line timing differs");
-            host.renderer.drawMenu(view);
-            std::vector<char> rgb;
-            rgb.reserve(192000);
-            for (const auto pixel : host.canvas.pixels()) {
-                rgb.push_back(static_cast<char>(pixel >> 16));
-                rgb.push_back(static_cast<char>(pixel >> 8));
-                rgb.push_back(static_cast<char>(pixel));
-            }
-            output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
+            writeMenuFrame(host, view, output);
             if (test.skip && i == 4) {
                 ++host.milliseconds;
                 game.onUiKey(ui::Key::Return, running);
@@ -429,6 +434,104 @@ void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::
         game.onUiKey(ui::Key::Return, running);
         require(running && host.ui.snapshot().page == ui::MenuPage::Main &&
                 !host.flow.endTextElapsed(host.milliseconds), "end-page acknowledgement failed");
+    }
+}
+
+void checkRecordPrompt(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    using ui::Key;
+    struct Capture {
+        const char* name;
+        uint32_t before;
+        std::array<uint32_t, 2> after;
+        uint16_t delay;
+        bool skip;
+    };
+    constexpr std::array captures{
+        Capture{"it", 1822206929u, {3207468329u, 4008960897u}, 82, false},
+        Capture{"en", 1376245914u, {1669885650u, 264441354u}, 81, true}
+    };
+    require(std::filesystem::create_directory(out), "record prompt output already exists");
+    for (const auto& test : captures) {
+        const auto dir = out / test.name;
+        require(std::filesystem::create_directory(dir), "prompt case already exists");
+        const auto saved = dir / "records.dat";
+        std::ofstream output(dir / "frames.rgb", std::ios::binary);
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        game.resetLevel(0, false);
+        game.uiActions().prepareNewGame(1);
+        host.flow.setInteractiveEnabled(true);
+        host.ui.setItalian(!test.skip);
+        host.records.setPath(saved.string());
+        host.records.replaceRecords(resources::loadRawRecords("tests/fixtures/record_entry_negative-cutoff-fixture.dat"));
+        game.startFrameClock({{test.delay, 16, 2}, {}});
+        bool running = true;
+        host.milliseconds = UINT32_MAX - 4500;
+        game.onUiKey(Key::Escape, running);
+        host.milliseconds += 4000;
+        // Seed only at the first 1854. Player 2 must inherit the RNG after Player 1.
+        game.setRandomSeed(test.before);
+        host.sound.setRequestAttemptCounting(true);
+        const auto press = [&](Key key, uint64_t count, uint16_t cursor, uint8_t selector) {
+            host.sound.clearRequestAttemptCount();
+            game.onUiKey(key, running);
+            require(running && host.sound.requestAttemptCount() == count, "record sound count differs");
+            if (count) require(host.sound.requestCursor() == cursor && host.sound.requestSelector() == selector,
+                               "record sound pair differs");
+        };
+        press(Key::Return, 1, 0x78, 11);
+        for (size_t p = 0; p < test.after.size(); ++p) {
+            const auto start = host.milliseconds;
+            const bool skip = test.skip && p == 0;
+            const uint32_t steps = skip ? 80u : 91u;
+            for (uint32_t i = 0; i <= steps; ++i) {
+                host.milliseconds = start + i * test.delay;
+                const auto view = game.menuRenderView();
+                const auto scheduled = i + (skip && i >= 5 ? 11u : 0u);
+                require(view.page == ui::MenuPage::NameEntry && view.pendingPlayer == p + 1 &&
+                        view.pendingName.empty() && view.endTextElapsed == scheduled * test.delay &&
+                        host.flow.endTextTyping(host.milliseconds) == (i < steps), "record prompt timing differs");
+                writeMenuFrame(host, view, output);
+                if (skip && i == 4) {
+                    ++host.milliseconds;
+                    press(Key::X, 0, 0, 0);
+                    host.milliseconds = start + 5u * test.delay - 1;
+                    require(game.menuRenderView().endTextElapsed == 5u * test.delay - 1,
+                            "record skip ended the active delay early");
+                }
+            }
+            const auto edit = [&](Key key, std::string_view expected, uint8_t selector) {
+                press(key, selector ? 1u : 0u, 0, selector);
+                const auto view = game.menuRenderView();
+                require(view.page == ui::MenuPage::NameEntry && view.pendingName == expected &&
+                        !view.endTextElapsed, "record edit or key consumption differs");
+                writeMenuFrame(host, view, output);
+            };
+            if (p == 0) {
+                edit(Key::Escape, "", 0);
+                edit(Key::One, "", 0);
+                edit(Key::A, "a", 2);
+                edit(Key::Space, "a ", 3);
+                edit(Key::B, "a b", 4);
+                edit(Key::Backspace, "a ", 0);
+                edit(Key::C, "a c", 4);
+            } else {
+                edit(Key::Z, "z", 2);
+            }
+            require(game.view().randomSeed_ == test.after[p], "record pattern RNG differs");
+            if (p == 0) {
+                // Commit followed immediately by the second prompt request.
+                press(Key::Return, 2, 0x78, 11);
+                std::filesystem::copy_file(saved, dir / "first.dat");
+            } else {
+                press(Key::Return, 1, 8, 11);
+            }
+        }
+        output.close();
+        require(host.ui.snapshot().page == ui::MenuPage::Main && !host.records.hasPendingRecord(),
+                "second commit did not finish record entry");
     }
 }
 }
@@ -449,6 +552,10 @@ int main(int argc, char** argv) {
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
     if (argc == 3 && std::string_view(argv[1]) == "--end-text") {
         checkEndText(assets, argv[2]);
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--record-prompt") {
+        checkRecordPrompt(assets, argv[2]);
         return 0;
     }
     require(argc == 1, "unexpected gameplay test arguments");

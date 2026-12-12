@@ -2521,7 +2521,7 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:lezac_cpp> --debug-buffered-menu-repeat)
     set_tests_properties(buffered_menu_repeat_dummy PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2")
+        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2 prompt_skips=4 field_bounds=1")
 
     foreach(render_mode IN ITEMS single split)
         if(render_mode STREQUAL "single")
@@ -8397,6 +8397,12 @@ if(BUILD_TESTING)
         set_tests_properties(end_text_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
             PASS_REGULAR_EXPRESSION "^end_text=ok italian=36 english=31 skip=27 rgb_pixels=6016000")
+        add_test(NAME record_prompt_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_record_prompt.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(record_prompt_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^record_prompt=ok italian=192 english_skip=181 rgb_pixels=23872000 saves=4")
         add_test(NAME intro_frame_contract
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_intro_frame.py)
         set_tests_properties(intro_frame_contract PROPERTIES

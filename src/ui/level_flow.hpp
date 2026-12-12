@@ -2,8 +2,10 @@
 
 #include "ui/models.hpp"
 #include "core/hud.hpp"
+#include "resources/records.hpp"
 #include <functional>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -24,9 +26,12 @@ public:
     static std::vector<TypingLine> endRunLines(EndReason reason, bool italian,
                                               const std::array<uint32_t, 2>& scores,
                                               TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
-    void beginEndText(uint32_t now, TypingDelay delay) { endText_ = EndText{now, delay}; }
+    static std::vector<TypingLine> recordPromptLines(uint8_t player, uint32_t score,
+        std::span<const resources::Record> records, TypingDelay delay);
+    void beginEndText(uint32_t now, std::span<const TypingLine> lines);
     std::optional<uint32_t> endTextElapsed(uint32_t now) const;
-    bool skipEndLine(uint32_t now, EndReason reason, bool italian, const std::array<uint32_t, 2>& scores);
+    bool endTextTyping(uint32_t now) const;
+    bool skipEndLine(uint32_t now);
     void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian,
                     TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
     bool introWaitingForKey(uint32_t now) const;
@@ -54,6 +59,7 @@ private:
     struct EndText {
         uint32_t startedAt;
         TypingDelay delay;
+        std::vector<uint32_t> lineEnds{};
         uint32_t skipAt = 0;
         uint32_t skipTo = 0;
     };

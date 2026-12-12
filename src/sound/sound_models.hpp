@@ -131,6 +131,7 @@ inline constexpr uint16_t kBonusPickupSoundCursor = 0x0008;
 inline constexpr uint8_t kBonusPickupSoundPriority = 5;
 inline constexpr uint16_t kRecordNamePromptSoundCursor = 0x0078;
 inline constexpr uint8_t kRecordNamePromptSoundPriority = 11;
+inline constexpr uint16_t kRecordNameCharacterSoundCursor = 0x0000;
 inline constexpr uint16_t kRecordNameCommitSoundCursor = 0x0008;
 inline constexpr uint8_t kRecordNameCommitSoundPriority = 11;
 inline constexpr uint16_t kRecordsPageSoundCursor = 0x0024;

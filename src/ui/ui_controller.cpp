@@ -54,7 +54,9 @@ void UiController::handleNameEntryKey(Key key, RecordStore& records, const UiAct
         return;
     }
     if (key == Key::Backspace) { records.eraseNameCharacter(); return; }
-    records.appendNameCharacter(recordCharForKey(key));
+    // 19F4..1A05 requests cursor zero with the advanced one-based position.
+    if (records.appendNameCharacter(recordCharForKey(key)) && actions.recordCharacterSound)
+        actions.recordCharacterSound(static_cast<uint8_t>(records.pending().name.size() + 1));
 }
 void UiController::beginEndRun(EndReason reason, int levelIndex, int playerCount,
                               uint32_t score, uint32_t score2, RecordStore& records,

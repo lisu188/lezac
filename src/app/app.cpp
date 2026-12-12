@@ -15114,6 +15114,40 @@ public:
             throw std::runtime_error("end-page SDL modifiers ignored=" + std::to_string(ignoredModifiers) +
                 " repeated skips=" + std::to_string(repeatedSkips) +
                 " acknowledgements=" + std::to_string(acknowledgements));
+        // A held Return skips each prompt line, but cannot commit the empty field.
+        recordStore_.replaceRecords(std::vector<lezac::resources::Record>(7));
+        recordStore_.setPath("");
+        beginEndRun(EndReason::GameOver);
+        replayMilliseconds_ += 35 * delay;
+        pushKeyDown(SDLK_RETURN);
+        processEvents(running);
+        pushKeyDown(SDLK_LSHIFT);
+        processEvents(running);
+        replayMilliseconds_ += delay;
+        if (levelFlow_.endTextElapsed(presentationMilliseconds()) != delay)
+            throw std::runtime_error("modifier advanced the name prompt");
+        for (const auto end : {16u, 44u, 64u, 91u}) {
+            pushKeyDown(SDLK_RETURN, true);
+            processEvents(running);
+            replayMilliseconds_ += delay;
+            if (ui_.snapshot().page != MenuPage::NameEntry ||
+                levelFlow_.endTextElapsed(presentationMilliseconds()) != end * delay)
+                throw std::runtime_error("repeated Return missed a name prompt line");
+        }
+        pushKeyDown(SDLK_RETURN, true);
+        processEvents(running);
+        sound_.setRequestAttemptCounting(true);
+        sound_.clearRequestAttemptCount();
+        for (int i = 0; i < 9; ++i) pushKeyDown(SDLK_a, true);
+        processEvents(running);
+        if (!running || recordStore_.pending().player != 1 || recordStore_.pending().name != "aaaaaaaa" ||
+            sound_.requestAttemptCount() != 8 || sound_.requestCursor() != 0 || sound_.requestSelector() != 9)
+            throw std::runtime_error("record field repeat, capacity or character sound differs");
+        sound_.setRequestAttemptCounting(false);
+        inspectRenderedFrame("buffered-name-entry");
+        recordStore_.clearPendingRecord();
+        recordStore_.clearQueue();
+        ui_.setPage(MenuPage::Main);
         ui_.setMenu(true);
         ui_.beginMainMenu(0);
         pushKeyDown(SDLK_ESCAPE, true);
@@ -15126,7 +15160,8 @@ public:
         replayClockEnabled_ = false;
         std::cout << "buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1"
                   << " modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1"
-                  << " queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2\n";
+                  << " queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2"
+                  << " prompt_skips=4 field_bounds=1\n";
     }
 
     void debugHeldFireLive(const std::string& outDir, SDL_Keycode observedKey = SDLK_n) {
@@ -29210,7 +29245,8 @@ void initSdl() {
         const auto& state = ui_.snapshot();
         return levelFlow_.intro().active ||
                (state.menu && (state.page == MenuPage::Main || state.page == MenuPage::GameOver ||
-                               state.page == MenuPage::CompletedGame));
+                               state.page == MenuPage::CompletedGame ||
+                               (state.page == MenuPage::NameEntry && levelFlow_.endTextTyping(presentationMilliseconds()))));
     }
 
     void flushBufferedMenuKeys() {
@@ -29279,8 +29315,9 @@ void initSdl() {
 
     void onKey(SDL_Keycode key, bool& running, uint16_t modifiers = KMOD_NONE) {
         const auto character = inputMapper_.bufferedMenuKeyDown(key, modifiers);
-        if (usesBufferedMenuInput() && !character) return;
-        onUiKey(usesBufferedMenuInput() ? *character : InputMapper::key(key), running);
+        const bool buffered = usesBufferedMenuInput();
+        if (buffered && !character) return;
+        onUiKey(buffered ? *character : InputMapper::key(key), running);
     }
 
     void onUiKey(Key domainKey, bool& running) { return withGameplay([&](auto& game) -> decltype(auto) { return game.onUiKey(domainKey, running); }); }

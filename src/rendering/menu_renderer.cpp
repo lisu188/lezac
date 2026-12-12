@@ -228,17 +228,8 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             const auto reason = victory ? EndReason::CompletedGame : EndReason::GameOver;
             lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores, menu.endTextDelay);
         } else if (menu.page == MenuPage::NameEntry) {
-            // 1845 scans upward from slot seven, stopping before equal scores.
-            const auto signedScore = [](uint32_t score) {
-                return score < 0x80000000u ? int64_t(score) : int64_t(score) - 0x100000000LL;
-            };
-            size_t rank = std::min<size_t>(7, menu.records.size()) + 1;
-            while (rank > 1 && signedScore(menu.records[rank - 2].score) < signedScore(menu.pendingScore))
-                --rank;
-            lines = {{"GIOCATORE " + std::to_string(menu.pendingPlayer), 11, 31, 25, 10, -1, true},
-                     {"HAI OTTENUTO IL " + std::to_string(rank) + " POSTO", 11, 31, 25, 21, -1, true},
-                     {"NEI RECORDS !!!", 11, 31, 25, 32, -1, true},
-                     {"INSERISCI IL TUO NOME:", 11, 31, 25, 43, -1, true}};
+            lines = LevelFlow::recordPromptLines(menu.pendingPlayer, menu.pendingScore,
+                                                 menu.records, menu.endTextDelay);
         } else {
             // 1000:20AC centers each Pascal name + four spaces + signed score.
             lines.push_back({"PUNTEGGI MIGLIORI", 9, 10, 6, 10, -1});
@@ -262,9 +253,10 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             total += lines[i].durationMs();
             segments.push_back({start, total, static_cast<int>(i), -1, true});
         }
-        const uint32_t elapsed = ending ? menu.endTextElapsed.value_or(total) : total;
+        const bool timed = ending || menu.page == MenuPage::NameEntry;
+        const uint32_t elapsed = timed ? menu.endTextElapsed.value_or(total) : total;
         drawLevelOutro({true, elapsed, lines, segments});
-        if (menu.page == MenuPage::NameEntry) {
+        if (menu.page == MenuPage::NameEntry && elapsed >= total) {
             // 1962 frames a fixed string[8]; 197E uses 9px cells and +1/+1 shadow.
             canvas_.rect(122, 58, 76, 13, argb(presentation_.palette(), 7));
             canvas_.rect(123, 59, 74, 11, argb(presentation_.palette(), 8));

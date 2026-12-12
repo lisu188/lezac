@@ -22,6 +22,7 @@ struct UiActions {
     std::function<void()> prepareRecordsPage;
     std::function<void()> prepareNameEntryPage;
     std::function<bool()> canAdjustViewWidth;
+    std::function<void(uint8_t)> recordCharacterSound{};
 };
 
 class UiController {

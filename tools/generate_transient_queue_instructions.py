@@ -223,7 +223,7 @@ def generate(root,out,cuts=CUTS,entry=(0,0x45fa),extra_delegated=None,prefix='Tr
     addresses=[ins.address for ins in instructions]
     catalog='\n'.join('    '+','.join(hex(a) for a in addresses[i:i+12])+',' for i in range(0,len(addresses),12))
     owners=('actor_finish.hpp','actor_terrain.hpp','actor_contact.hpp','actor_real48.hpp',
-            'frame_spawner.hpp','frame_display.hpp','actor_animation.hpp','boss_links.hpp')
+            'frame_spawner.hpp','pascal_real48.hpp','actor_animation.hpp','boss_links.hpp')
     labels=set()
     for owner in owners:
         labels.update(int(value,16) for value in re.findall(r'\bcase\s+(0x[0-9a-fA-F]+)\s*:',

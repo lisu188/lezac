@@ -120,7 +120,7 @@ Startup pushes 500 and calls CRT Delay with return IP 2495. Then:
    settling delay. The second sample pair gave 99. A minute crossing
    (00:59.61 to 01:00.60) needed no retry.
 
-The last observed boundary is **before** the first Real48 conversion.
+The six measurement digests stop **before** the first Real48 conversion.
 The prior high-level rounding rule is applied separately and checked
 against the three words observed at 2581. A separate synthetic test
 expires PIT0 during the DOS loop. It is not counted as an original IRQ.
@@ -194,5 +194,69 @@ and caller state. Invalid active/pending pairs remain rejected.
 
 - Observer SHA-256: `086d066d6d2ef18323381b9c216186169abef238445fb76375cc481807e72e9b`
 - Clock log SHA-256: `a0440617c7224e514a8356cec0dc784cb6a87901c8b3c089d4f585780c2641f4`
-- The log extends to 26FA. The clock digest in this regression ends
-  at 2508, before the Real48 calls, just as in the six unforced runs.
+- This earlier clock digest stops at 2508, before the Real48 calls.
+  The log itself extends to 26FA.
+
+## Real48 conversion and return
+
+Five new traces extend the same clock through the return to game:26FA.
+[CrtStartupConversion](../../src/core/crt_startup_conversion.hpp) continues
+with the registers, memory and clock left by the measurement. Each of the
+three 36-byte blocks at 2508, 252C and 2550 reloads SS:BP-2, converts it
+to a Pascal Real, divides 8000, 1600 or 200 by that value and calls
+Round (CS+0920:0F1B, CH=1). Frame display uses Trunc (CH=0) instead.
+Both use the same [Real48 instructions](../../src/core/pascal_real48.hpp)
+at 0E8D. The caller stores DS:78CE, 78D0, 78CA in order, applies the
+unsigned minimum of two to the last word, then executes LEAVE and RET 2.
+
+| Start | Grant | BIOS | Elapsed | After stores (steps from 2508) | Steps to return | Timing |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| minute | 5386 | 132179 | 98 | 564,1126,1700 | 1704 | 82,16,2 |
+| short | 5387 | 327735 | 98 | 564,1126,1700 | 1704 | 82,16,2 |
+| retry | 5387 | 65525 | 99 | 561,1118,1687 | 1691 | 81,16,2 |
+| dir2 | 5382 | 222520 | 99 | 561,1118,1687 | 1691 | 81,16,2 |
+| controlled | 5385 | 131086 | 104 | 559,1130,1718 | 1722 | 77,15,2 |
+
+The four unforced runs cover 41,935,163 dispatches from 247F to 26FA,
+including 6,790 conversion steps. The controlled run repeats the two
+explicit IRQ requests above and is counted separately. The dir2 and
+controlled prefixes repeat earlier observations; do not sum these totals
+with the previous sections. The retry conversion crosses a grant boundary
+(2605:470 to 2606:4779 in ticks:cycles). No timer schedule or time sample
+is supplied during the conversion. The 208-step initialization gap before
+247F and the missing App scheduler integration remain open.
+
+The test restores both snapshots after every conversion instruction. It
+extends the existing clock digest to 26FA exclusive. A separate FNV-1a
+digest from 2508 through 26FA **inclusive** records little-endian words
+CS, IP, AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP, FLAGS & 7FD7, the
+three timing words in store order and all 13 words SS:3FDA..3FF2.
+
+In DOSBox 0.74-3, lazy get_OF() disagreed with the saved FLAGS after
+SHR CH,1 at 0DA3 for CH=80h. The observer saved reg_flags and lflags,
+called FillFlags(), recorded the materialized value, then restored both.
+The lazy value was logged independently. Only OF differed, at 0DA5, 0F08
+and 0F0A in each of the three calls per run. No flag mask was relaxed.
+
+The same launch procedure targeted process-local seconds 7259, 18001,
+3599, 12222 and 7200 respectively. The minute run reached startup one
+second later than the previous minute capture. Only dir2 prepended two
+directory listings. Only controlled used the IRQ-injecting observer.
+The relocated code check and executable hash are unchanged.
+
+- Ordinary observer SHA-256: `ced63bbc865608ed3c26ed7f9c63b4a04d70bca56f5d2dd945044716f48b010e`
+- Controlled observer SHA-256: `9dce0d9b5fdbe90056828df9d6db1b445f0c923851843b6f241558188ed60262`
+
+| Start | Clock log SHA-256 |
+| --- | --- |
+| minute | `452300634605ac482dbf1a40e5fd6850ab5e3576ab9ed978488de5d059b8cd02` |
+| short | `b18efc3102baaf47d217b6169a0b28f470e9b6996cb7b575fb64c2df730c5ed8` |
+| retry | `f31a293fadc04d071e29543fb0180144cd9fb9b4aa88741a59a5ce4e97ee39e5` |
+| dir2 | `3720f0e8883f3aa59257df3a361a76b7c7ec975b89fe1973ce89bb865c064662` |
+| controlled | `9a967d433b6b1aa5516af5781f4af4ab8593b4f2acf73911caf2a6c7197815db` |
+
+Separately, all elapsed words 1..299 are compared against the high-level
+rule checked by `startup_timing_original`. Values 134..299 take the clamp
+(166 cases). Synthetic tests vary the live local between calls (128, 10,
+20 gives 63, 160, 10) and stop on the Pascal divide-by-zero error at
+CS+0920:00E2. These checks are not additional uninterrupted original runs.

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/frame_display.hpp"
+#include "core/pascal_real48.hpp"
 
 #include <bit>
 #include <stdexcept>
@@ -119,11 +119,7 @@ private:
             case 0x93f:r.ax=pop();r.ip=0x940;break;
             case 0x940:r.dx=arithmetic(r.dx,r.bx);r.ip=0x942;break;
             case 0x942:r.dx=arithmetic(r.dx,r.cx);r.ip=0x944;break;
-            default: {
-                // Reuse the already recovered RTL instructions, never its game caller.
-                FrameDisplayOperation runtime(FrameDisplaySnapshot{r,state_.gameSegment});
-                runtime.advance(1,bus);r=runtime.snapshot().registers;break;
-            }
+            default: PascalReal48(r, state_.gameSegment, bus).step(); break;
             }
             return;
         }

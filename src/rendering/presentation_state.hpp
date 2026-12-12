@@ -4,11 +4,11 @@
 #include "core/hud.hpp"
 #include "gameplay/actor_models.hpp"
 #include "rendering/hud_ammo.hpp"
+#include "rendering/hud_objectives.hpp"
 #include "resources/types.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <vector>
 
 namespace lezac::resources {
@@ -18,7 +18,6 @@ namespace lezac::gameplay { class MapPlaneMemory; }
 
 namespace lezac::rendering {
 class Canvas;
-using HudWordWriter = std::function<void(uint16_t)>;
 
 struct PresentationSnapshot {
     resources::Palette palette{};
@@ -33,8 +32,8 @@ struct PresentationSnapshot {
     std::array<HudAmmoPanel, 2> hudAmmoPanels{};
     core::HudPaletteQueue hudPaletteQueue{};
     std::array<bool, 2> hudColumnReady{};
-    int hudPreviousCollected = 20000;
-    int hudPreviousDestruction = 200;
+    int hudPreviousCollected = HudObjectives::initialCollected;
+    int hudPreviousDestruction = HudObjectives::initialDestruction;
     int hudDestructionPercent = 0;
     bool originalPlayInitialized = false;
     bool hudBonusComplete = false;
@@ -83,11 +82,11 @@ public:
     const std::array<HudAmmoPanel, 2>& hudAmmoPanels() const { return hudAmmoPanels_; }
     const core::HudPaletteQueue& hudPaletteQueue() const { return hudPaletteQueue_; }
     const std::array<bool, 2>& hudColumnReady() const { return hudColumnReady_; }
-    int hudPreviousCollected() const { return hudPreviousCollected_; }
-    int hudPreviousDestruction() const { return hudPreviousDestruction_; }
-    int hudDestructionPercent() const { return hudDestructionPercent_; }
-    bool hudBonusComplete() const { return hudBonusComplete_; }
-    bool hudDestructionComplete() const { return hudDestructionComplete_; }
+    int hudPreviousCollected() const { return objectives_.previousCollected; }
+    int hudPreviousDestruction() const { return objectives_.previousDestruction; }
+    int hudDestructionPercent() const { return objectives_.destructionPercent; }
+    bool hudBonusComplete() const { return objectives_.bonusComplete; }
+    bool hudDestructionComplete() const { return objectives_.destructionComplete; }
     uint32_t backdropColor(uint8_t index) const;
     uint8_t backdropByte(size_t offset, const std::vector<uint8_t>& liveTiles) const;
     uint8_t backdropAddress(size_t address, const std::vector<uint8_t>& liveTiles,
@@ -106,12 +105,8 @@ private:
     std::array<HudAmmoPanel, 2> hudAmmoPanels_{};
     core::HudPaletteQueue hudPaletteQueue_{};
     std::array<bool, 2> hudColumnReady_{};
-    int hudPreviousCollected_ = 20000;
-    int hudPreviousDestruction_ = 200;
-    int hudDestructionPercent_ = 0;
+    HudObjectives objectives_{};
     bool originalPlayInitialized_ = false;
-    bool hudBonusComplete_ = false;
-    bool hudDestructionComplete_ = false;
     std::vector<uint32_t> outroBackdrop_;
     std::vector<uint8_t> outroIndices_;
     std::vector<uint8_t> outroIndexedPixels_;

@@ -27,12 +27,59 @@ Audio and video use dummy SDL drivers. Allow about 1 GiB of temporary space.
 
 The Level 6 timings above come from a separate overlapping C++ trace of this
 input. The registered check requires all seven result sequences in order and
-each settled score. It verifies the final level's actor and objective transitions,
-the phase and input order, and a single SHA-256 over 2046 consecutive 320 by 200
-RGB frames including 353 result-screen frames. The baseline was reproduced by
-the unmodified Linux and native Windows builds.
+each settled score. It also checks the final level's actor transitions and
+the phase and input order across 7831 checkpoints.
 
-This is a **C++ regression**, not an original-game oracle. A passing run does
-not prove matching DOS behavior, real-time pacing, physical keyboard behavior,
-audio parity, or any interaction after the final score. Do not refresh the
-baseline to conceal differences from an independently captured original.
+## Original Level 7 gameplay
+
+The DOS observation used the supplied LEZAC.EXE in a temporary game directory
+on a private 640 by 480 X display with dummy audio. The campaign observer
+applied the route's gameplay events to the original key banks and handled
+the six result/intro waits at their own boundaries. This is not a physical
+keyboard or wall-clock timing test. No C++ state or actor seed went into DOS.
+The host restored the observation hooks and confirmed child termination.
+
+The first active Level 7 frame was 18237 (route tick 22120). Both versions
+reached the final gate at frame 19929 (tick 23812): both objectives met,
+no pending collapse, 172 destruction credits, one health and 151260 points.
+The DOS observation stops there. The 353 subsequent C++ frame payloads
+(23813-24165) are checked separately against the unchanged result portion
+of the previous C++ baseline. The final 152980 is not a DOS score assertion.
+
+The [test](../../tools/natural_campaign_clear.py) hashes three DOS streams in
+ascending tick order. It reads no private archives at test time.
+
+- RGB: 1693 consecutive 320 by 200 RGB payloads, with no headers.
+- Gameplay: 3386 samples, presentation then post-update. Each is the compact,
+  key-sorted ASCII JSON object from the Level 7 handoff rows, without a newline.
+  It includes frame, RNG, player position, velocity, fractions, health, inventory,
+  score, objectives, flags, collapse count, level, dimensions, and SHA-256 of
+  each of the tile and word planes. The port must report integral pixel positions.
+- Storage: concatenate the same phases' 1612-byte records using
+  [original_backing](../../tools/campaign_actor_backing.py), including players,
+  inactive tails, visual and link rows, counts and shared result.
+
+The Linux and native Windows releases matched these streams. This is one
+ordinary single-player route, not a claim about all gameplay or audio.
+
+## First differences
+
+- At 22120 the first presentation has the loader's 6 in each segment's +2.
+  The original kind-31 path at 1000:6362 resets it to 250. Behavior 5 at
+  65A8..65B1 subtracts DS:78C2 bit zero, independently of prior state. The
+  original contact paths at 63EA and 648B do not convert kind 31 to a pickup.
+- At 22345-22511 the old HUD differed by 126 pixels on every frame. Sprite
+  59 in PROVA.SPR matches the original 16 by 16 icon. BOMOMIMK.SPR is the
+  wrong bank for this level. The previous C++ gameplay hash was not used
+  to derive the new original reference.
+- At 23548 the old link outputs froze. The original caller at 1000:7EBB
+  checks DS:79F9, not the actor kinds. The links keep reading the rebased
+  physical visual rows after conversion. The recovered 432A instruction loop
+  agrees with all 1693 frames, including the last 265 after conversion.
+
+Private capture fingerprints (SHA-256):
+
+- Host: `9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b`
+- Metadata: `a9b29edca6795ffd43d5864f8dd6928dedcbdcd5b839f70bb24827f104bc5b82`
+- Handoff rows: `3cf80f228503be9fa2cec25b847b5276a7215431b624b815e4d293f5411549d2`
+- Compressed observation: `674e3c632ce30c3bbcc4d27eb1414374a5231bf7cd6ef7caf3a66784aa6810d7`

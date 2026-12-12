@@ -68,6 +68,7 @@
 
 #include "diagnostics/level1_trace.hpp"
 #include "diagnostics/actor_storage_trace.hpp"
+#include "diagnostics/fracture_storage_trace.hpp"
 #include "core/constants.hpp"
 #include "core/fixed_point.hpp"
 #include "core/actor_steering_vector.hpp"
@@ -368,7 +369,7 @@ public:
         uint64_t retainedCheckpoints = 0;
         uint32_t retainedFrames = 0;
         uint32_t tick = 0;
-        std::ofstream contacts;
+        std::ofstream contacts, fractureStorage;
         std::vector<std::string> events;
         bool completionObserved = false, level2Playable = false;
         auto checkpoint = [&](const char* phase, bool frame) {
@@ -383,6 +384,9 @@ public:
                 (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
+                if (captureContacts)
+                    lezac::diagnostics::writeFractureStorage(fractureStorage, tick,
+                        std::string_view(phase) == "post_update", flameRecords_, debrisQueue_, collapseQueue_);
             }
             if (frame) {
                 ++retainedFrames;
@@ -415,6 +419,8 @@ public:
             if (captureContacts) {
                 contacts.exceptions(std::ios::failbit | std::ios::badbit);
                 contacts.open(joinPath(outDir, "forward_debris.jsonl"), std::ios::binary);
+                fractureStorage.exceptions(std::ios::failbit | std::ios::badbit);
+                fractureStorage.open(joinPath(outDir, "fracture_storage.bin"), std::ios::binary);
                 debugForwardDebrisObserver_ = [&](const ForwardDebrisWrite& w) {
                     if (tick < scoutStartTick) return;
                     contacts << trace::numbers({tick, gameplayView().logicTick_ & 0xffffu,
@@ -493,7 +499,10 @@ public:
                     {"samples", std::to_string(resultSamples)}, {"original_fidelity_claim", "false"}}) << '\n';
                 results.flush();
             }
-            if (captureContacts) contacts.close();
+            if (captureContacts) {
+                contacts.close();
+                fractureStorage.close();
+            }
         } catch (...) {
             debugForwardDebrisObserver_ = {};
             debugResultTypingObserver_ = {};

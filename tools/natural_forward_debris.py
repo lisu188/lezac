@@ -5,6 +5,7 @@ import filecmp
 import hashlib
 import json
 from pathlib import Path
+import struct
 import tempfile
 
 import level1_fidelity as fidelity
@@ -14,6 +15,8 @@ require = fidelity.require
 ROUTE = campaign.ROOT / 'tests/routes/two_player_handoff.route'
 ROUTE_SHA = '7e7da09b41929384dd5caed985819184c036e086bebccdddbb686d381d7d8f46'
 WRITES = 'forward_debris.jsonl'
+STORAGE = 'fracture_storage.bin'
+STORAGE_SHA = '8f2532d137e90effaa743fd65e782d737f1b4f8e5b7d80ca1a20ebc23013fb1c'
 WRITES_SHA = 'bdcee204180a749bcd183a6b22c94d38c3ee24b6aaa96cafe508f98cea6c12c9'
 RGB_SHA = 'b1c8e0a35b38ca30bc987998d3e7fd08c2af5e286b1a0247887205da5ce561e5'
 
@@ -49,11 +52,33 @@ def check_writes(raw):
     require(hashlib.sha256(raw).hexdigest() == WRITES_SHA, 'ordered DOS contact stream differs')
 
 
+def check_storage(path):
+    # Every retained tick has two records. Only the two ReadKey presentations
+    # are aligned during the results/intro waits, not the intervening ticks.
+    digest = hashlib.sha256()
+    samples = 0
+    with path.open('rb') as stream:
+        for tick in range(4, 933):
+            for post in (0, 1):
+                require(stream.read(5) == struct.pack('<IB', tick, post),
+                        f'wrong fracture boundary at tick {tick}, post={post}')
+                rows = stream.read(21560)
+                require(len(rows) == 21560, f'incomplete fracture storage at tick {tick}')
+                if tick <= 384 or tick >= 731 or (not post and tick in (660, 730)):
+                    digest.update(rows)
+                    samples += 1
+        require(not stream.read(1), 'trailing fracture storage')
+    require(samples == 1168 and digest.hexdigest() == STORAGE_SHA,
+            'physical DOS flame, debris, guard or collapse storage differs')
+
+
 def check_replays(control, observed):
     files = {path.name for path in control.iterdir()}
-    require(WRITES not in files and {path.name for path in observed.iterdir()} == files | {WRITES},
+    extra = {WRITES, STORAGE}
+    require(files.isdisjoint(extra) and {path.name for path in observed.iterdir()} == files | extra,
             'unexpected replay output files')
     check_writes((observed / WRITES).read_bytes())
+    check_storage(observed / STORAGE)
     for name in sorted(files):
         require(filecmp.cmp(control / name, observed / name, shallow=False),
                 f'observing contacts changed {name}')
@@ -88,7 +113,8 @@ def main():
             campaign.run_pinned_route(args.exe, case, ROUTE, ROUTE_SHA, first=4,
                                       campaign=True, forward_debris=case == observed)
         check_replays(control / 'run', observed / 'run')
-    print('natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 whole_game_claim=0')
+    print('natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 '
+          'storage_samples=1168 storage_bytes=25182080 whole_game_claim=0')
 
 
 if __name__ == '__main__':

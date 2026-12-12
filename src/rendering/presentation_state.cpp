@@ -179,17 +179,7 @@ void PresentationState::updateHudScores(int playerCount, const std::array<uint32
         if (dead[i] && deathTimers[i] == 0) continue;
         // 7FE4/7FF8 write the score-table offset even when the reel is settled.
         if (writeShared) writeShared(static_cast<uint16_t>(i * 46));
-        const bool paint = hudScores_[i].phase < 2;
-        hudScores_[i].advance();
-        if (paint && writeShared) {
-            uint16_t cursor = static_cast<uint16_t>(0xdc00u + hudX[i]);
-            writeShared(cursor); // 124B, followed by nine 1271 increments.
-            for (size_t digit = 0; digit < hudScores_[i].current.size(); ++digit) {
-                cursor = static_cast<uint16_t>(cursor + 9);
-                writeShared(cursor);
-            }
-        }
-        hudColumnReady_[i] = true;
+        advanceScoreReel(i, hudX[i], writeShared);
     }
 }
 
@@ -212,8 +202,18 @@ void PresentationState::beginResultScore(size_t player, uint32_t value) {
     reel.prepareTargets();
 }
 
-void PresentationState::advanceResultScore(size_t player) {
-    hudScores_.at(player).advance();
+void PresentationState::advanceScoreReel(size_t player, uint16_t hudX, const HudWordWriter& writeShared) {
+    auto& reel = hudScores_.at(player);
+    const bool paint = reel.phase < 2;
+    reel.advance();
+    if (paint && writeShared) {
+        uint16_t cursor = static_cast<uint16_t>(0xdc00u + hudX);
+        writeShared(cursor); // 124B, followed by nine 1271 increments, also during results.
+        for (size_t digit = 0; digit < reel.current.size(); ++digit) {
+            cursor = static_cast<uint16_t>(cursor + 9);
+            writeShared(cursor);
+        }
+    }
     hudColumnReady_.at(player) = true;
 }
 

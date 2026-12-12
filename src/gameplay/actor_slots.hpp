@@ -48,6 +48,9 @@ public:
     uint8_t& hudEnergyCache(size_t index) { return storage_.hudEnergyCache(index); }
     void setSavedViewportColumns(uint16_t value) { storage_.setSavedViewportColumns(value); }
     void setViewportDestination(size_t index, uint16_t value) { storage_.setViewportDestination(index, value); }
+    [[nodiscard]] std::array<uint16_t, 2> hudScoreDestinations() const {
+        return storage_.hudScoreDestinations();
+    }
     void resetHudDestinations() { storage_.resetHudDestinations(); }
     void setSpriteBankTag(uint8_t value) { storage_.setSpriteBankTag(value); }
     const ActorStorage::Actor& actor(uint64_t order) const { return state().actors[require(order)]; }
@@ -370,6 +373,11 @@ public:
         word(row, 0, static_cast<uint16_t>(marker.x));
         word(row, 2, static_cast<uint16_t>(marker.y));
         if (animationAdvanced) { row[6] = descriptor[2]; row[7] = descriptor[3]; }
+    }
+
+    void beginLevelIntro() {
+        storage_.beginLevelIntro();
+        orders_.fill(0);
     }
 
     void resetForLevel(const Descriptor& playerDescriptor) {

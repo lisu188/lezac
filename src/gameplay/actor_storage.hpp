@@ -64,7 +64,21 @@ public:
         word(state_.links[0], 12, 180);
         word(state_.links[0], 10, 0);
     }
+    [[nodiscard]] std::array<uint16_t, 2> hudScoreDestinations() const {
+        const auto& aliases = state_.links[0];
+        const auto destination = [&](size_t at) {
+            return static_cast<uint16_t>(aliases[at] | (uint16_t{aliases[at + 1]} << 8));
+        };
+        return {destination(10), destination(12)};
+    }
     void setSpriteBankTag(uint8_t value) { state_.links[0][14] = value; }
+
+    void beginLevelIntro() {
+        // 2BA4/2BD7 retire the pools. The old visual count survives until 2D5A.
+        resetHudDestinations();
+        state_.count = 0;
+        state_.links[0][15] = 0;
+    }
 
     void restore(const State& state) {
         if (state.count > capacity || state.visualCount != state.count + 2 || state.links[0][15] > 7) {
@@ -94,6 +108,8 @@ public:
     }
 
     size_t append(const Construction& input, const Descriptor& descriptor) {
+        if (state_.visualCount != state_.count + 2)
+            throw std::logic_error("actor allocation before level visual reset");
         if (state_.count == capacity) {
             state_.success = 0;
             return 0;

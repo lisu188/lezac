@@ -182,6 +182,22 @@ void run() {
     require(slots.state().actors == beforeInvalid.actors && slots.state().visualCount == beforeInvalid.visualCount,
         "invalid restoration changed physical state");
     check();
+    ActorSlots intro;
+    intro.resetForLevel(descriptor);
+    intro.resetHudDestinations();
+    require(intro.append(1, input, descriptor) && intro.append(2, input, descriptor),
+            "expected two live actors at the level boundary");
+    intro.setSharedResult(0xdd05);
+    auto frozen = intro.state();
+    frozen.count = 0;
+    intro.beginLevelIntro();
+    require(intro.state() == frozen && !intro.find(1) && !intro.find(2),
+            "level intro lost retained rows or live identities survived");
+    rejects<std::logic_error>([&] { intro.append(3, input, descriptor); });
+    require(intro.state() == frozen, "premature allocation changed intro storage");
+    intro.resetForLevel(descriptor);
+    require(intro.state().visualCount == 2 && intro.append(1, input, descriptor) &&
+            intro.actor(1)[1] == 2, "first new actor did not reuse the initial visual row");
     std::cout << "actor_slots=ok operations=1800 appended=" << appended << " retired=" << retired
               << " resets=" << resets << " backup_writes=" << backupWrites
               << " capacity=30 invalid_count_255=rejected compiled_binding=1 production_app=0 whole_game_claim=0\n";

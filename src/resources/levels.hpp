@@ -61,8 +61,8 @@ struct Level {
     uint8_t requiredDestruction = 0;
     uint16_t tileEncodedSize = 0;
     uint16_t wordEncodedSize = 0;
-    uint16_t fieldA = 0;
-    uint16_t fieldB = 0;
+    uint16_t fieldA = 0;  // DS:78C4, initial next fragment word.
+    uint16_t fieldB = 0;  // DS:78C6, starting destructible-cell count.
     std::vector<uint8_t> tiles;
     std::vector<uint16_t> wordLayer;
     std::vector<uint8_t> encodedTiles;

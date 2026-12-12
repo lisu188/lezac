@@ -242,6 +242,12 @@ void PresentationState::sampleHudInventory(size_t player, gameplay::BombInventor
     inventory.hudDirty = 0;
 }
 
+void PresentationState::requestSuperFlash() {
+    // 1000:424E..425A queues DS:1AB6 -> DS:1ABA on index zero. Sharing
+    // the two HUD slots matters when the completion colors are also pending.
+    hudPaletteQueue_.request(0, {40, 20, 30}, {0, 0, 0});
+}
+
 void PresentationState::advanceHudPalette() {
     hudPaletteQueue_.advance([&](uint8_t index, const std::array<uint8_t, 3>& color) {
         palette_[index] = {vga6To8(color[0] & 63), vga6To8(color[1] & 63), vga6To8(color[2] & 63)};

@@ -192,22 +192,8 @@ public:
         drawHudObjectiveNumber(bx0 + 1, y0 + 28, ammo.count);
     }
 
-    void drawSinglePlayerHud() {
-        // Reconstructed from the original level-1 HUD: a solid-black bottom
-        // band beneath the view frame, a yellow energy bar and blue score
-        // panel on the left, green player-life figures beneath it, a grey
-        // bomb-selector box in the centre, and a blue/cyan panel with bomb and
-        // objective tallies on the right. Colours are sampled from the original
-        // frames (VGA palette). The grey/white rule above the band is the view
-        // frame's bottom border, drawn by drawViewFrame.
-        canvas_.rect(0, 160, kScreenW, 40, 0xff000000u);
-        drawPlayerHudColumn(0, hud_.players[0].energy, hud_.players[0].score, hud_.players[0].lives,
-                            hud_.players[0].ammo);
-        drawHudObjectivePanel();
-    }
-
     void drawHudObjectivePanel() {
-        constexpr uint32_t kBlack = 0xff000000u;
+        const auto background = argb(presentation_.palette(), 0);
         constexpr uint32_t kYellow = 0xffffff55u;
         constexpr uint32_t kCyan = 0xff00aaaau;
         const int y0 = kScreenH - 46;
@@ -234,9 +220,9 @@ public:
         // Each icon sits in an 8x8 black well framed by a 1px darker-blue border
         // (4,4,166) against the panel blue (measured: 36px frame per box).
         canvas_.indexedRect(143, y0 + 11, 10, 10, 245, argb(presentation_.palette(), 245));
-        canvas_.rect(144, y0 + 12, 8, 8, kBlack);
+        canvas_.indexedRect(144, y0 + 12, 8, 8, 0, background);
         canvas_.indexedRect(143, y0 + 27, 10, 10, 246, argb(presentation_.palette(), 246));
-        canvas_.rect(144, y0 + 28, 8, 8, kBlack);
+        canvas_.indexedRect(144, y0 + 28, 8, 8, 0, background);
         if (!drawHudTile8(144, y0 + 12, hud_.objectiveTile)) {
             canvas_.rect(144, y0 + 12, 8, 8, kYellow);
         }
@@ -259,16 +245,15 @@ public:
         // gameplay sky). Two-player mode doubles the per-player column (player
         // 2's copy shifted 180px right) around the shared centre objective
         // panel, exactly as measured from the original two-player capture.
-        if (hud_.playerCount == 1) {
-            drawSinglePlayerHud();
-        } else {
-            canvas_.rect(0, 160, kScreenW, 40, 0xff000000u);
-            drawPlayerHudColumn(0, hud_.players[0].energy, hud_.players[0].score, hud_.players[0].lives,
-                                hud_.players[0].ammo);
+        // Index zero is normally black but follows the super flash.
+        canvas_.indexedRect(0, 160, kScreenW, 40, 0, argb(presentation_.palette(), 0));
+        drawPlayerHudColumn(0, hud_.players[0].energy, hud_.players[0].score, hud_.players[0].lives,
+                            hud_.players[0].ammo);
+        if (hud_.playerCount == 2) {
             drawPlayerHudColumn(180, hud_.players[1].energy, hud_.players[1].score, hud_.players[1].lives,
                                 hud_.players[1].ammo);
-            drawHudObjectivePanel();
         }
+        drawHudObjectivePanel();
         if (hud_.complete && !hud_.outroActive) {
             canvas_.rect(76, 84, 168, 24, 0xee000000u);
             text_.text(92, 92, "LEVEL COMPLETED", 0xffffe060u, false, 0xff301800u);

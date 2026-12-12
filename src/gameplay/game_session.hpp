@@ -74,6 +74,7 @@ public:
     using GameplayOperations::scoreQualifies;
     using GameplayOperations::serviceSoundClock;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::uiActions;
     using GameplayOperations::updateHudScores;

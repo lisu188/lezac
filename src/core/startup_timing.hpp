@@ -11,6 +11,7 @@ struct DosClockSample {
     uint8_t minute = 0;
     uint8_t second = 0;
     uint8_t hundredth = 0;
+    bool operator==(const DosClockSample&) const = default;
 };
 
 struct StartupTimingWords {

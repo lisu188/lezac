@@ -154,6 +154,7 @@ class App {
         return {assets_, sound_, audioOutput_, presentation_, ui_, recordStore_, levelFlow_, endScreenPattern_,
                 canvas_, gameRenderer_, viewportLayout_, gameplayViewWidth_, playfieldConfiguredCount_,
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
+                [this] { return readGameplayClock(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
                 debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_};
@@ -403,6 +404,7 @@ public:
         try {
             load();
             initSdl();
+            startFrameClock();
             startClockedSound();
             resetLevel(0);
             levelFlow_.setInteractiveEnabled(true);
@@ -598,6 +600,7 @@ public:
         load(false);
         withGameplay([&](auto& game) { game.setRandomSeed(readStartupClock()); });
         initSdl();
+        startFrameClock();
         startClockedSound();
         // Original startup leaves map pointers empty until play is selected.
         resetLevel(0, false);
@@ -28709,6 +28712,14 @@ private:
         return replayClockEnabled_ ? replayMilliseconds_ + replayPresentationOffset_ : SDL_GetTicks();
     }
 
+    lezac::core::DosClockSample readGameplayClock() const {
+        if (!replayClockEnabled_) return lezac::app::sampleLocalDosTime().gameClockSample();
+        const auto hundredths = presentationMilliseconds() / 10u;
+        return {static_cast<uint8_t>(hundredths / 6000u % 60u),
+                static_cast<uint8_t>(hundredths / 100u % 60u),
+                static_cast<uint8_t>(hundredths % 100u)};
+    }
+
     std::string level1TraceState() const {
         namespace trace = lezac::diagnostics::level1;
         using trace::numbers;
@@ -29197,6 +29208,8 @@ void initSdl() {
         return UiController::recordCharForKey(InputMapper::key(key));
     }
 
+
+    void startFrameClock() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startFrameClock(); }); }
 
     void startClockedSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startClockedSound(); }); }
 

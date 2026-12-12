@@ -53,7 +53,11 @@ public:
     void initializeBackdropBuffer(int playerCount);
     void buildBackdropBuffer(int playerCount, core::TurboRandom& random);
     void initializeBackdropBufferForPitch(int pitch);
-    void buildBackdropBufferForPitch(int pitch, core::TurboRandom& random);
+    struct SkylinePosition {
+        uint8_t top;
+        uint8_t left;
+    };
+    SkylinePosition buildBackdropBufferForPitch(int pitch, core::TurboRandom& random);
     void beginLevel(size_t mapTileCount);
     std::vector<uint8_t> decodeLevelPlane(const std::vector<uint8_t>& encoded, size_t outputSize);
     resources::DecodedLevelPlane decodeLevelPlaneWithTail(const std::vector<uint8_t>& encoded, size_t outputSize);

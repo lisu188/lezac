@@ -1,5 +1,6 @@
 #pragma once
 #include "gameplay/session_support.hpp"
+#include "core/frame_pacing.hpp"
 
 namespace lezac::gameplay {
 using namespace detail;
@@ -97,6 +98,7 @@ struct GameplayFixture {
     uint8_t weaponSwitchHoldTicks_ = 0;
     uint8_t weaponSwitchHoldTicks2_ = 0;
     uint32_t logicTick_ = 0;
+    core::GameplayFrameClock frameClock_;
     uint64_t nextActorOrder_ = 1;
     lezac::gameplay::ActorSlots actorSlots_;
     int8_t monsterTileDamageDelta_ = 0;

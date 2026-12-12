@@ -22,12 +22,19 @@ RETREAT_SOURCES = {'capture.json':'b179dccf9da60ce4d7ded1c694550e48751885eaf962c
 FRONTIER_SOURCES = {'capture.json':'b5a6e840744f245d08a43aaa75443ba796688af9fe317309b3de3555515e2ea4',
                     'handoff-rows.json':'167232c1937cd9e8d3916a0560e81eb4cce2c2b3dab9f90a3b7ff0e7fdc5fa4e',
                     'private-level5to6.zip':'95ae28c24d73d2a6a36e0026c7b59880eddabd5af919008c64003fa2a3e6db1e'}
+WESTERN_SHAFT_SOURCES = {
+    'capture.json':'53b2b93fc46ce9c4525c730e65041353dc47c774eb151b0230e2f4bf723ede85',
+    'handoff-rows.json':'234ddb6c0f96153cd1c2ddf67ec39349dc44ff9700cbef51ed1f72305fa81684',
+    'private-level5to6.zip':'ec4bc457374bad495b4cdf1049c6783c6d51f6e6dac907487288b8e3cfc9e5be',
+}
 
 
-def pack(dos, out, *, retreat=False, frontier=False):
+def pack(dos, out, *, retreat=False, frontier=False, western_shaft=False):
     entry = terrain.entry
-    require(not (retreat and frontier), 'incompatible terrain windows')
-    if frontier:
+    require(sum((retreat,frontier,western_shaft)) <= 1, 'incompatible terrain windows')
+    if western_shaft:
+        window, sources, frames = terrain.WESTERN_SHAFT, WESTERN_SHAFT_SOURCES, 1859
+    elif frontier:
         window, sources, frames = terrain.FRONTIER, FRONTIER_SOURCES, 859
     elif retreat:
         window, sources, frames = terrain.RETREAT, RETREAT_SOURCES, 411
@@ -60,7 +67,8 @@ def pack(dos, out, *, retreat=False, frontier=False):
                         (digest(planes[:11520]),digest(planes[11520:])) == (s['tiles'],s['words']) and
                         (ds[0x79b7],ds[0x79b4],ds[0x79b3]) == (6,111,40) and
                         struct.unpack_from('<HH',ds,0x78c6) == (2724,s['destroyed']) and
-                        list(ds[0x79c5:0x79c7]) == s['flags'], 'terrain map or counter source differs')
+                        ds[0x1bac] == s['health'] and list(ds[0x79c5:0x79c7]) == s['flags'],
+                        'terrain map, health or counter source differs')
                 s.update(hud=[int.from_bytes(ds[0x208a:0x208c],'little'),ds[0x79b6],ds[0x79b5]],
                          motion=[ds[0x1b8a],int.from_bytes(ds[0x1b96:0x1b98],'little')],
                          records=digest(queues.eastern_sample(queues.original_digest(t,ph,ds),flames.native_flames(ds))))
@@ -87,5 +95,6 @@ if __name__ == '__main__':
     windows = parser.add_mutually_exclusive_group()
     windows.add_argument('--retreat',action='store_true')
     windows.add_argument('--frontier',action='store_true')
+    windows.add_argument('--western-shaft',action='store_true')
     args = parser.parse_args()
-    pack(args.dos,args.out,retreat=args.retreat,frontier=args.frontier)
+    pack(args.dos,args.out,retreat=args.retreat,frontier=args.frontier,western_shaft=args.western_shaft)

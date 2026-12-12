@@ -1,12 +1,37 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <stdexcept>
+#include <vector>
 
 namespace lezac::gameplay {
 
 enum class DamageLaneSeed { Failed, Collapse, Debris };
+
+// One division produces a sequence of target writes and one caller write.
+struct DamageLaneTransfer {
+    enum class Caller { Fragment, Collapse };
+    struct Target {
+        uint16_t cell, word;
+        uint8_t weight;
+        uint16_t tag = 0;
+        int previous = 0, stored = 0;
+    };
+
+    bool reverse = false;
+    int incoming = 0;
+    uint8_t ownWeight = 0;
+    uint16_t initialDebris = 0, liveDebris = 0;
+    uint16_t initialCollapse = 0, liveCollapse = 0;
+    int64_t numerator = 0;
+    uint16_t divisor = 0;
+    std::vector<Target> targets;
+};
+
+using DamageLaneObserver = std::function<void(DamageLaneTransfer::Caller, uint16_t sourceSlot,
+                                              const DamageLaneTransfer&, int returned)>;
 
 // Memory exposes byte reads/writes in the original 16-bit DS address space.
 template <typename Memory>
@@ -60,7 +85,15 @@ inline int damageLaneSignedByte(uint8_t byte) {
 // 1000:3BB2 / 3D46. Seeding must update the same memory view before returning.
 template <typename Memory, typename Seed>
 std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, uint8_t ownWeight,
-                                           bool reverse, Seed&& seed) {
+                                           bool reverse, Seed&& seed, DamageLaneTransfer* trace = nullptr) {
+    if (trace) {
+        trace->reverse = reverse;
+        trace->incoming = damageLaneSignedByte(incoming);
+        trace->ownWeight = ownWeight;
+        trace->initialDebris = damageLaneWord(memory, 0x207e);
+        trace->initialCollapse = damageLaneWord(memory, 0x2080);
+        trace->targets.clear();
+    }
     uint16_t weight = ownWeight;
     uint32_t sum = static_cast<uint32_t>(damageLaneSignedByte(incoming) * ownWeight);
     const uint16_t contacts = damageLaneWord(memory, 0x2078);
@@ -95,6 +128,10 @@ std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, ui
             writeDamageLaneWord(memory, static_cast<uint16_t>(0x65d4 + 2 * index), tag);
             sum += static_cast<uint32_t>(damageLaneSignedByte(memory.read(0x661e)) * contribution);
         }
+        if (trace) {
+            const auto offset = damageLaneWord(memory, static_cast<uint16_t>(0x6598 + 2 * index));
+            trace->targets.push_back({static_cast<uint16_t>(offset / 2), word, contribution});
+        }
         weight = static_cast<uint16_t>(weight + contribution);
     }
     if (weight == 0) throw std::domain_error("original damage lane division by zero");
@@ -102,18 +139,41 @@ std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, ui
         : static_cast<int64_t>(sum) - 0x100000000LL;
     const uint8_t phase = static_cast<uint8_t>(signedSum / weight);
     const uint16_t targets = damageLaneWord(memory, 0x2078);
+    if (trace) {
+        if (trace->targets.size() != targets)
+            throw std::runtime_error("contact count changed during observed blend");
+        trace->liveDebris = damageLaneWord(memory, 0x207e);
+        trace->liveCollapse = damageLaneWord(memory, 0x2080);
+        trace->numerator = signedSum;
+        trace->divisor = weight;
+    }
     for (uint32_t index = 1; index <= targets; ++index) {
         const uint16_t tag = damageLaneWord(memory, static_cast<uint16_t>(0x65d4 + 2 * index));
-        memory.write(damageLaneWriteAddress(tag, reverse), phase);
+        const auto address = damageLaneWriteAddress(tag, reverse);
+        auto* target = trace ? &trace->targets[index - 1] : nullptr;
+        if (target) {
+            if (tag >= 0x4e20) {
+                const auto slot = tag - 0x4e20;
+                if (slot < 200 || slot > trace->liveDebris || trace->liveDebris > 1600)
+                    throw std::runtime_error("debris trace requires a live target");
+            } else if (tag == 0 || tag > trace->liveCollapse || trace->liveCollapse > 250) {
+                throw std::runtime_error("collapse trace requires a live target");
+            }
+            target->tag = tag;
+            target->previous = damageLaneSignedByte(memory.read(address));
+        }
+        memory.write(address, phase);
+        if (target) target->stored = damageLaneSignedByte(memory.read(address));
     }
     return phase;
 }
 
 template <typename Memory, typename Seed>
-void blendDamageLaneBytes(Memory& memory, uint16_t caller, uint8_t ownWeight,
-                          bool reverse, Seed&& seed) {
-    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed);
+bool blendDamageLaneBytes(Memory& memory, uint16_t caller, uint8_t ownWeight,
+                          bool reverse, Seed&& seed, DamageLaneTransfer* trace = nullptr) {
+    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed, trace);
     if (phase) memory.write(caller, *phase);
+    return phase.has_value();
 }
 
 }  // namespace lezac::gameplay

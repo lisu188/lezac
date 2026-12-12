@@ -6693,7 +6693,7 @@ if(BUILD_TESTING)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_contacts_original.py --self-check)
     set_tests_properties(collapse_contacts_contract PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=23 compiled_cpp=0 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=37 compiled_cpp=0 natural_gameplay=0")
     add_test(NAME collapse_seed_history_fixture
         COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_seed_history.py)
     add_test(NAME collapse_seed_history_checker

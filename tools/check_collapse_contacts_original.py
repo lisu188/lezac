@@ -27,9 +27,14 @@ CONTRACT = {
         'lezac::gameplay::writeDamageLaneWord(memory, static_cast<uint16_t>(0x659a + 2 * index),\n'
         '                static_cast<uint16_t>(contacts[index].cell * 2));',
         'uint8_t seededClass = 0;',
-        'const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),\n'
-        '            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });',
-        'if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);',
+        'DamageLaneTransfer transfer;',
+        'const auto& observe = services_.damageLaneObserver;',
+        'const auto phase = blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),\n'
+        '            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },\n'
+        '            observe ? &transfer : nullptr);',
+        'if (!phase) return;',
+        'velocity = damageLaneSignedByte(*phase);',
+        'if (observe) observe(DamageLaneTransfer::Caller::Collapse, sourceSlot, transfer, velocity);',
     ),
     'damageLaneMemory': (
         'return lezac::gameplay::DamageLaneMemory(damageLaneData_, debrisQueue_, collapseQueue_,\n'
@@ -49,7 +54,19 @@ CONTRACT = {
         'sum += static_cast<uint32_t>(damageLaneSignedByte(memory.read(0x661e)) * contribution);',
         'weight = static_cast<uint16_t>(weight + contribution);',
         'const uint8_t phase = static_cast<uint8_t>(signedSum / weight);',
-        'memory.write(damageLaneWriteAddress(tag, reverse), phase);',
+        'trace->numerator = signedSum;',
+        'trace->divisor = weight;',
+        'const auto address = damageLaneWriteAddress(tag, reverse);',
+        'auto* target = trace ? &trace->targets[index - 1] : nullptr;',
+        'target->tag = tag;',
+        'target->previous = damageLaneSignedByte(memory.read(address));',
+        'memory.write(address, phase);',
+        'if (target) target->stored = damageLaneSignedByte(memory.read(address));',
+    ),
+    'blendDamageLaneBytes': (
+        'const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed, trace);',
+        'if (phase) memory.write(caller, *phase);',
+        'return phase.has_value();',
     ),
     'damageLaneWriteAddress': (
         'return tag < 0x4e20\n'
@@ -58,7 +75,8 @@ CONTRACT = {
     ),
 }
 CONSUMERS = (
-    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse);'),
+    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse, '
+                              'static_cast<uint16_t>(remaining));'),
     ('debugCollapseContactsOriginal', 'blendCollapseContacts(contacts, velocity, weight, reverse != 0);'),
 )
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "resources/types.hpp"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +20,7 @@ inline constexpr int kNameEntryCursorBoxH = 10;
 inline constexpr uint32_t kNameEntryCursorBackground = 0xff555555u;
 inline constexpr uint32_t kNameEntryCursorForeground = 0xff000000u;
 inline constexpr uint32_t kLevelIntroCharacterDelayMs = 81;
-inline constexpr uint32_t kLevelOutroColorSpan = 5;
+inline constexpr size_t kTypingColorSpan = 5;
 inline constexpr int kLevelIntroCellAdvance = 11;
 inline constexpr int kLevelIntroTextY = 94;
 inline constexpr uint8_t kLevelIntroPaletteFirst = 176;
@@ -101,7 +102,7 @@ enum class EndReason {
     CompletedGame,
 };
 
-struct OutroLine {
+struct TypingLine {
     std::string text;
     int cell;
     uint8_t glyphColor;
@@ -109,6 +110,13 @@ struct OutroLine {
     int y;
     int player;  // -1 for shared lines; 0/1 for the per-player lines
     bool smallFont = false;
+
+    // 1000:146A pads both ends of the string, then sweeps a five-cell window.
+    size_t stepCount() const { return text.size() + kTypingColorSpan; }
+    uint32_t durationMs() const { return static_cast<uint32_t>(stepCount()) * kLevelIntroCharacterDelayMs; }
+    size_t stepsAt(uint32_t elapsedMs) const {
+        return std::min(stepCount(), static_cast<size_t>(elapsedMs / kLevelIntroCharacterDelayMs) + 1);
+    }
 };
 
 struct OutroSegment {
@@ -119,8 +127,11 @@ struct OutroSegment {
     bool typing;
 };
 
-inline std::string levelIntroCaption(int levelIndex) {
-    return "PREPARATI PER IL LIVELLO " + std::to_string(levelIndex + 1);
+inline TypingLine levelIntroCaption(int levelIndex, bool italian) {
+    // 1000:2C49 selects the Pascal string at DS:088A + language * 0D00.
+    return {(italian ? "PREPARATI PER IL LIVELLO " : "NOW ENTERING LEVEL ") +
+                std::to_string(levelIndex + 1),
+            kLevelIntroCellAdvance, 31, 1, kLevelIntroTextY, -1, true};
 }
 
 struct LevelIntroState {
@@ -129,6 +140,12 @@ struct LevelIntroState {
     int levelIndex = 0;
     LevelIntroPattern pattern;
     bool typingSkipped = false;
+    TypingLine caption{};
+
+    size_t typingSteps(uint32_t now) const {
+        if (!active) return 0;
+        return typingSkipped ? caption.stepCount() : caption.stepsAt(now - startedAt);
+    }
 };
 
 // Level-completion banner sequence (original routine at file 0x24d3):

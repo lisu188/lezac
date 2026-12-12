@@ -91,7 +91,7 @@ struct MenuView {
 struct OutroView {
     bool active;
     uint32_t elapsed;
-    std::vector<ui::OutroLine> lines;
+    std::vector<ui::TypingLine> lines;
     std::vector<ui::OutroSegment> segments;
 };
 

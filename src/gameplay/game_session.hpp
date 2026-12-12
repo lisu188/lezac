@@ -81,7 +81,6 @@ public:
     using GameplayOperations::updateLevelIntro;
     using GameplayOperations::updateLevelOutro;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::worldRenderView;
     using GameplayOperations::writeViewportDestinations;
 private:

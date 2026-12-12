@@ -169,7 +169,7 @@ void GameplayOperations::beginLevelForPlay(int index) {
         presentation_.setPalette(assets_.palette());
         actorSlots_.setSpriteBankTag(1);
         LevelIntroPattern pattern = makeLevelIntroPattern();
-        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds());
+        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(), ui_.snapshot().italian);
         if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
         if (!levelFlow_.interactiveEnabled()) finishLevelIntro();
     }
@@ -196,10 +196,6 @@ void GameplayOperations::finishLevelIntro() {
         noActivePlayerTicks_ = fallback;
         player_.animation = ActorAnimation::initialize(2, 9, 1, 1);
         buildBackdropBuffer();
-    }
-
-size_t GameplayOperations::visibleLevelIntroCharacters(uint32_t now) const {
-        return levelFlow_.visibleLevelIntroCharacters(now);
     }
 
 void GameplayOperations::updateLevelIntro(uint32_t now) {
@@ -731,7 +727,7 @@ void GameplayOperations::updateLaunchPadMarkers(uint64_t onlyOrder ) {
             launchPadMarkers_.end());
     }
 
-std::vector<OutroLine> GameplayOperations::levelOutroLines() const {
+std::vector<TypingLine> GameplayOperations::levelOutroLines() const {
         return levelFlow_.levelOutroLines(ui_.snapshot().italian);
     }
 

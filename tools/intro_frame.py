@@ -30,6 +30,34 @@ for count in range(1, 27):
     CAPTION_PREFIXES[visible] = frozenset(i - 321 for i in visible) - visible
 
 
+# Match exact original six-bit grays, including the first four non-white
+# reveals. Keep the historical solid-white prefixes for archived captures.
+def _caption_overlays():
+    by_white = {}
+
+    def add(ink):
+        white = frozenset(i for i, color in ink.items() if color == WHITE)
+        overlay = {i - 321: SHADOW for i in ink}
+        overlay.update(ink)
+        by_white.setdefault(white, []).append(overlay)
+
+    for visible in CAPTION_PREFIXES:
+        add(dict.fromkeys(visible, WHITE))
+    shades = [bytes([(v << 2) | (v >> 4)]) * 3 for v in (40, 45, 50, 56, 63)]
+    # Step 1 is only stripes, which cannot identify this scene.
+    for step in range(2, 31):
+        ink = {}
+        for i in CAPTION_WHITE:
+            age = step - 2 - (i % 320 - 17) // 11
+            if age >= 0:
+                ink[i] = shades[min(age, 4)]
+        add(ink)
+    return by_white
+
+
+_CAPTION_OVERLAYS = _caption_overlays()
+
+
 @lru_cache(maxsize=128)
 def legal_palette(colors):
     """Existence check for seven entries, including duplicate RGB values."""
@@ -62,14 +90,12 @@ def is_level1_intro(pixels):
     if not legal_palette(colors):
         return False
     white = frozenset(i // 3 for i in range(0, len(pixels), 3) if pixels[i:i + 3] == WHITE)
-    shadow = CAPTION_PREFIXES.get(white)
-    if shadow is None:
-        return False
-    if any(pixels[i * 3:i * 3 + 3] != SHADOW for i in shadow):
-        return False
-    # Outside the exact glyph overlays, the entire frame must be background.
-    return all(pixels[i:i + 3] in colors for i in range(0, len(pixels), 3)
-               if i // 3 not in white and i // 3 not in shadow)
+    for overlay in _CAPTION_OVERLAYS.get(white, ()):
+        if any(pixels[i * 3:i * 3 + 3] != expected for i, expected in overlay.items()):
+            continue
+        if all(i // 3 in overlay or pixels[i:i + 3] in colors for i in range(0, len(pixels), 3)):
+            return True
+    return False
 
 
 def intro(image):

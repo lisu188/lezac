@@ -6,8 +6,8 @@
 namespace lezac::ui {
 using resources::vga6To8;
 
-std::vector<OutroLine> LevelFlow::gameOverLines(bool italian, const std::array<uint32_t, 2>& scores) {
-    std::vector<OutroLine> lines{
+std::vector<TypingLine> LevelFlow::gameOverLines(bool italian, const std::array<uint32_t, 2>& scores) {
+    std::vector<TypingLine> lines{
         {"GAME OVER", 11, 31, 25, 77, -1},
         {italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1}};
     int y = 121;
@@ -60,18 +60,6 @@ LevelIntroPattern LevelFlow::capturedLevelIntroPattern() {
     return pattern;
 }
 
-size_t LevelFlow::visibleLevelIntroCharacters(uint32_t now) const {
-    if (!levelIntro_.active) return 0;
-    const size_t captionSize =
-        levelIntroCaption(levelIntro_.levelIndex).size();
-    if (levelIntro_.typingSkipped) return captionSize;
-    const uint32_t elapsed = now - levelIntro_.startedAt;
-    return std::min(captionSize,
-                    static_cast<size_t>(elapsed /
-                                        kLevelIntroCharacterDelayMs) +
-                        1);
-}
-
 void LevelFlow::updateLevelIntro(uint32_t now) {
     // Text typing is time-based; original 1000:2C72 then blocks for a key.
     (void)now;
@@ -79,15 +67,15 @@ void LevelFlow::updateLevelIntro(uint32_t now) {
 
 bool LevelFlow::introWaitingForKey(uint32_t now) const {
     return levelIntro_.active && (levelIntro_.typingSkipped ||
-        now - levelIntro_.startedAt >= levelIntroCaption(levelIntro_.levelIndex).size() * kLevelIntroCharacterDelayMs);
+        now - levelIntro_.startedAt >= levelIntro_.caption.durationMs());
 }
 
 void LevelFlow::skipIntroTyping() {
     if (levelIntro_.active) levelIntro_.typingSkipped = true;
 }
 
-std::vector<OutroLine> LevelFlow::levelOutroLines(bool italian) const {
-    std::vector<OutroLine> lines;
+std::vector<TypingLine> LevelFlow::levelOutroLines(bool italian) const {
+    std::vector<TypingLine> lines;
     const bool it = italian;
     lines.push_back({it ? "LIVELLO COMPLETATO" : "LEVEL COMPLETED",
                      11, 31, 25, 60, -1});
@@ -112,12 +100,10 @@ std::vector<OutroLine> LevelFlow::levelOutroLines(bool italian) const {
 
 std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     std::vector<OutroSegment> segs;
-    const std::vector<OutroLine> lines = levelOutroLines(italian);
+    const std::vector<TypingLine> lines = levelOutroLines(italian);
     uint32_t t = 500;
     for (size_t k = 0; k < lines.size(); ++k) {
-        const uint32_t dur =
-            (static_cast<uint32_t>(lines[k].text.size()) + kLevelOutroColorSpan) *
-            kLevelIntroCharacterDelayMs;
+        const uint32_t dur = lines[k].durationMs();
         segs.push_back({t, t + dur, static_cast<int>(k), -1, true});
         t += dur;
         if (lines[k].player >= 0) {
@@ -132,12 +118,13 @@ std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     return segs;
 }
 
-void LevelFlow::beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now) {
+void LevelFlow::beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian) {
     levelIntro_ = {};
     levelIntro_.active = true;
     levelIntro_.startedAt = now;
     levelIntro_.levelIndex = levelIndex;
     levelIntro_.pattern = std::move(pattern);
+    levelIntro_.caption = levelIntroCaption(levelIndex, italian);
 }
 
 void LevelFlow::beginOutro(uint32_t now, int destroyedCount,

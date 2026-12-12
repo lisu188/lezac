@@ -424,7 +424,7 @@ public:
                     if (!levelFlow_.intro().active)
                         throw std::runtime_error("original replay prelude did not reach the intro");
                     // Original captures wait for the full caption before their tick-3 acknowledgement.
-                    const uint32_t duration = static_cast<uint32_t>(levelIntroCaption(levelFlow_.intro().levelIndex).size()) * kLevelIntroCharacterDelayMs;
+                    const uint32_t duration = levelFlow_.intro().caption.durationMs();
                     const uint32_t elapsed = presentationMilliseconds() - levelFlow_.intro().startedAt;
                     if (elapsed < duration) replayPresentationOffset_ += duration - elapsed;
                 }
@@ -2059,7 +2059,8 @@ public:
             if (animation(p, 22).packed() != deathAnimation || animation(p, 29).packed() != player_.animationBackup.packed()) fail("boundary animation");
             ++boundaryCounts[phase];
             if (std::string(phase) == "intro_wait" && !outDir.empty()) {
-                gameRenderer_.drawLevelIntro(levelFlow_.intro().levelIndex, levelFlow_.intro().pattern, levelIntroCaption(levelFlow_.intro().levelIndex).size());
+                const auto& intro = levelFlow_.intro();
+                gameRenderer_.drawLevelIntro(intro.pattern, intro.caption, intro.caption.stepCount());
                 writeArgbPpm(joinPath(outDir, name + "_intro.ppm"), fb_, kScreenW, kScreenH);
             }
         };
@@ -28010,10 +28011,10 @@ public:
         }
 
         const LevelIntroPattern fixture = capturedLevelIntroPattern();
-        const std::string level1Caption = levelIntroCaption(0);
+        const auto level1Caption = levelIntroCaption(0, true);
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
-        gameRenderer_.drawLevelIntro(0, fixture, level1Caption.size());
+        gameRenderer_.drawLevelIntro(fixture, level1Caption, level1Caption.stepCount());
         FrameInspection exactFrame;
         const uint32_t first = fb_.front();
         exactFrame.hash = 1469598103934665603ull;
@@ -28046,7 +28047,8 @@ public:
         }
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
-        gameRenderer_.drawLevelIntro(2, fixture, levelIntroCaption(2).size());
+        const auto level3Caption = levelIntroCaption(2, true);
+        gameRenderer_.drawLevelIntro(fixture, level3Caption, level3Caption.stepCount());
         if (!frameInspector_.regionChanged(level1Pixels, 16, 93, 282, 9)) {
             throw std::runtime_error("level intro caption did not change with level");
         }
@@ -28102,7 +28104,7 @@ public:
         pushKeyDown(SDLK_1);
         processEvents(running);
         if (!levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 0 ||
-            visibleLevelIntroCharacters(levelFlow_.intro().startedAt) != 1) {
+            levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt) != 1) {
             throw std::runtime_error("interactive menu start did not begin level intro");
         }
         requireInventory(BombInventory{}.counts, BombInventory{}.counts);
@@ -28114,12 +28116,11 @@ public:
         if (logicTick_ != logicBefore) {
             throw std::runtime_error("gameplay advanced while level intro was active");
         }
-        const uint32_t duration =
-            static_cast<uint32_t>(level1Caption.size()) * kLevelIntroCharacterDelayMs;
+        const uint32_t duration = level1Caption.durationMs();
         updateLevelIntro(levelFlow_.intro().startedAt + duration - 1);
         if (!levelFlow_.intro().active ||
-            visibleLevelIntroCharacters(levelFlow_.intro().startedAt + duration - 1) !=
-                level1Caption.size()) {
+            levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt + duration - 1) !=
+                level1Caption.stepCount() || levelFlow_.introWaitingForKey(levelFlow_.intro().startedAt + duration - 1)) {
             throw std::runtime_error("level intro reveal timing ended early");
         }
         updateLevelIntro(levelFlow_.intro().startedAt + duration);
@@ -29149,7 +29150,6 @@ void initSdl() {
 
     void finishLevelIntro() { return withGameplay([&](auto& game) -> decltype(auto) { return game.finishLevelIntro(); }); }
 
-    size_t visibleLevelIntroCharacters(uint32_t now) const { return withGameplay([&](auto& game) -> decltype(auto) { return game.visibleLevelIntroCharacters(now); }); }
 
     void updateLevelIntro(uint32_t now) { return withGameplay([&](auto& game) -> decltype(auto) { return game.updateLevelIntro(now); }); }
 
@@ -29323,7 +29323,7 @@ void initSdl() {
     // as ':' through the original glyph set. English variants from the
     // language table at file 0xCB1A/0xCA1A/0xC91A ("bomba bonus" is an inline
     // code constant shared by both languages).
-    std::vector<OutroLine> levelOutroLines() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.levelOutroLines(); }); }
+    std::vector<TypingLine> levelOutroLines() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.levelOutroLines(); }); }
 
     // Sequential phase boundaries in ms since the outro started: an initial
     // 500ms pause, each line typed at the original 81ms/char, and after each
@@ -30107,8 +30107,8 @@ void initSdl() {
 
     void draw() {
         if (levelFlow_.intro().active) {
-            gameRenderer_.drawLevelIntro(levelFlow_.intro().levelIndex, levelFlow_.intro().pattern,
-                           visibleLevelIntroCharacters(presentationMilliseconds()));
+            const auto& intro = levelFlow_.intro();
+            gameRenderer_.drawLevelIntro(intro.pattern, intro.caption, intro.typingSteps(presentationMilliseconds()));
         } else if (ui_.snapshot().menu) gameRenderer_.drawMenu(menuRenderView());
         else drawGame();
         display_.present(canvas_);

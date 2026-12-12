@@ -162,7 +162,6 @@ protected:
     LevelIntroPattern capturedLevelIntroPattern() const;
     void beginLevelForPlay(int index);
     void finishLevelIntro();
-    size_t visibleLevelIntroCharacters(uint32_t now) const;
     void updateLevelIntro(uint32_t now);
     std::optional<size_t> ownedPlayerIndex(const Player& player) const;
     void writePlayerHealth(uint8_t marker, int health);
@@ -216,7 +215,7 @@ protected:
     void spawnLaunchPadMarker(int playerX, int localY);
     void spawnPortalMarker(int x, int y);
     void updateLaunchPadMarkers(uint64_t onlyOrder = 0);
-    std::vector<OutroLine> levelOutroLines() const;
+    std::vector<TypingLine> levelOutroLines() const;
     std::vector<OutroSegment> levelOutroSchedule() const;
     void beginLevelOutro();
     void updateLevelOutro(uint32_t now);

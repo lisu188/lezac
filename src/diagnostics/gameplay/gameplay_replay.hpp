@@ -240,7 +240,6 @@ public:
     using GameplayOperations::updateWaitingPlayerPlacement;
     using GameplayOperations::updateWeaponSwitch;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::wordAt;
     using GameplayOperations::wordRef;
     using GameplayOperations::worldRenderView;

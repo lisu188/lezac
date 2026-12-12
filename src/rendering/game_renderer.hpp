@@ -25,7 +25,7 @@ public:
     void drawHud(const HudView& hud);
     void drawResultScores(const HudView& hud, const std::array<bool, 2>& awarded);
     void drawMenu(const MenuView& menu);
-    void drawLevelIntro(int levelIndex, const ui::LevelIntroPattern& pattern, size_t visibleCharacters);
+    void drawLevelIntro(const ui::LevelIntroPattern& pattern, const ui::TypingLine& caption, size_t steps);
     void drawLevelOutro(const OutroView& outro);
     void drawPauseOverlay();
     void beginPatternBackground(const ui::LevelIntroPattern& pattern) { patternFill_.begin(pattern); }
@@ -41,6 +41,7 @@ public:
     int nameEntrySlotX(int slot) const;
 private:
     void drawPatternBackground(const ui::LevelIntroPattern& pattern);
+    void drawTypedLine(const ui::TypingLine& line, size_t steps);
     PatternFill patternFill_;
     Canvas& canvas_;
     TextRenderer& text_;

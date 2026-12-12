@@ -8375,6 +8375,12 @@ if(BUILD_TESTING)
         set_tests_properties(bios_menu_window_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
             PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=20 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+        add_test(NAME level_intro_trail_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_level_intro_trail.py
+                    $<TARGET_FILE:lezac_cpp>)
+        set_tests_properties(level_intro_trail_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 90
+            PASS_REGULAR_EXPRESSION "^level_intro_trail=ok italian=31 english=25 waits=2 skip=5 wrong_ink_rejected=1")
         add_test(NAME intro_frame_contract
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_intro_frame.py)
         set_tests_properties(intro_frame_contract PROPERTIES

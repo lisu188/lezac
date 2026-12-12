@@ -217,7 +217,7 @@ public:
     using GameplayOperations::updateDyingPlayerMotion;
     using GameplayOperations::updateFlameRecords;
     using GameplayOperations::updateFlashes;
-    using GameplayOperations::updateHudScores;
+    using GameplayOperations::updateHudScore;
     using GameplayOperations::updateLaunchPadMarkers;
     using GameplayOperations::updateLevelCompletion;
     using GameplayOperations::updateLevelIntro;

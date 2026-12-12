@@ -76,7 +76,7 @@ public:
     using GameplayOperations::startClockedSound;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::uiActions;
-    using GameplayOperations::updateHudScores;
+    using GameplayOperations::updateHudScore;
     using GameplayOperations::updateLevelCompletion;
     using GameplayOperations::updateLevelIntro;
     using GameplayOperations::updateLevelOutro;

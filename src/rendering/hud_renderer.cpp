@@ -70,7 +70,7 @@ public:
         std::string s = std::to_string(std::max(0, value));
         while (static_cast<int>(s.size()) < minDigits) s.insert(s.begin(), '0');
         for (size_t i = 0; i < s.size(); ++i) {
-            drawHudTile8(x + static_cast<int>(i) * 9, y, 121 + (s[i] - '0'));
+            drawHudTile8(x + static_cast<int>(i) * 9, y, core::HudDigitAtlas::firstTile + (s[i] - '0'));
         }
     }
 
@@ -78,7 +78,7 @@ public:
         // 313D paints exactly two low decimal positions, right to left;
         // 1156 copies every glyph byte, including palette index zero.
         for (int digit = 1; digit >= 0; --digit) {
-            const auto* tile = assets_.tiles().tile(121 + value % 10);
+            const auto* tile = assets_.tiles().tile(core::HudDigitAtlas::firstTile + value % 10);
             if (!tile) throw std::runtime_error("HUD objective digit atlas overread");
             value /= 10;
             for (int row = 0; row < 8; ++row) {
@@ -92,13 +92,11 @@ public:
     }
 
     void drawHudScore(int x, int y, const lezac::core::HudScoreReel& score) {
-        bool leading = true;
-        for (int digit = 8; digit >= 0; --digit) {
+        for (int digit = static_cast<int>(score.highestVisibleDigit()); digit >= 0; --digit) {
             const auto offset = score.current[static_cast<size_t>(digit)];
-            if (digit != 0 && leading && offset == 0) continue;
-            leading = false;
-            const size_t source = 121 * 64 + offset;
-            if (source + 64 > assets_.tiles().pixels.size()) throw std::runtime_error("HUD score atlas overread");
+            const size_t source = core::HudDigitAtlas::payloadOffset + offset;
+            if (source + core::HudDigitAtlas::tileBytes > assets_.tiles().pixels.size())
+                throw std::runtime_error("HUD score atlas overread");
             for (int row = 0; row < 8; ++row) {
                 for (int column = 0; column < 8; ++column) {
                     const uint8_t index = assets_.tiles().pixels[source + row * 8 + column];

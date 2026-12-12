@@ -165,32 +165,20 @@ void PresentationState::beginOriginalPlay(bool fromMenu) {
 }
 
 void PresentationState::prepareHudObjectives(uint16_t frame, int collected, int destructionPercent,
-                                             int requiredBonus, int requiredDestruction, const HudWordWriter& writeShared) {
+                                             int requiredBonus, int requiredDestruction, const HudWordWriter& writeShared,
+                                             const HudWordWriter& writeSource) {
     objectives_.prepare(frame, static_cast<uint16_t>(collected), static_cast<uint8_t>(destructionPercent),
                         static_cast<uint16_t>(requiredBonus), static_cast<uint8_t>(requiredDestruction),
-                        hudPaletteQueue_, writeShared);
+                        hudPaletteQueue_, writeShared, writeSource);
 }
 
-void PresentationState::updateHudScores(int playerCount, const std::array<uint32_t, 2>& scores,
-                                       const std::array<bool, 2>& dead, const std::array<int, 2>& deathTimers,
-                                       const HudWordWriter& writeShared, std::array<uint16_t, 2> hudX) {
-    for (int i = 0; i < playerCount; ++i) {
-        hudScores_[i].setValue(scores[i]);
-        if (dead[i] && deathTimers[i] == 0) continue;
-        // 7FE4/7FF8 write the score-table offset even when the reel is settled.
-        if (writeShared) writeShared(static_cast<uint16_t>(i * 46));
-        const bool paint = hudScores_[i].phase < 2;
-        hudScores_[i].advance();
-        if (paint && writeShared) {
-            uint16_t cursor = static_cast<uint16_t>(0xdc00u + hudX[i]);
-            writeShared(cursor); // 124B, followed by nine 1271 increments.
-            for (size_t digit = 0; digit < hudScores_[i].current.size(); ++digit) {
-                cursor = static_cast<uint16_t>(cursor + 9);
-                writeShared(cursor);
-            }
-        }
-        hudColumnReady_[i] = true;
-    }
+void PresentationState::updateHudScore(size_t player, uint32_t score, bool active, uint16_t hudX,
+                                       const HudWordWriter& writeShared, const HudWordWriter& writeSource) {
+    hudScores_.at(player).setValue(score);
+    if (!active) return;
+    // 7FE4/7FF8 write the score-table offset even when the reel is settled.
+    if (writeShared) writeShared(static_cast<uint16_t>(player * 46));
+    advanceScoreReel(player, hudX, writeShared, writeSource);
 }
 
 void PresentationState::updateHudEnergy(size_t player, uint16_t value, uint8_t globalState) {
@@ -212,8 +200,22 @@ void PresentationState::beginResultScore(size_t player, uint32_t value) {
     reel.prepareTargets();
 }
 
-void PresentationState::advanceResultScore(size_t player) {
-    hudScores_.at(player).advance();
+void PresentationState::advanceScoreReel(size_t player, uint16_t hudX, const HudWordWriter& writeShared,
+                                         const HudWordWriter& writeSource) {
+    auto& reel = hudScores_.at(player);
+    const bool paint = reel.phase < 2;
+    uint16_t cursor = static_cast<uint16_t>(0xdc00u + hudX);
+    if (paint && writeSource) writeSource(cursor); // 8033, before the roll at 803A
+    reel.advance();
+    if (paint) {
+        if (writeShared) writeShared(cursor); // 124B
+        const auto highest = reel.highestVisibleDigit();
+        for (size_t digit = reel.current.size(); digit-- != 0;) {
+            if (writeSource && digit <= highest) writeSource(core::HudDigitAtlas::source(reel.current[digit]));
+            cursor = static_cast<uint16_t>(cursor + 9);
+            if (writeShared) writeShared(cursor); // 1271 advances even for skipped leading zeroes.
+        }
+    }
     hudColumnReady_.at(player) = true;
 }
 

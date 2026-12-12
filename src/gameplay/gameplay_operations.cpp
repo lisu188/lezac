@@ -169,7 +169,8 @@ void GameplayOperations::beginLevelForPlay(int index) {
         presentation_.setPalette(assets_.palette());
         actorSlots_.setSpriteBankTag(1);
         LevelIntroPattern pattern = makeLevelIntroPattern();
-        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(), ui_.snapshot().italian);
+        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(),
+                              ui_.snapshot().italian, ui_.levelTypingDelay());
         if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
         if (!levelFlow_.interactiveEnabled()) finishLevelIntro();
     }
@@ -318,6 +319,12 @@ void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int 
 
 void GameplayOperations::startFrameClock() {
         fixture_.frameClock_ = {.previous = services_.readDosClock()};
+    }
+
+void GameplayOperations::startFrameClock(const core::StartupCalibration& calibration) {
+        ui_.setTypingDelay(ui::TypingDelay{calibration.words.characterDelay});
+        fixture_.frameClock_ = {.previous = calibration.previous, .delay = calibration.words.auxiliaryDelay,
+                                .step = calibration.words.minimumWord};
     }
 
 void GameplayOperations::startClockedSound() {
@@ -746,7 +753,8 @@ void GameplayOperations::beginLevelOutro() {
         presentation_.freezeOutroBackdrop(canvas_);
         levelFlow_.beginOutro(presentationMilliseconds(), destroyed_,
             {{!playerDead_ || lives_ >= 0, playerCount_ > 1 && (!player2Dead_ || lives2_ >= 0)}},
-            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores());
+            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores(),
+                              ui_.levelTypingDelay());
     }
 
 void GameplayOperations::updateLevelOutro(uint32_t now) {

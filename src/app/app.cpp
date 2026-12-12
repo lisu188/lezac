@@ -32,6 +32,7 @@
 #include <SDL.h>
 #include "app/sdl_runtime.hpp"
 #include "app/startup_clock.hpp"
+#include "core/crt_startup_profile.hpp"
 #include "app/governed_loop.hpp"
 #include "rendering/canvas.hpp"
 #include "rendering/color.hpp"
@@ -584,7 +585,8 @@ public:
     // second copy of it that could drift out of agreement.
     template <typename StopFn, typename ReadyFn>
     long runInteractive(StopFn stop, ReadyFn onReady,
-                        const std::function<uint32_t()>& readStartupClock = lezac::app::sampleStartupRandomSeed) {
+                        const std::function<uint32_t()>& readStartupClock = lezac::app::sampleStartupRandomSeed,
+                        const std::function<lezac::core::DosTimeFields()>& bootTime = lezac::app::sampleLocalDosTime) {
         const bool diagnostic = diagnosticMode_;
         const bool previousObservation = observeLiveDiagnostics_;
         struct RestoreMode {
@@ -596,11 +598,12 @@ public:
         diagnosticMode_ = false;
         observeLiveDiagnostics_ = diagnostic;
         if (diagnostic) gameplay_.configureDiagnosticActorSeeds(gameplayReplay_.fixture().legacyActorSeedsEnabled_);
+        const auto calibration = lezac::core::runStartupCalibration(bootTime());
         // Original 25B1 seeds once before the menu; no city draws precede play.
         load(false);
         withGameplay([&](auto& game) { game.setRandomSeed(readStartupClock()); });
         initSdl();
-        startFrameClock();
+        startFrameClock(calibration);
         startClockedSound();
         // Original startup leaves map pointers empty until play is selected.
         resetLevel(0, false);
@@ -27869,7 +27872,7 @@ public:
     }
 
     void debugStartupRng(const std::string& outDir, uint16_t cx, uint16_t dx, bool naturalClock,
-                         bool captureMapMemory = false) {
+                         bool captureMapMemory = false, std::optional<uint32_t> bootSeconds = std::nullopt) {
         if (std::filesystem::exists(outDir)) throw std::runtime_error("startup RNG output already exists");
         std::filesystem::create_directories(outDir);
         uint32_t sampledSeed = 0;
@@ -27883,7 +27886,25 @@ public:
             ++clockCalls;
             sampledSeed = naturalClock ? lezac::app::sampleStartupRandomSeed() : uint32_t(cx) | (uint32_t(dx) << 16);
             return sampledSeed;
+        }, [&] {
+            if (!bootSeconds) return lezac::app::sampleLocalDosTime();
+            const uint32_t t = *bootSeconds;
+            return lezac::core::DosTimeFields{static_cast<uint8_t>(t / 3600u),
+                static_cast<uint8_t>(t / 60u % 60u), static_cast<uint8_t>(t % 60u), 0};
         });
+        if (bootSeconds) {
+            const auto& clock = gameplayReplay_.fixture().frameClock_;
+            const auto& state = ui_.snapshot();
+            const uint32_t textStart = state.mainMenu.startedAt + state.mainMenu.fadeEnd;
+            const auto delay = ui_.levelTypingDelay().ms();
+            if (!state.calibratedDelay || ui_.mainMenuProgress(textStart + delay - 1).steps != 1 ||
+                ui_.mainMenuProgress(textStart + delay).steps != 2)
+                throw std::runtime_error("startup menu typing delay differs");
+            std::cout << "startup_calibration=ok delay=" << delay << " auxiliary=" << clock.delay
+                      << " minimum=" << clock.step << " minute=" << unsigned(clock.previous.minute)
+                      << " second=" << unsigned(clock.previous.second)
+                      << " hundredth=" << unsigned(clock.previous.hundredth) << '\n';
+        }
         auto dumpMapMemory = [&](const char* name) {
             if (!captureMapMemory) return;
             if (!mapPlaneMemory_.hasLevelAllocation())
@@ -27912,6 +27933,19 @@ public:
         onKey(SDLK_1, running);
         dumpMapMemory("map-intro.bin");
         const uint32_t introSeed = randomSeed_;
+        if (bootSeconds) {
+            // Fixed observation times straddle the tenth advance for both
+            // direct startup profiles. Keep the rendering clock independent.
+            for (const uint32_t elapsed : {809u, 810u, 819u, 820u}) {
+                replayMilliseconds_ = elapsed;
+                draw();
+                writeArgbPpm(joinPath(outDir, "typing-" + std::to_string(elapsed) + ".ppm"),
+                             fb_, kScreenW, kScreenH);
+            }
+            const auto end = levelFlow_.intro().caption.durationMs();
+            if (levelFlow_.introWaitingForKey(end - 1) || !levelFlow_.introWaitingForKey(end))
+                throw std::runtime_error("startup intro wait boundary differs");
+        }
         replayMilliseconds_ = 4000;
         draw();
         writeArgbPpm(joinPath(outDir, "intro.ppm"), fb_, kScreenW, kScreenH);
@@ -29210,6 +29244,7 @@ void initSdl() {
 
 
     void startFrameClock() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startFrameClock(); }); }
+    void startFrameClock(const lezac::core::StartupCalibration& calibration) { return withGameplay([&](auto& game) -> decltype(auto) { return game.startFrameClock(calibration); }); }
 
     void startClockedSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startClockedSound(); }); }
 
@@ -31022,14 +31057,16 @@ int lezac::app::runApplication(int argc, char** argv) {
             app.debugAbortMapMemory(argv[2]);
             return 0;
         }
-        if ((argc == 3 || argc == 5) && (std::string(argv[1]) == "--debug-startup-rng" ||
-                                      std::string(argv[1]) == "--debug-startup-map-memory")) {
-            const uint16_t cx = argc == 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[3], 65535)) : 0;
-            const uint16_t dx = argc == 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[4], 65535)) : 0;
-            if (argc == 5 && ((cx >> 8) >= 24 || (cx & 255) >= 60 || (dx >> 8) >= 60 || (dx & 255) >= 100))
+        if (((argc == 3 || argc == 5 || argc == 6) && std::string(argv[1]) == "--debug-startup-rng") ||
+            ((argc == 3 || argc == 5) && std::string(argv[1]) == "--debug-startup-map-memory")) {
+            const uint16_t cx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[3], 65535)) : 0;
+            const uint16_t dx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[4], 65535)) : 0;
+            if (argc >= 5 && ((cx >> 8) >= 24 || (cx & 255) >= 60 || (dx >> 8) >= 60 || (dx & 255) >= 100))
                 throw std::runtime_error("startup RNG clock fields out of range");
+            std::optional<uint32_t> bootSeconds;
+            if (argc == 6) bootSeconds = lezac::diagnostics::level1::decimal(argv[5], 86399);
             app.debugStartupRng(argv[2], cx, dx, argc == 3,
-                                std::string(argv[1]) == "--debug-startup-map-memory");
+                                std::string(argv[1]) == "--debug-startup-map-memory", bootSeconds);
             return 0;
         }
         if (argc > 3 && std::string(argv[1]) == "--export-level-world") {

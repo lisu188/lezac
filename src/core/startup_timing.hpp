@@ -21,6 +21,12 @@ struct StartupTimingWords {
     bool operator==(const StartupTimingWords&) const = default;
 };
 
+struct StartupCalibration {
+    StartupTimingWords words;
+    DosClockSample previous; // First GetTime of the accepted measurement, DS:79A4/79A8/79A9.
+    bool operator==(const StartupCalibration&) const = default;
+};
+
 constexpr uint16_t startupElapsedWord(DosClockSample first, DosClockSample second) {
     const int32_t elapsed = (int32_t{second.minute} - first.minute) * 6000 +
                             (int32_t{second.second} - first.second) * 100 +

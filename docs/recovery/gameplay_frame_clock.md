@@ -6,10 +6,10 @@ not the duration of a CRT delay or the interrupt schedule of a DOS machine.
 
 ## Original write order
 
-- Startup copies DS:78D0 into the mutable delay at DS:78CC. The C++ default
-  uses the existing 81 ms character profile (calibration elapsed 99,
-  delay 16, step 2). The startup sample supplies the initial hundredths
-  byte. This is not a hardware calibration.
+- Startup copies DS:78D0 into the mutable delay at DS:78CC. The
+  [interactive calibration](live_startup_timing.md) supplies the delay,
+  step and previous sample. Isolated replays keep the default delay 16
+  and step 2 unless explicitly initialized. This is not a hardware test.
 - The skyline loop at 77F4..7903 writes each building's left column to
   DS:79A8 and top row to DS:79A4. These alias the previous seconds and
   minutes, not normalized time fields. The tenth building wins; DS:79A9

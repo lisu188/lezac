@@ -1,4 +1,4 @@
-#include "core/crt_startup_operation.hpp"
+#include "core/crt_startup_profile.hpp"
 
 #include <array>
 #include <cstdint>
@@ -42,32 +42,7 @@ constexpr std::array captures{
             {20, 22, 73}, {20, 23, 71}, 82}
 };
 
-struct Memory {
-    std::vector<uint8_t> bytes = std::vector<uint8_t>(1u << 20);
-    uint8_t& at(uint16_t s, uint16_t p) { return bytes.at(16u * s + p); }
-    uint16_t read(uint16_t s, uint16_t p) {
-        return static_cast<uint16_t>(at(s, p) | (at(s, static_cast<uint16_t>(p + 1u)) << 8));
-    }
-    void write(uint16_t s, uint16_t p, uint16_t v) {
-        at(s, p) = static_cast<uint8_t>(v);
-        at(s, static_cast<uint16_t>(p + 1u)) = static_cast<uint8_t>(v >> 8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s, uint16_t p) { return at(s, p); },
-            [this](uint16_t s, uint16_t p) { return read(s, p); },
-            [this](uint16_t s, uint16_t p) {
-                return read(s, p) | (uint32_t{read(s, static_cast<uint16_t>(p + 2u))} << 16);
-            },
-            [this](uint16_t s, uint16_t p, uint8_t v) { at(s, p) = v; },
-            [this](uint16_t s, uint16_t p, uint16_t v) { write(s, p, v); },
-            [this](uint16_t s, uint16_t p, uint32_t v) {
-                write(s, p, static_cast<uint16_t>(v));
-                write(s, static_cast<uint16_t>(p + 2u), static_cast<uint16_t>(v >> 16));
-            }, {}, {}
-        };
-    }
-};
+using Memory = CrtStartupMemory;
 
 constexpr CrtDelayRegisters entry{1, 205, 0, 6223, 50590, 16378, 4087, 4687, 4687, 7870, 16376, 0x64};
 
@@ -232,26 +207,29 @@ CrtStartupConversionSnapshot conversion(const ConversionTrace& trace, DosGetTime
     return op.snapshot();
 }
 
-// Before CRT:0064, the Pascal system unit has already opened both files.
-// The CRT replaces their handlers. Do not initialize anything at 247F.
-void initialize(Memory& memory) {
-    constexpr std::array<uint16_t, 20> stack{
-        0,0,0x654,0x10cd,0x7202,0x124f,0x611,0xff7,0x611,0xff7,
-        0x7246,0x124f,0x3ffa,0xc59e,0x219,0x4b,6,0,0x7792,0x7ad};
-    for (unsigned i = 0; i < stack.size(); ++i)
-        memory.write(entry.ss, static_cast<uint16_t>(0x3fd8 + 2 * i), stack[i]);
-    const auto bus = memory.bus();
-    bus.writeDword(psp, 0x2e, 0x1ebe3fca);
-    bus.writeDword(0, 0x6c, 0xf0001060);
-    for (uint16_t handle : std::array<uint16_t,2>{0,1}) {
-        const auto base = static_cast<uint16_t>(0xc49e + 256 * handle);
-        const uint16_t handler = handle ? 0x73f : 0x6ea;
-        const std::array<uint16_t,16> fields{
-            handle, static_cast<uint16_t>(0xd7b1 + handle),128,0,0,0,
-            static_cast<uint16_t>(base + 128),entry.ds,0x60e,0x10cd,handler,0x10cd,
-            uint16_t(handle ? handler : 0),uint16_t(handle ? 0x10cd : 0),0x75f,0x10cd};
-        for (unsigned i = 0; i < fields.size(); ++i)
-            memory.write(entry.ds, static_cast<uint16_t>(base + 2 * i), fields[i]);
+void directStartup() {
+    // No resident, no supplied timing words. The two 5386-grant originals
+    // also have identical predecode budgets to the live profile.
+    struct Direct {
+        DosTimeFields time;
+        uint32_t bios;
+        uint16_t delay;
+        DosClockSample previous;
+    };
+    constexpr std::array originals{
+        Direct{{5,0,1,0},327735,82,{0,1,61}},
+        Direct{{2,0,59,0},132161,81,{0,59,61}},
+        Direct{{0,59,59,0},65525,81,{0,0,58}},
+        Direct{{18,3,30,0},1183605,81,{3,30,69}},
+        Direct{{23,59,59,0},1573024,81,{0,0,71}}
+    };
+    for (const auto& observed : originals) {
+        auto time = observed.time;
+        time.hundredth = 99;
+        require(startupBiosTicks(time) == observed.bios, "local DOS startup ticks differ");
+        const auto result = runStartupCalibration(time);
+        require(result.words == StartupTimingWords{observed.delay,16,2} && result.previous == observed.previous,
+                "direct original startup calibration differs");
     }
 }
 
@@ -305,12 +283,7 @@ DosGetTimeRegisters handoff(CrtStartupClock& clock, Memory& memory, uint64_t exp
 
 Memory bootMemory(uint32_t bios) {
     Memory memory;
-    const auto bus = memory.bus();
-    bus.writeDword(0, 0x70, 0xf0001260);
-    bus.writeDword(0, 0x84, 0xf00014a0);
-    bus.writeDword(0x40, 0x6c, bios);
-    memory.at(0x40, 0) = 248;
-    initialize(memory);
+    memory.initialize(entry, psp, bios);
     return memory;
 }
 
@@ -642,6 +615,7 @@ void boundaries() {
 int main() {
     try {
         boundaries();
+        directStartup();
         conversionDomain();
         initializationBoundaries();
         callerBoundaries();
@@ -660,7 +634,7 @@ int main() {
         measurement({5385, 131086, 8984633, 29, 712, 14635239866689465097ull, 10701779752043522883ull, 104, true,
                      {{559,1130,1718}, 1722,1607,1314,10953889948089973481ull,9171972313117685461ull}});
         std::cout << "crt_startup_clock=ok starts=14 caller_traces=10 controlled_irq_traces=1 "
-                     "initialization_traces=4 composed_replays=8 real48_returns=6 elapsed_words=299 recorded_tick_changes=0\n";
+                     "direct_starts=5 initialization_traces=4 composed_replays=8 real48_returns=6 elapsed_words=299 recorded_tick_changes=0\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "crt_startup_clock=failed " << e.what() << '\n';

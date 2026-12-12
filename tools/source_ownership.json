@@ -33,6 +33,7 @@
         "src/core/crt_startup_handoff.hpp",
         "src/core/crt_startup_measurement.hpp",
         "src/core/crt_startup_operation.hpp",
+        "src/core/crt_startup_profile.hpp",
         "src/core/crt_keyboard.hpp",
         "src/core/dos_time.hpp",
         "src/core/fixed_point.hpp",

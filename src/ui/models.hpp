@@ -5,6 +5,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -27,7 +29,7 @@ inline constexpr uint8_t kLevelIntroPaletteFirst = 176;
 inline constexpr size_t kLevelIntroPaletteCount = 7;
 inline constexpr uint32_t kMainMenuFadeStepMs = 22;
 inline constexpr uint32_t kMainMenuFadeDurationMs = 64 * kMainMenuFadeStepMs;
-// 1000:247F calibrates CRT.Delay with 8000 / elapsed hundredths: 80 ms.
+// Fixed menu fixture. Interactive sessions use the calibrated DS:78CE.
 inline constexpr uint32_t kMainMenuCharacterDelayMs = 80;
 inline constexpr int kMainMenuCellAdvance = 9;
 inline constexpr int kMainMenuTextY = 77;
@@ -52,6 +54,22 @@ inline size_t mainMenuStepCount(bool italian) {
     return count;
 }
 
+// The DOS typing routine always receives a positive word. Keep the
+// existing fixed captures as defaults for isolated presentation fixtures.
+class TypingDelay {
+public:
+    explicit constexpr TypingDelay(uint16_t milliseconds) : value_(milliseconds) {
+        if (!value_) throw std::invalid_argument("Zero character delay");
+    }
+    constexpr uint32_t ms() const { return value_; }
+    constexpr size_t stepsAt(uint32_t elapsed, size_t count) const {
+        return std::min(count, static_cast<size_t>(elapsed / value_) + 1);
+    }
+    constexpr bool operator==(const TypingDelay&) const = default;
+private:
+    uint16_t value_;
+};
+
 struct MainMenuState {
     bool active = false;
     uint32_t startedAt = 0;
@@ -65,7 +83,8 @@ struct MainMenuProgress {
     bool waitingForKey = true;
 };
 
-inline MainMenuProgress mainMenuProgress(const MainMenuState& state, uint32_t now, bool italian) {
+inline MainMenuProgress mainMenuProgress(const MainMenuState& state, uint32_t now, bool italian,
+                                         TypingDelay delay = TypingDelay{kMainMenuCharacterDelayMs}) {
     const size_t count = mainMenuStepCount(italian);
     if (!state.active) return {63, count, true};
     const uint32_t elapsed = now - state.startedAt;
@@ -77,8 +96,7 @@ inline MainMenuProgress mainMenuProgress(const MainMenuState& state, uint32_t no
     }
     if (state.textSkipped) return {63, count, true};
     const uint32_t textElapsed = elapsed - state.fadeEnd;
-    const size_t steps = textElapsed / kMainMenuCharacterDelayMs + 1;
-    return {63, steps > count ? count : steps, textElapsed >= count * kMainMenuCharacterDelayMs};
+    return {63, delay.stepsAt(textElapsed, count), textElapsed >= count * delay.ms()};
 }
 
 struct LevelIntroPattern {
@@ -110,13 +128,12 @@ struct TypingLine {
     int y;
     int player;  // -1 for shared lines; 0/1 for the per-player lines
     bool smallFont = false;
+    TypingDelay delay{kLevelIntroCharacterDelayMs};
 
     // 1000:146A pads both ends of the string, then sweeps a five-cell window.
     size_t stepCount() const { return text.size() + kTypingColorSpan; }
-    uint32_t durationMs() const { return static_cast<uint32_t>(stepCount()) * kLevelIntroCharacterDelayMs; }
-    size_t stepsAt(uint32_t elapsedMs) const {
-        return std::min(stepCount(), static_cast<size_t>(elapsedMs / kLevelIntroCharacterDelayMs) + 1);
-    }
+    uint32_t durationMs() const { return static_cast<uint32_t>(stepCount()) * delay.ms(); }
+    size_t stepsAt(uint32_t elapsedMs) const { return delay.stepsAt(elapsedMs, stepCount()); }
 };
 
 struct OutroSegment {
@@ -167,6 +184,7 @@ struct LevelOutroState {
     bool typingSkipped = false;
     uint32_t typingSkipAt = 0;
     bool awaitKey = false;
+    TypingDelay delay{kLevelIntroCharacterDelayMs};
 };
 
 struct PendingRecordEntry {
@@ -188,6 +206,7 @@ struct UiState {
     bool italian = true;
     EndReason lastEndReason = EndReason::GameOver;
     MainMenuState mainMenu;
+    std::optional<TypingDelay> calibratedDelay{};
 };
 
 }

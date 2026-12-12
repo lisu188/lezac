@@ -124,7 +124,8 @@ The six measurement digests stop **before** the first Real48 conversion.
 The prior high-level rounding rule is applied separately and checked
 against the three words observed at 2581. A separate synthetic test
 expires PIT0 during the DOS loop. It is not counted as an original IRQ.
-The App's normal scheduler does not yet execute this startup operation.
+The [interactive startup](live_startup_timing.md) now uses the operation
+under a separately checked direct-launch profile.
 
 ### Six uninterrupted comparisons
 

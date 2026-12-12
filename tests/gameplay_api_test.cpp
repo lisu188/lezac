@@ -132,7 +132,7 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
     replay.buildBackdropBuffer();
     require(*live.snapshotOwned() == replay.fixture(), "initial recovered session state differs");
     const auto initial = live.snapshotOwned();
-    for (int player : {1, 2}) {
+    for (const auto player : std::array<uint8_t, 2>{1, 2}) {
         replay.setFireLatch(player, true);
         require(*initial != replay.fixture(), "fixture equality omitted a player fire latch");
         replay.setFireLatch(player, false);
@@ -180,6 +180,58 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
             require(*live.snapshotOwned() == replay.fixture(), "reload changed map ownership, callbacks or RNG");
         }
     }
+}
+
+void checkCalibratedSession(const resources::AssetCatalog& assets) {
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    game.uiActions().prepareNewGame(1);
+    host.flow.setInteractiveEnabled(true);
+    host.milliseconds = 0xfffffff0u;
+    // Distinct pacing words expose accidental fallback to the 16/2 profile.
+    constexpr core::StartupCalibration calibration{{82,17,3},{3,30,69}};
+    game.startFrameClock(calibration);
+    const auto clock = game.snapshotOwned()->frameClock_;
+    require(!host.clockReads && clock.previous == calibration.previous && clock.delay == 17 && clock.step == 3,
+            "calibrated gameplay clock was replaced by a fresh host read");
+    bool running = true;
+    for (bool italian : {true,false}) {
+        host.ui.setItalian(italian);
+        host.ui.beginMainMenu(host.milliseconds);
+        const uint32_t text = host.milliseconds + ui::kMainMenuFadeDurationMs;
+        const auto done = text + static_cast<uint32_t>(ui::mainMenuStepCount(italian)) * 82u;
+        require(host.ui.mainMenuProgress(text + 81).steps == 1 && host.ui.mainMenuProgress(text + 82).steps == 2 &&
+                !host.ui.mainMenuProgress(done - 1).waitingForKey && host.ui.mainMenuProgress(done).waitingForKey,
+                "calibrated menu timing or rollover differs");
+        game.beginLevelForPlay(0);
+        const uint32_t count = italian ? 31 : 25;
+        const uint32_t end = host.milliseconds + count * 82;
+        const auto& intro = host.flow.intro();
+        require(intro.typingSteps(host.milliseconds + 81) == 1 && intro.typingSteps(host.milliseconds + 82) == 2 &&
+                intro.typingSteps(end - 1) == count && !host.flow.introWaitingForKey(end - 1) &&
+                host.flow.introWaitingForKey(end), "calibrated intro or last delay differs");
+        host.milliseconds = end - 1;
+        game.onUiKey(ui::Key::Return, running);
+        require(intro.active && intro.typingSkipped, "last intro delay leaked a choice");
+        game.onUiKey(ui::Key::Return, running);
+        require(!intro.active && game.snapshotOwned()->frameClock_.previous.hundredth == 69,
+                "skyline replaced the startup hundredths byte");
+        host.milliseconds = 0xfffffff0u;
+    }
+    game.beginLevelOutro();
+    const auto lines = game.levelOutroLines();
+    const auto schedule = game.levelOutroSchedule();
+    require(lines.front().stepsAt(81) == 1 && lines.front().stepsAt(82) == 2 &&
+            schedule.front().end == 500 + lines.front().stepCount() * 82,
+            "result rendering and schedule disagree");
+    std::vector<uint32_t> boundaries;
+    host.resultTyping = [&](size_t, uint32_t, uint32_t at) { boundaries.push_back(at); };
+    game.updateLevelOutro(host.milliseconds + 581);
+    require(boundaries == std::vector<uint32_t>{500}, "early result text advance");
+    game.updateLevelOutro(host.milliseconds + 582);
+    require(boundaries == std::vector<uint32_t>{500,582}, "late result text advance");
 }
 
 void checkFrameClock(const resources::AssetCatalog& assets) {
@@ -292,5 +344,6 @@ int main() {
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
     checkFrameClock(assets);
+    checkCalibratedSession(assets);
     std::cout << "gameplay_owned_fixture_api=ok complete_state_ticks=540 inactive_tails=1 rng=1 phase_order=1 live_fixture_copies=0\n";
 }

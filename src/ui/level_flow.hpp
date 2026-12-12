@@ -21,7 +21,8 @@ public:
     static LevelIntroPattern makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive);
     static LevelIntroPattern capturedLevelIntroPattern();
     static std::vector<TypingLine> gameOverLines(bool italian, const std::array<uint32_t, 2>& scores);
-    void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian);
+    void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian,
+                    TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
     bool introWaitingForKey(uint32_t now) const;
     void skipIntroTyping();
     void updateLevelIntro(uint32_t now);
@@ -30,7 +31,8 @@ public:
     void beginOutro(uint32_t now, int destroyedCount,
                     std::array<bool, 2> active, std::array<std::array<int, 4>, 2> bombCounts,
                     const std::array<uint32_t, 2>& scores,
-                    const std::array<core::HudScoreReel, 2>& reels);
+                    const std::array<core::HudScoreReel, 2>& reels,
+                    TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
     void skipOutroTyping(uint32_t now, bool italian);
     void updateOutro(uint32_t now, bool italian,
                      const std::function<void()>& preparePrelude,

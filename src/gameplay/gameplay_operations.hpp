@@ -179,6 +179,7 @@ protected:
     void onUiKey(Key domainKey, bool& running);
     void tryActivePlayerFireAt(const Player& player, int x, int y, uint8_t playerIndex);
     void startFrameClock();
+    void startFrameClock(const core::StartupCalibration& calibration);
     void startClockedSound();
     void serviceSoundClock();
     bool latchSoundRequest(uint16_t cursor, uint8_t selector);

@@ -482,6 +482,11 @@ if(BUILD_TESTING)
     set_tests_properties(crt_delay_original PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "crt_delay_original=ok cases=17 snapshots=758 replay_modes=2 original_dispatches=13273201 natural_clock=0")
+    add_executable(lezac_crt_calibration_test tests/core/crt_calibration_test.cpp)
+    target_link_libraries(lezac_crt_calibration_test PRIVATE lezac_core)
+    add_test(NAME crt_calibration_original COMMAND lezac_crt_calibration_test)
+    set_tests_properties(crt_calibration_original PROPERTIES
+        TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_executable(lezac_frame_pacing_test tests/core/frame_pacing_test.cpp)
     target_link_libraries(lezac_frame_pacing_test PRIVATE lezac_resources)
     add_test(NAME frame_pacing_original COMMAND lezac_frame_pacing_test

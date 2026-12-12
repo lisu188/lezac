@@ -29018,8 +29018,8 @@ private:
     decltype(gameplayReplay_.fixture().player2Dead_)& player2Dead_ = gameplayReplay_.fixture().player2Dead_;
     decltype(gameplayReplay_.fixture().reentryTimer_)& reentryTimer_ = gameplayReplay_.fixture().reentryTimer_;
     decltype(gameplayReplay_.fixture().reentryTimer2_)& reentryTimer2_ = gameplayReplay_.fixture().reentryTimer2_;
-    decltype(gameplayReplay_.fixture().reentryFire1_)& reentryFire1_ = gameplayReplay_.fixture().reentryFire1_;
-    decltype(gameplayReplay_.fixture().reentryFire2_)& reentryFire2_ = gameplayReplay_.fixture().reentryFire2_;
+    bool& reentryFire1_ = gameplayReplay_.fixture().fireLatches_.first;
+    bool& reentryFire2_ = gameplayReplay_.fixture().fireLatches_.second;
     decltype(gameplayReplay_.fixture().reentryGate_)& reentryGate_ = gameplayReplay_.fixture().reentryGate_;
     decltype(gameplayReplay_.fixture().noActivePlayerTicks_)& noActivePlayerTicks_ = gameplayReplay_.fixture().noActivePlayerTicks_;
     decltype(gameplayReplay_.fixture().levelRestartPromoted_)& levelRestartPromoted_ = gameplayReplay_.fixture().levelRestartPromoted_;

@@ -69,7 +69,27 @@ class OwnedScoutTests(unittest.TestCase):
             self.assertEqual(players(tick)[1]["inventory"], players(tick - 1)[1]["inventory"])
             self.assertEqual([player["waiting"][3] for player in players(tick)], [0, 0])
 
-    def check_original_window(self, name, first, last, fixture_sha256):
+    def test_original_two_player_empty_selection(self):
+        points = self.check_original_window("two_player_empty_selection", 4, 604,
+            "ad67477afe676af5725fa992cbde248b8adf51fe0368c8d45ea70c1d020aa34d",
+            check_fire=True)
+
+        def inventories(tick, phase):
+            return [p["inventory"] for p in points[tick, phase][0]["state"]["players"]]
+
+        # The last unit still grants P1 priority. The next simultaneous edge goes to P2.
+        for tick, winner, slot in ((159, 0, 2), (167, 1, 0), (186, 1, 0), (221, 0, 0)):
+            before = inventories(tick, "present")
+            expected = [items.copy() for items in before]
+            expected[winner][slot] -= 1
+            self.assertEqual(inventories(tick, "post_update"), expected, tick)
+        self.assertEqual(inventories(159, "post_update")[0], [200, 20, 0, 0, 2])
+        for tick in range(175, 186):
+            players = points[tick, "post_update"][0]["state"]["players"]
+            self.assertEqual([p["waiting"][3] for p in players], [1, 0], tick)
+        self.assertEqual(inventories(203, "post_update")[0], [200, 20, 0, 0, 0])
+
+    def check_original_window(self, name, first, last, fixture_sha256, *, check_fire=False):
         fixture = ROOT / f"tests/fixtures/{name}_original.json"
         raw_fixture = fixture.read_bytes()
         self.assertEqual(hashlib.sha256(raw_fixture).hexdigest(), fixture_sha256)
@@ -118,6 +138,9 @@ class OwnedScoutTests(unittest.TestCase):
                 projection = original.json_bytes(original.project_cpp(normal["state"], 2))
                 self.assertEqual(hashlib.sha256(projection).hexdigest(), expected[phase]["projection_sha256"],
                                  f"typed projection at {tick}:{phase}")
+                if check_fire:
+                    self.assertEqual([p["waiting"][3] for p in normal["state"]["players"]],
+                                     expected[phase]["fire"], f"fire banks at {tick}:{phase}")
                 if phase == "present":
                     pixels = fidelity.read_ppm(out / f"frame_{tick:06d}.ppm")
                     self.assertEqual(hashlib.sha256(pixels).hexdigest(), expected["rgb_sha256"], f"RGB at {tick}")

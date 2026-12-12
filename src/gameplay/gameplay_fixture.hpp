@@ -3,6 +3,27 @@
 
 namespace lezac::gameplay {
 using namespace detail;
+
+// DS:1B7B and DS:1B80 survive until release, successful reentry or a
+// nonempty placement attempt. A consumer always clears the pair together.
+struct PlayerFireLatches {
+    bool first = false;
+    bool second = false;
+
+    constexpr bool operator==(const PlayerFireLatches&) const = default;
+
+    constexpr bool& forPlayer(int player) noexcept {
+        return player == 2 ? second : first;
+    }
+
+    constexpr void merge(bool p1, bool p2) noexcept {
+        first = first || p1;
+        second = second || p2;
+    }
+
+    constexpr void clear() noexcept { first = second = false; }
+};
+
 struct GameplayFixture {
     bool clockedSoundEnabled_ = false;
     uint32_t soundClockMilliseconds_ = 0;
@@ -51,8 +72,7 @@ struct GameplayFixture {
     bool player2Dead_ = false;
     int reentryTimer_ = 0;
     int reentryTimer2_ = 0;
-    bool reentryFire1_ = false;
-    bool reentryFire2_ = false;
+    PlayerFireLatches fireLatches_;
     bool reentryGate_ = true;
     uint8_t noActivePlayerTicks_ = 0;
     bool levelRestartPromoted_ = false;
@@ -141,8 +161,8 @@ struct GameplayView {
     const decltype(GameplayFixture::player2Dead_)& player2Dead_;
     const decltype(GameplayFixture::reentryTimer_)& reentryTimer_;
     const decltype(GameplayFixture::reentryTimer2_)& reentryTimer2_;
-    const decltype(GameplayFixture::reentryFire1_)& reentryFire1_;
-    const decltype(GameplayFixture::reentryFire2_)& reentryFire2_;
+    const bool& reentryFire1_;
+    const bool& reentryFire2_;
     const decltype(GameplayFixture::reentryGate_)& reentryGate_;
     const decltype(GameplayFixture::noActivePlayerTicks_)& noActivePlayerTicks_;
     const decltype(GameplayFixture::levelRestartPromoted_)& levelRestartPromoted_;

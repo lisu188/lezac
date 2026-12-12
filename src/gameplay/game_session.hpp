@@ -17,11 +17,11 @@ public:
     }
     void restoreFixture(const GameplayFixture& fixture) { ++copies_.restores; fixture_ = fixture; }
     FixtureCopyCounts fixtureCopyCounts() const { return copies_; }
-    void setFireLatch(uint8_t player, bool held) { (player == 2 ? reentryFire2_ : reentryFire1_) = held; }
+    using GameplayOperations::setFireLatch;
     void setRandomSeed(uint32_t seed) { randomSeed_ = seed; }
     void configureDiagnosticActorSeeds(bool enabled) { legacyActorSeedsEnabled_ = enabled; }
     void releasePortalDown(uint8_t bank) { portalDownConsumed_.at(bank) = false; }
-    void fireAtPlayer(uint8_t player, int x, int y) { tryActivePlayerFireAt(player == 2 ? player2_ : player_, x, y, player); }
+    using GameplayOperations::fireAtPlayer;
     void initializeAssetState(bool preview) {
         actorSlots_.setSavedViewportColumns(40);
         actorSlots_.setSpriteBankTag(1);

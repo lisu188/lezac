@@ -24,8 +24,10 @@ public:
     explicit CrtStartupClock(PacingDeviceClockSnapshot state)
         : devices_(std::move(state), PacingDeviceClock::Video::StartupText) {
         const auto& pic = clock();
+        // INT 21h clears IF. PIT0 can become pending before the callback
+        // stub's STI without an IRQ handler being in service yet.
         if (pic.phase != PicClockPhase::Predecode || pic.cycles < 0 || pic.cycleLeft < 0 ||
-            pic.activeIrq != 0xff || pic.inserviceLines || pic.pending || pic.activeLines ||
+            pic.activeIrq != 0xff || pic.inserviceLines || pic.pending > 1 || pic.activeLines != pic.pending ||
             pic.maskedLines != 60664 || std::ranges::count(pic.queue, PicClockEventKind::Pit0,
                                                           &PicClockEvent::kind) != 1)
             throw std::invalid_argument("Not a foreground CRT clock boundary");
@@ -63,12 +65,13 @@ public:
         return used;
     }
 
-    // Called after a translated foreground instruction, with its post-state.
-    // DOSBox callbacks exit the normal core before taking the next dispatch.
+    // DOSBox callbacks and a pending IRQ at STI both end the normal core
+    // slice. Recheck IF after the caller instruction, before the next fetch.
     template<class Observer>
     void finishCallerInstruction(const DosGetTimeRegisters& r, uint16_t game, bool callback,
                                  const TimerIrqBus& bus, Observer& observe) {
-        if (next(callback, r.flags)) serviceTimer(r, game, r.si, bus, observe);
+        const bool checkIrq = (r.flags & 0x200u) && clock().pending;
+        if (next(callback || checkIrq, r.flags)) serviceTimer(r, game, r.si, bus, observe);
     }
 
 private:

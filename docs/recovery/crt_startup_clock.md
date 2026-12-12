@@ -171,3 +171,28 @@ The original executable hash is unchanged. Recordings remain private.
 | midnight | `8b3eeafdcb1fe4d065fb0270d53e6c71b21e561d1636017025a55ca86a9e26b5` |
 | dir2 | `c5f8815b3560b186fd166f5d13ede303279c0463b34ea7cbabbf3f1c7bf6512c` |
 | short | `c7ec5d1986c44797154f1f7ccaaedc614b4d8405beb71bf69391665bcf9d5c8a` |
+
+### Separate controlled timer experiment
+
+A seventh capture used the same command with a process-local TZ targeting
+02:00:00 and an instrumented DOSBox host. At both entries to F000:14A0
+(after the INT and before STI, IF clear, no existing pending line), the
+observer called PIC_ActivateIRQ(0). This is an injected hardware request,
+**not** an ordinary start or a supplied BIOS counter update. No change was
+made to the guest code. In both cases the next instruction was F000:FEA5
+and the callback at 14A1 ran 15 dispatches after STI, not immediately.
+The timer raised the BIOS count from 131097 to 131098 and from 131116 to
+131117 before the respective reads. These gave 104 hundredths and timing
+words 77,15,2. The normal core enables CPU_PIC_CHECK for STI.
+
+The C++ test asserts IF and the prior PIC state, raises the same two
+pending requests through foreground snapshot restoration, then compares
+8,984,633 dispatches (29 timer deliveries), 712 states, and the timing
+words. Synthetic checks additionally place the PIT deadline at both INT
+instructions and compare restored versus uninterrupted memory, device
+and caller state. Invalid active/pending pairs remain rejected.
+
+- Observer SHA-256: `086d066d6d2ef18323381b9c216186169abef238445fb76375cc481807e72e9b`
+- Clock log SHA-256: `a0440617c7224e514a8356cec0dc784cb6a87901c8b3c089d4f585780c2641f4`
+- The log extends to 26FA. The clock digest in this regression ends
+  at 2508, before the Real48 calls, just as in the six unforced runs.

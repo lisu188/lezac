@@ -141,6 +141,7 @@ struct MeasurementCapture {
     uint32_t bios, steps, timers, samples;
     uint64_t clockHash, stateHash;
     uint16_t elapsed;
+    bool requestTimerAtSti = false;
 };
 
 constexpr std::array measurements{
@@ -209,7 +210,17 @@ void measurement(const MeasurementCapture& capture) {
         timeline.word(memory.at(0x40, 0x6c));
         ++steps;
     };
+    unsigned requests = 0;
     while (!op.finished()) {
+        const auto& cursor = op.snapshot().registers;
+        if (capture.requestTimerAtSti && cursor.cs == 0xf000 && cursor.ip == 0x14a0) {
+            auto state = clock.snapshot();
+            require(!state.clock.pending && !state.clock.activeLines && !(cursor.flags & 0x200u),
+                    "controlled IRQ0 not at a clear INT 21h boundary");
+            state.clock.pending = state.clock.activeLines = 1;
+            clock = CrtStartupClock(std::move(state));
+            ++requests;
+        }
         const auto& delay = op.snapshot().delay;
         const unsigned budget = delay && delay->registers.dx > 1 ? 3983u : 1u;
         require(steps < 16'000'000 && op.advance(clock, budget, bus, observe) > 0, "measurement stalled");
@@ -226,7 +237,10 @@ void measurement(const MeasurementCapture& capture) {
     }
     require(memory.read(r.ss, r.sp) == capture.elapsed && r.sp == r.bp - 2 && r.ax == capture.elapsed,
             "startup elapsed local differs");
-    require(startupTimingFromElapsed(r.ax) == StartupTimingWords{uint16_t(r.ax == 98 ? 82 : 81), 16, 2},
+    require(requests == (capture.requestTimerAtSti ? 2u : 0u), "controlled IRQ count differs");
+    const auto expected = capture.requestTimerAtSti ? StartupTimingWords{77, 15, 2}
+        : StartupTimingWords{uint16_t(capture.elapsed == 98 ? 82 : 81), 16, 2};
+    require(startupTimingFromElapsed(r.ax) == expected,
             "timing words from measured caller differ");
 }
 
@@ -288,6 +302,46 @@ void callerBoundaries() {
             "DOS callback resampled the BIOS after the interrupt");
 }
 
+// PIT0 is due at the end of INT 21h while IF is clear. The normal
+// core checks pending IRQs at STI, before the GetTime callback.
+void pendingTimer(uint16_t ip, uint16_t expectedReturn) {
+    Memory original;
+    const auto bus = original.bus();
+    bus.writeDword(0, 0x70, 0xf0001260);
+    bus.writeDword(0, 0x84, 0xf00014a0);
+    auto entryState = CrtStartupMeasurement(caller, psp).snapshot();
+    auto& r = entryState.registers;
+    r.ip = ip;
+    r.ax = 0x2c00;
+    r.bp = 0x3fea;
+    r.sp = 0x3fe8;
+    auto edge = CrtStartupClock(0).snapshot();
+    edge.clock.queue.front() = {1.0f, PicClockEventKind::Pit0, 0};
+    edge.clock.queue.pop_back();
+
+    Memory resumed = original;
+    CrtStartupClock uninterrupted(edge);
+    CrtStartupMeasurement full(entryState);
+    require(full.advance(uninterrupted, 327, bus) == 327, "uninterrupted INT 21h stalled");
+
+    const auto replayBus = resumed.bus();
+    CrtStartupClock clock(edge);
+    CrtStartupMeasurement op(entryState);
+    require(op.advance(clock, 1, replayBus) == 1 && clock.clock().activeLines == 1 &&
+            clock.clock().pending == 1 && clock.clock().timerDeliveries == 0 &&
+            op.snapshot().registers.ip == 0x14a0 && !(op.snapshot().registers.flags & 0x200u),
+            "INT 21h did not preserve the pending timer");
+    clock = CrtStartupClock(clock.snapshot());
+    op = CrtStartupMeasurement(op.snapshot());
+    require(op.advance(clock, 1, replayBus) == 1 && clock.clock().timerDeliveries == 1 &&
+            !clock.clock().pending && !clock.clock().activeLines && op.snapshot().registers.ip == 0x14a1 &&
+            replayBus.readDword(0x40, 0x6c) == 1, "STI failed to deliver pending IRQ before GetTime");
+    require(op.advance(clock, 325, replayBus) == 325 && op.snapshot().registers.ip == expectedReturn &&
+            op.snapshot().registers.dx == 5 && op.snapshot().registers.cx == 0 &&
+            op.snapshot() == full.snapshot() && clock.snapshot() == uninterrupted.snapshot() &&
+            resumed.bytes == original.bytes, "restored INT-to-STI boundary differs");
+}
+
 void boundaries() {
     auto reject = [](auto action) {
         try {
@@ -311,6 +365,14 @@ void boundaries() {
     auto missing = initial;
     missing.clock.queue.pop_back();
     reject([&] { CrtStartupClock noTimer(missing); });
+    auto pending = initial;
+    pending.clock.pending = 1;
+    reject([&] { CrtStartupClock missingLine(pending); });
+    pending.clock.activeLines = 1;
+    pending.clock.pending = 0;
+    reject([&] { CrtStartupClock missingRequest(pending); });
+    pending.clock.pending = pending.clock.activeLines = 2;
+    reject([&] { CrtStartupClock wrongLine(pending); });
     auto inService = initial;
     inService.clock.activeIrq = 0;
     inService.clock.inserviceLines = 1;
@@ -322,9 +384,12 @@ int main() {
     try {
         boundaries();
         callerBoundaries();
+        pendingTimer(0x2498, 0x249a);
+        pendingTimer(0x24b1, 0x24b3);
         for (const auto& capture : captures) replay(capture);
         for (const auto& capture : measurements) measurement(capture);
-        std::cout << "crt_startup_clock=ok starts=10 caller_traces=6 recorded_tick_changes=0\n";
+        measurement({5385, 131086, 8984633, 29, 712, 14635239866689465097ull, 10701779752043522883ull, 104, true});
+        std::cout << "crt_startup_clock=ok starts=10 caller_traces=6 controlled_irq_traces=1 recorded_tick_changes=0\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "crt_startup_clock=failed " << e.what() << '\n';

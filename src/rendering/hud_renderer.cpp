@@ -173,11 +173,11 @@ public:
             return;
         }
         canvas_.indexedRect(bx0 + 2, y0 + 9, 16, 16, 18, argb(presentation_.palette(), 18));
-        const int bombSprite =
-            static_cast<int>(bombProfile(ammo.icon).spriteBase);
-        if (bombSprite >= 0 &&
-            bombSprite < static_cast<int>(assets_.sprites().sprites.size())) {
-            const Sprite& sprite = assets_.sprites().sprites[static_cast<size_t>(bombSprite)];
+        // 1000:326E uses the active sprite bank, including PROVA.SPR on Level 7.
+        const auto& bank = hud_.useAlternateSprites ? assets_.altSprites() : assets_.sprites();
+        const size_t bombSprite = bombProfile(ammo.icon).spriteBase;
+        if (bombSprite < bank.sprites.size()) {
+            const Sprite& sprite = bank.sprites[bombSprite];
             const int bx = bx0 + 2 + (16 - sprite.width) / 2;
             const int by = y0 + 9 + (16 - sprite.height) / 2;
             canvas_.setClip(bx0 + 2, y0 + 9, bx0 + 2 + 16, y0 + 9 + 16);

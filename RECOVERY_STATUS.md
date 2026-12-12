@@ -579,13 +579,12 @@ passing-test percentage measures regression health, not recovered behavior.
   candidate transition WAS a retire+reseed and is excluded on exactly those
   grounds. Pinned by `natural_forward_debris_writeback`, which re-derives the
   events from the rows rather than trusting the fixture's count.
-  **Scope**: the item stays OPEN. What is settled is that the writeback
-  happens naturally and what it targets; the blend FORMULA -- the spec's
-  `acc/weight` over tagged contributors (`3C98..3CC6`, divide at `3CE3`) --
-  is still disassembly-only, because this capture samples neither the
-  accumulator nor the tag list. The port deliberately does not model the
-  blend, and the fixture records `port_models_blend=0` so that divergence is
-  pinned rather than carried silently. Suite 400/400.
+  **Scope**: the item stays OPEN. This historical capture samples neither
+  the accumulator nor the tag list. Its `port_models_blend=0` describes
+  the port at the time (suite 400/400). The current implementation matches
+  [another natural route](docs/recovery/natural_forward_debris.md) on both
+  axes, including 451 calls and 461 target writes. It cannot reconstruct
+  the missing inputs for the three historical writes.
 
 - **Gave the actor-contact core a second level of runtime evidence.** The open
   item `actor_update_original_contact_semantics` listed "one level" among the
@@ -1059,26 +1058,22 @@ passing-test percentage measures regression health, not recovered behavior.
   `behavior4_window_attribution` ctest, so the item cannot drift back onto the
   wrong routine.
 
-- **Ruled out level 1 for the `3D2D` debris item, and measured the original's
-  falling-debris subsystem.** An exhaustive static scan of `LIVELS.SCH` (with
-  the decoder validated against the port's own loader — 47700/47700 tile bytes
-  and 47700/47700 word entries identical) found 501 of 47700 tiles satisfying
-  the static half of the `1000:3D2D` guard, and 87 bomb-seedable debris cells:
+- **Measured initial map words and the original's falling debris.** The
+  static scan of `LIVELS.SCH` (47,700 tile bytes and 47,700 word entries
+  matching the port) finds 475 ordinary and 26 fragile fragment IDs.
+  Just 87 bomb objects have a qualifying word immediately above them:
   L1 **0**, L2 6, L3 10, L4 14, L5 12, L6 30, L7 15. Level 1 has 5 bomb objects
-  and **none** with a qualifying tile above it, so every historical level-1
-  sweep for this item was structurally incapable of reaching the branch. A live
-  level-2 capture then measured the subsystem directly: a bomb-seeded debris
+  with ordinary fragment IDs at the object cells themselves. The earlier
+  inference that Level 1 could never reach `3D2D` was wrong: the
+  [two-player route](docs/recovery/natural_forward_debris.md) directly
+  observed 192 Level 1 writes and 27 Level 2 writes.
+  A historical level-2 capture measured how a bomb-seeded debris
   record **moves** (record 200's tile index 3726 -> 3826, i.e. tile (26,37) ->
   (26,38)) while carrying its flagged word `0xC00A`, a **cascade** fragment
   appears in the cell above (record 201 at index 3626 = tile (26,36)), and the
-  record's tile code steps `0x68` -> `0x69`. The port has none of this: its
-  `DebrisRecord` only decrements a timer and never writes back into
-  `level_.tiles` / `level_.wordLayer`. That is a real missing subsystem, but it
-  is **not** being implemented yet — the composition (tick interleaving, fall
-  duration, the `3D2D` staging tag itself) is still inferred, and `3D2D` is an
-  intra-frame event that tick-locked sampling cannot observe. The item stays
-  open pending a breakpoint capture. Both halves are committed so the result is
-  reproducible rather than a prose assertion:
+  record's tile code steps `0x68` -> `0x69`. That tick-locked measurement
+  cannot resolve the intra-frame `3D2D` store. The later route observes it
+  directly. Both earlier checks remain reproducible:
   `tools/scan_livels_debris_sites.py` recomputes the per-level counts from
   `LIVELS.SCH` with a decoder that mirrors the port's own
   `decodeLevelRle3`/`loadRawLevels` and self-checks against the level-1

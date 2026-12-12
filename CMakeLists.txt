@@ -8380,6 +8380,13 @@ if(BUILD_TESTING)
         set_tests_properties(intro_frame_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
             PASS_REGULAR_EXPRESSION "intro_frame_contract=ok cases=17 original_caption=1 failed_ci_frame=1 palette_sizes=7 typing_prefixes=26 real_menu_frames=16 real_gameplay_frames=2 synthetic_parity_claim=0 whole_game_parity=0")
+        add_test(NAME two_player_handoff_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/two_player_handoff.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/two_player_handoff_out)
+        set_tests_properties(two_player_handoff_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 240 LABELS "level1;level2;original;fullframe;natural-route"
+            PASS_REGULAR_EXPRESSION "^two_player_handoff=ok frames=585 states=1168 waits=2 whole_game_claim=0")
         add_test(NAME level1_handoff_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level1_handoff.py replay

@@ -1,6 +1,35 @@
 #include "gameplay/gameplay_operations.hpp"
 
 namespace lezac::gameplay::detail {
+namespace {
+
+void loadLevelActors(GameplayFixture& game) {
+    game.monsters_.clear();
+    game.bonusDrops_.clear();
+    game.pendingBonuses_.fill(0);
+    game.bombs_.clear();
+    game.flashes_.clear();
+    game.launchPadMarkers_.clear();
+    game.transientActors_.clear();
+    game.nextActorOrder_ = 1;
+    game.pendingActorConversions_.clear();
+    game.bossLinks_.clear();
+    game.bossPresent_ = false;
+    game.bossDefeated_ = false;
+    game.spawnerStates_.clear();
+    for (size_t index = 0; index < game.level_.monsterSpawners.size(); ++index) {
+        const MonsterSpawner& spawner = game.level_.monsterSpawners[index];
+        game.spawnerStorage_.loadRecord(static_cast<uint8_t>(index + 1),
+            lezac::resources::packMonsterSpawner(spawner));
+        SpawnerState state;
+        state.remaining = spawner.spawnBudget;
+        state.availableSlots = spawner.liveAllowance;
+        state.cooldown = spawner.cooldown;
+        game.spawnerStates_.push_back(state);
+    }
+}
+
+} // namespace
 
 void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         levelFlow_.restoreIntro({});
@@ -20,17 +49,8 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         player_ = {};
         player2_ = {};
         player2_.animation = ActorAnimation::initialize(21, 28, 1, 1);
-        spawnerStates_.clear();
-        monsters_.clear();
-        bonusDrops_.clear();
-        pendingBonuses_.fill(0);
-        bombs_.clear();
-        flashes_.clear();
-        launchPadMarkers_.clear();
-        transientActors_.clear();
+        loadLevelActors(fixture_);
         cameraShakeTicks_ = cameraShakeOffset_ = 0;
-        nextActorOrder_ = 1;
-        pendingActorConversions_.clear();
         actorSlots_.resetForLevel(actorSpriteDescriptor(1));
         explosionEffects_.clear();
         flameRecords_.clear();
@@ -77,16 +97,6 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         weaponSwitchHoldTicks_ = 0;
         weaponSwitchHoldTicks2_ = 0;
         logicTick_ = 0;
-        for (size_t index = 0; index < level_.monsterSpawners.size(); ++index) {
-            const MonsterSpawner& spawner = level_.monsterSpawners[index];
-            spawnerStorage_.loadRecord(static_cast<uint8_t>(index + 1),
-                lezac::resources::packMonsterSpawner(spawner));
-            SpawnerState state;
-            state.remaining = spawner.spawnBudget;
-            state.availableSlots = spawner.liveAllowance;
-            state.cooldown = spawner.cooldown;
-            spawnerStates_.push_back(state);
-        }
         if (playerCount_ > 1) {
             playerDead_ = lives_ < 0;
             player2Dead_ = lives2_ < 0;
@@ -100,9 +110,6 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
                 writePlayerPosition(player);
             }
         }
-        bossLinks_.clear();
-        bossPresent_ = false;
-        bossDefeated_ = false;
         // The original loads gran.mst at the end of level setup only when the
         // current-level byte DS:0x79B7 equals 7 (callsite 1000:2E78).
         if (levelIndex_ == 6) spawnLevel7Boss();
@@ -154,6 +161,8 @@ void GameplayOperations::beginLevelForPlay(int index) {
             mapPlaneMemory_.retainWordDecoderTail(words.tail, level_.tiles, level_.wordLayer);
         }
         collected_ = destroyed_ = 0;
+        actorSlots_.beginLevelIntro();
+        loadLevelActors(fixture_);
         presentation_.resetHudObjectivesForLevel();
         // 1000:2BF9 reloads all of BOMPAL before generating the intro, without resetting DS:79AD.
         presentation_.setPalette(assets_.palette());
@@ -551,6 +560,8 @@ void GameplayOperations::updatePlayerReentryPrepass(const FrameControls& control
 void GameplayOperations::updateWithControls(const FrameControls& controls, float dt) {
         if (ui_.snapshot().menu || ui_.snapshot().paused || levelFlow_.intro().active) return;
         if (levelFlow_.outro().active) {
+            // 1D8F follows the last gameplay update, before the results text delay.
+            actorSlots_.setSpriteBankTag(1);
             updateLevelOutro(presentationMilliseconds());
             pumpSoundLatch();
             return;
@@ -643,14 +654,10 @@ void GameplayOperations::prepareHudObjectives() {
     }
 
 void GameplayOperations::updateHudScores() {
-        const auto& aliases = actorSlots_.state().links[0];
-        const auto destination = [&](size_t at) {
-            return static_cast<uint16_t>(aliases[at] | (uint16_t{aliases[at + 1]} << 8));
-        };
         presentation_.updateHudScores(playerCount_, {{score_, score2_}}, {{playerDead_, player2Dead_}},
                                       {{deathStateTimer_, deathStateTimer2_}},
                                       [this](uint16_t value) { actorSlots_.setSharedResult(value); },
-                                      {{destination(10), destination(12)}});
+                                      actorSlots_.hudScoreDestinations());
     }
 
 bool GameplayOperations::activateLaunchPad(Player& player, bool down, int localY) {
@@ -752,7 +759,10 @@ void GameplayOperations::updateLevelOutro(uint32_t now) {
                 presentation_.beginResultScore(p, score);
                 if (debugResultReelObserver_) debugResultReelObserver_(p);
             },
-            [this](size_t p) { presentation_.advanceResultScore(p); },
+            [this](size_t p) {
+                presentation_.advanceScoreReel(p, actorSlots_.hudScoreDestinations().at(p),
+                    [this](uint16_t value) { actorSlots_.setSharedResult(value); });
+            },
             [this](size_t p) {
                 if (randomRangeValue(0, 4) > 2) requestSoundCursor(0x21, 10);
                 if (debugResultReelObserver_) debugResultReelObserver_(p);

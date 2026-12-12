@@ -15,7 +15,7 @@ struct UiActions {
     std::function<void()> resetAfterEndRun;
     std::function<void()> recordPromptSound;
     std::function<void()> recordCommitSound;
-    std::function<void()> recordsPageSound;
+    std::function<void()> menuChoiceSound;
     std::function<void(int)> firePlayer;
     std::function<void(int)> adjustViewWidth;
     std::function<void()> abortRun;
@@ -53,7 +53,7 @@ public:
     bool startNextPendingRecord(RecordStore& records, const UiActions& actions);
 private:
     void finishEndRun(const UiActions& actions);
-    void enterRecordsPage(const UiActions& actions, bool playSound = false);
+    void enterRecordsPage(const UiActions& actions);
     UiState state_;
 };
 }

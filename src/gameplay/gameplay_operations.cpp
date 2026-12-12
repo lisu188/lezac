@@ -273,7 +273,7 @@ UiActions GameplayOperations::uiActions() {
             },
             [this] { requestRecordNamePromptSound(); },
             [this] { requestRecordNameCommitSound(); },
-            [this] { requestRecordsPageSound(); },
+            [this] { requestMenuChoiceSound(); },
             [this](int player) {
                 (player == 2 ? reentryFire2_ : reentryFire1_) = true;
             },
@@ -2978,8 +2978,8 @@ bool GameplayOperations::requestRecordNameCommitSound() {
                                   kRecordNameCommitSoundPriority);
     }
 
-bool GameplayOperations::requestRecordsPageSound() {
-        return requestSoundCursor(kRecordsPageSoundCursor, kRecordsPageSoundPriority);
+bool GameplayOperations::requestMenuChoiceSound() {
+        return requestSoundCursor(kMenuChoiceSoundCursor, kMenuChoiceSoundPriority);
     }
 
 bool GameplayOperations::requestWeaponSwitchSound() {

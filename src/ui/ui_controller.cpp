@@ -25,9 +25,10 @@ bool UiController::startNextPendingRecord(RecordStore& records, const UiActions&
     actions.recordPromptSound();
     return true;
 }
-void UiController::enterRecordsPage(const UiActions& actions, bool playSound) {
+void UiController::enterRecordsPage(const UiActions& actions) {
+    // R also reaches this action from the port's Info and Instructions pages.
+    actions.menuChoiceSound();
     state_.page = MenuPage::Records;
-    if (playSound) actions.recordsPageSound();
     if (actions.prepareRecordsPage) actions.prepareRecordsPage();
 }
 void UiController::finalizePendingRecord(RecordStore& records, const UiActions& actions) {
@@ -86,7 +87,11 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
         // 1000:23d5 dispatches only these characters after draining queued keys.
         switch (key) {
             case Key::One: case Key::Two: case Key::I: case Key::Z:
-            case Key::R: case Key::L: case Key::Escape: break;
+            case Key::L:
+                // 1000:23e5..2456 call 2079 before the selected action.
+                actions.menuChoiceSound();
+                break;
+            case Key::R: case Key::Escape: break;
             default: return;
         }
     }
@@ -110,7 +115,7 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
             state_.menu = false; state_.page = MenuPage::Main;
         } else if (key == Key::I) state_.page = MenuPage::Info;
         else if (key == Key::Z) state_.page = MenuPage::Instructions;
-        else if (key == Key::R) enterRecordsPage(actions, true);
+        else if (key == Key::R) enterRecordsPage(actions);
         else if (key == Key::S) state_.showBackground = !state_.showBackground;
         else if (key == Key::L) state_.italian = !state_.italian;
     } else if (key == Key::P) state_.paused = !state_.paused;

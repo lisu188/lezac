@@ -357,7 +357,7 @@ protected:
     bool requestMonsterDeathSound();
     bool requestRecordNamePromptSound();
     bool requestRecordNameCommitSound();
-    bool requestRecordsPageSound();
+    bool requestMenuChoiceSound();
     bool requestWeaponSwitchSound();
     bool requestLaunchPadSound();
     bool requestPortalTeleportSound();

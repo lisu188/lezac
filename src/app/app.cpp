@@ -1293,8 +1293,8 @@ public:
         if (randomSeed_ != expectedRecordsRandom.seed())
             throw std::runtime_error("records entry/redraw RNG draw count changed");
         pumpSoundLatch();
-        if (sound_.lastPumped().offset != kRecordsPageSoundCursor ||
-            sound_.lastPumped().selector != kRecordsPageSoundPriority) {
+        if (sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
+            sound_.lastPumped().selector != kMenuChoiceSoundPriority) {
             throw std::runtime_error("records menu frame flow did not pump records sound");
         }
 
@@ -1350,9 +1350,9 @@ public:
                   << " pages=main,info,instructions,records"
                   << " unique_frames=" << hashes.size()
                   << " gameplay_background_toggle=1"
-                  << " records_sound_cursor=" << hex4(kRecordsPageSoundCursor)
+                  << " records_sound_cursor=" << hex4(kMenuChoiceSoundCursor)
                   << " records_sound_priority="
-                  << static_cast<int>(kRecordsPageSoundPriority)
+                  << static_cast<int>(kMenuChoiceSoundPriority)
                   << " start_game=1"
                   << " escape_exit=1"
                   << " frame_inspection=1\n";
@@ -9431,7 +9431,7 @@ public:
         int collectedBefore = collected_;
         uint32_t scoreBefore = score_;
         clearSoundLatch();
-        requestRecordsPageSound();
+        requestMenuChoiceSound();
         SoundLatch objectiveSeedLatch = sound_.latch();
         sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
         collectObjectiveTiles(player_, 1);
@@ -9476,7 +9476,7 @@ public:
         player_.x = static_cast<float>(loudObjectiveProbe[0]);
         player_.y = static_cast<float>(loudObjectiveProbe[1]);
         clearSoundLatch();
-        latchSoundRequest(kRecordsPageSoundCursor, kCompatibilityLatchRejectionSeedPriority);
+        latchSoundRequest(kMenuChoiceSoundCursor, kCompatibilityLatchRejectionSeedPriority);
         SoundLatch objectiveLoudLatch = sound_.latch();
         collectObjectiveTiles(player_, 1);
         bool objectiveHighSeedRejected =
@@ -9498,7 +9498,7 @@ public:
         sound_.setCompatibilityTracing(true);
         sound_.clearCompatibilityAttempts();
         clearSoundLatch();
-        requestRecordsPageSound();
+        requestMenuChoiceSound();
         SoundLatch levelSeedLatch = sound_.latch();
         sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
         int startLevel = levelIndex_;
@@ -9551,7 +9551,7 @@ public:
         }
         sound_.clearCompatibilityAttempts();
         clearSoundLatch();
-        latchSoundRequest(kRecordsPageSoundCursor, kCompatibilityLatchRejectionSeedPriority);
+        latchSoundRequest(kMenuChoiceSoundCursor, kCompatibilityLatchRejectionSeedPriority);
         SoundLatch levelLoudLatch = sound_.latch();
         sound_.setCompatibilityTracing(true);
         updateLevelCompletion();
@@ -9671,21 +9671,21 @@ public:
         onKey(SDLK_r, running);
         if (!running || !ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Records ||
             !sound_.latch().active ||
-            sound_.latch().latchedOffset != kRecordsPageSoundCursor ||
-            sound_.latch().currentSelector != kRecordsPageSoundPriority ||
+            sound_.latch().latchedOffset != kMenuChoiceSoundCursor ||
+            sound_.latch().currentSelector != kMenuChoiceSoundPriority ||
             sound_.latch().directSweep) {
             throw std::runtime_error("records page sound request mismatch");
         }
         pumpSoundLatch();
         if (sound_.latch().active ||
-            sound_.lastPumped().offset != kRecordsPageSoundCursor ||
-            sound_.lastPumped().selector != kRecordsPageSoundPriority) {
+            sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
+            sound_.lastPumped().selector != kMenuChoiceSoundPriority) {
             throw std::runtime_error("records page sound pump mismatch");
         }
 
         std::cout << "records_page_sound=ok"
-                  << " cursor=" << hex4(kRecordsPageSoundCursor)
-                  << " priority=" << static_cast<int>(kRecordsPageSoundPriority)
+                  << " cursor=" << hex4(kMenuChoiceSoundCursor)
+                  << " priority=" << static_cast<int>(kMenuChoiceSoundPriority)
                   << " direct_sweep=0"
                   << " ghidra=1000:2083"
                   << " latch=1000:165a"
@@ -29957,7 +29957,7 @@ void initSdl() {
 
     bool requestRecordNameCommitSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.requestRecordNameCommitSound(); }); }
 
-    bool requestRecordsPageSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.requestRecordsPageSound(); }); }
+    bool requestMenuChoiceSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.requestMenuChoiceSound(); }); }
 
     bool requestWeaponSwitchSound() { return gameplayReplay_.requestWeaponSwitchSound(); }
 

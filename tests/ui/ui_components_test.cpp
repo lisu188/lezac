@@ -32,17 +32,17 @@ int main() {
         };
         actions.recordPromptSound = [&] { events.push_back("prompt"); };
         actions.recordCommitSound = [&] { events.push_back("commit"); };
-        actions.recordsPageSound = [&] { events.push_back("records"); };
+        actions.menuChoiceSound = [&] { events.push_back("choice"); };
         actions.firePlayer = [&](int player) { events.push_back("fire" + std::to_string(player)); };
         actions.adjustViewWidth = [&](int delta) { events.push_back("width" + std::to_string(delta)); };
         bool running = true;
         ui.onKey(Key::Two, running, 4, 1, records, actions);
-        require(events == std::vector<std::string>({"prepare2", "clear", "level0"}),
+        require(events == std::vector<std::string>({"choice", "prepare2", "clear", "level0"}),
                 "new-game callback order changed");
         require(!ui.snapshot().menu, "new game must leave menu");
         ui.onKey(Key::P, running, 0, 2, records, actions);
         ui.onKey(Key::Space, running, 0, 2, records, actions);
-        require(events.size() == 3, "pause leaked a fire key");
+        require(events.size() == 4, "pause leaked a fire key");
         ui.onKey(Key::P, running, 0, 2, records, actions);
         ui.onKey(Key::Insert, running, 0, 2, records, actions);
         require(events.back() == "fire2", "player-two fire mapping changed");

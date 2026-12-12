@@ -50,8 +50,8 @@ void flow(const std::filesystem::path& fixture, const std::filesystem::path& out
         require(allowNextGame, "acknowledgement loaded a level");
         nextGameLevel = level;
     };
-    actions.recordsPageSound = [&] { throw std::runtime_error("end flow entered the records browser"); };
-    actions.prepareRecordsPage = actions.recordsPageSound;
+    actions.menuChoiceSound = [&] { events.push_back("choice"); };
+    actions.prepareRecordsPage = [] { throw std::runtime_error("end flow entered the records browser"); };
     controller.beginEndRun(reason, 0, players, 0, 0, records, actions);
     require(controller.snapshot().page == UiController::endMenuPage(reason) && !records.hasPendingRecord() &&
             events == std::vector<std::string>{"end"}, "record prompt preceded Game Over acknowledgement");
@@ -81,9 +81,11 @@ void flow(const std::filesystem::path& fixture, const std::filesystem::path& out
     require(events == std::vector<std::string>{"end", "background", "prompt", "commit",
             "background", "prompt", "commit", "clear"}, "original end-run callback order changed");
     const auto progress = controller.mainMenuProgress(0);
+    events.clear();
     allowNextGame = true;
     controller.onKey(Key::One, running, 0, players, records, actions);
     require(progress.waitingForKey && progress.fade == 63 && progress.steps == mainMenuStepCount(true) &&
+            events == std::vector<std::string>{"choice", "clear"} &&
             !controller.snapshot().menu && nextGamePlayers == 1 && nextGameLevel == 0,
             "last record restarted title or consumed the next game choice");
 }

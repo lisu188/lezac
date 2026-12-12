@@ -94,9 +94,9 @@ controls. Six additional original runs now check the continuous caller at
 `1000:247F..2508` via [CrtStartupMeasurement](../../src/core/crt_startup_measurement.hpp)
 in the same test. The segment at runtime was 07AD, not 1000. Timing starts at
 the calibration entry as before. Between its return at CRT:008A and game:247F
-there are still 208 measured foreground dispatches in one grant. That
-initialization path, its register handoff, the initial seven stack words
-and PSP stack pointer are inputs. From 247F to 2508 there is **no** supplied
+the original executed 208 foreground dispatches. The comparison initially
+supplied that interval and its handoff. The continuous initialization
+below now executes it. From 247F to 2508 there is **no** supplied
 interval length, time sample, IRQ schedule, retry count or delay argument.
 
 The Pascal stack check at CS+0920:04DF reserves 512 bytes plus the two-byte
@@ -223,8 +223,8 @@ explicit IRQ requests above and is counted separately. The dir2 and
 controlled prefixes repeat earlier observations; do not sum these totals
 with the previous sections. The retry conversion crosses a grant boundary
 (2605:470 to 2606:4779 in ticks:cycles). No timer schedule or time sample
-is supplied during the conversion. The 208-step initialization gap before
-247F and the missing App scheduler integration remain open.
+is supplied during the conversion. The following section closes the
+208-step initialization gap before 247F.
 
 The test restores both snapshots after every conversion instruction. It
 extends the existing clock digest to 26FA exclusive. A separate FNV-1a
@@ -260,3 +260,69 @@ rule checked by `startup_timing_original`. Values 134..299 take the clamp
 (166 cases). Synthetic tests vary the live local between calls (128, 10,
 20 gives 63, 160, 10) and stop on the Pascal divide-by-zero error at
 CS+0920:00E2. These checks are not additional uninterrupted original runs.
+
+## Continuous CRT initialization
+
+[CrtStartupOperation](../../src/core/crt_startup_operation.hpp) runs from
+CRT:0064 through the return to game:26FA using one budget, device clock
+and memory bus. The caller supplies the original calibration-entry state,
+including SI (not modified by the poll), PSP, pre-existing system-unit
+file records and stack. It does **not** supply the duration of CRT
+initialization, the register/stack image at 247F, the PSP stack update,
+DOS time samples or the resulting timing words. The four isolated clock
+controls above still use their measured gaps.
+
+[CrtStartupHandoff](../../src/core/crt_startup_handoff.hpp) implements the
+208 foreground instructions between calibration and measurement:
+
+1. CRT:008A installs INT 1Bh via INT 21h/AX=251B. The F000:14A1 callback
+   writes PSP:002E from SS:SP-18 and sets IVT 0000:006C to DS:DX
+   (CRT:012D). Unlike GetTime, this returns directly via 14A5.
+2. CRT:0331 assigns each file at DS:C49E and C59E, including a 128-byte
+   buffer, a far opener and a one-byte name terminator. The Pascal
+   routines at CS+0920:0567 and 056C change mode D7B0 to D7B1 or D7B2.
+   Their indirect call at 0601 reads the live ES:[BX+DI] pointer.
+   The CRT opener at 035C installs different read and write handlers.
+3. The next unit at CS+082D:0111 and the game frames at 7797 and 26E8
+   share the 04DF stack check with 247F. The game clears DS:6616..661D
+   and DS:2074, then pushes the 26FA return address.
+
+The original exposed an auxiliary-carry mismatch. After XOR DX,DX at
+CRT:0083 the host materializes AF as zero. Preserving a previous AF
+produced 7256 instead of 7246 at 008A and in the subsequent interrupt
+frame. The model now clears the concrete bit without claiming it is
+architecturally defined for logical operations or DIV.
+
+Four fresh unforced runs used the launch recipe above, with process-local
+seconds 18001, 3599, 12222 and 7259. Only dir2 prepended two directory
+listings. The minute run crossed the minute inside the measurement.
+It started with grant 5386, one less than the earlier 132161 case.
+The first three clock logs reproduce the earlier hashes. These are
+overlapping comparisons, not additional unique gameplay.
+
+| Start | Grant | BIOS | Initialization SHA-256 | Clock log SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| short | 5387 | 327735 | `78f87b397ab371f526068301a4d471acc1ca72b5a3aa25a3ca1a5ec72752b0cf` | `b18efc3102baaf47d217b6169a0b28f470e9b6996cb7b575fb64c2df730c5ed8` |
+| retry | 5387 | 65525 | `37bd4aae4be2731aaee5169e22d12e3fa0b6b8db6a4cf08f0ac614b8e43ab872` | `f31a293fadc04d071e29543fb0180144cd9fb9b4aa88741a59a5ce4e97ee39e5` |
+| dir2 | 5382 | 222520 | `7432ffa45183e7edd65c70df8b9267d9c3579e44bd6a30025812b3fd973e5a52` | `3720f0e8883f3aa59257df3a361a76b7c7ec975b89fe1973ce89bb865c064662` |
+| minute | 5386 | 132161 | `a23bc146c04d84b981d7a28179456e238e51c6d6a9cbd562e02abc6690fe125d` | `393ae1aa459f92455d070171839512db15951b01c1d5fc57c57f582c768d9796` |
+
+Observer SHA-256: `86d62b255728946df7d235bca76c2756b06e45096bb1e602af80cf432f7d72d1`.
+Only compact comparisons and hashes are published. Each initialization
+FNV-1a covers 210 observations: CRT:0064, the pre-instruction state of
+all 208 steps beginning at 008A, and the entry to 247F. Little-endian
+words are recorded in this order:
+
+- CS, IP, AX, BX, CX, DX, SI, DI, BP, DS, ES, SS, SP, FLAGS & 7FD7,
+  PIC ticks, cycles, cycleLeft, BIOS count (dword), PSP segment;
+- SS:3FD8..3FFE, the first 50 bytes of each file, PSP:002E (dword),
+  IVT 1Bh (dword), DS:6616, 6618, 661A, 661C, 2074, 1AFA, 7F68.
+
+The test restores snapshots after every initialization step and compares
+the existing downstream digests. Both a single grant and repeated
+3,983-instruction grants reproduce the complete test memory, clock and
+conversion snapshot for all four starts. Synthetic controls prefill the
+cleared fields, vary SI and replace the indirect target. These controls
+are separate from original observations. Earlier system-unit setup,
+unobserved file errors, other machine profiles and live App scheduler
+integration remain outside this comparison.

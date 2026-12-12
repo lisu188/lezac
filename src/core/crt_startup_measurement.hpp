@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/crt_startup_clock.hpp"
-#include "core/frame_elapsed.hpp"
+#include "core/crt_startup_frame.hpp"
 
 #include <optional>
 
@@ -68,20 +68,8 @@ public:
     }
 
 private:
-    static constexpr uint16_t Callback = 0x14a0;
+    static constexpr uint16_t Callback = CrtStartupFrame::DosEntry;
 
-    void push(const TimerIrqBus& bus, uint16_t word) {
-        auto& r = state_.registers;
-        r.sp = static_cast<uint16_t>(r.sp - 2u);
-        bus.writeWord(r.ss, r.sp, word);
-    }
-    void farCall(const TimerIrqBus& bus, uint16_t segment, uint16_t ip, uint16_t returnIp) {
-        auto& r = state_.registers;
-        push(bus, r.cs);
-        push(bus, returnIp);
-        r.cs = segment;
-        r.ip = ip;
-    }
     void dosTime(const TimerIrqBus& bus) {
         auto& r = state_.registers;
         if (r.ip == Callback) {
@@ -100,33 +88,12 @@ private:
             state_.dos.reset();
         } else state_.dos = op.snapshot();
     }
-    void stackCheck(const TimerIrqBus& bus) {
-        auto& r = state_.registers;
-        ElapsedInstructions cpu(r);
-        switch (r.ip) {
-        case 0x04df: r.ax = cpu.arithmetic(r.ax, 0x200, false); r.ip = 0x04e2; break;
-        case 0x04e2: r.ip = (r.flags & 1u) ? 0x04f1 : 0x04e4; break;
-        case 0x04e4: r.ax = cpu.arithmetic(r.ax, r.sp, true); r.ip = 0x04e6; break;
-        case 0x04e6: r.ip = (r.flags & 1u) ? 0x04e8 : 0x04f1; break;
-        case 0x04e8: r.ax = cpu.arithmetic(0, r.ax, true); r.ip = 0x04ea; break;
-        case 0x04ea: cpu.arithmetic(r.ax, bus.readWord(r.ds, 0x1afa), true); r.ip = 0x04ee; break;
-        case 0x04ee: r.ip = (r.flags & 1u) ? 0x04f1 : 0x04f0; break;
-        case 0x04f0:
-            r.ip = bus.readWord(r.ss, r.sp);
-            r.cs = bus.readWord(r.ss, static_cast<uint16_t>(r.sp + 2u));
-            r.sp = static_cast<uint16_t>(r.sp + 4u);
-            if (r.cs != state_.gameSegment || r.ip != 0x248a)
-                throw std::domain_error("Startup stack check return differs");
-            break;
-        case 0x04f1: throw std::domain_error("Pascal startup stack limit exceeded");
-        default: throw std::domain_error("Unrecovered startup stack instruction");
-        }
-    }
-
     void step(const TimerIrqBus& bus) {
         auto& r = state_.registers;
         if (r.cs == 0xf000) return dosTime(bus);
-        if (r.cs == static_cast<uint16_t>(state_.gameSegment + 0x920)) return stackCheck(bus);
+        CrtStartupFrame frame(r, bus);
+        if (r.cs == static_cast<uint16_t>(state_.gameSegment + 0x920))
+            return frame.stackCheck(state_.gameSegment, 0x248a);
         if (r.cs != state_.gameSegment) throw std::domain_error("Measurement left game code");
 
         ElapsedInstructions cpu(r);
@@ -136,16 +103,16 @@ private:
         const auto elapsed = [&] { return bus.readWord(r.ss, static_cast<uint16_t>(r.bp - 2u)); };
         const auto less = [&] { return bool(r.flags & 0x80u) != bool(r.flags & 0x800u); };
         switch (r.ip) {
-        case 0x247f: push(bus, r.bp); r.ip = 0x2480; break;
+        case 0x247f: frame.push(r.bp); r.ip = 0x2480; break;
         case 0x2480: r.bp = r.sp; r.ip = 0x2482; break;
         case 0x2482: r.ax = 2; r.ip = 0x2485; break;
-        case 0x2485: farCall(bus, static_cast<uint16_t>(r.cs + 0x920), 0x04df, 0x248a); break;
+        case 0x2485: frame.farCall(static_cast<uint16_t>(r.cs + 0x920), 0x04df, 0x248a); break;
         case 0x248a: r.sp = cpu.arithmetic(r.sp, 2, true); r.ip = 0x248d; break;
-        case 0x248d: push(bus, 500); r.ip = 0x2490; break;
+        case 0x248d: frame.push(500); r.ip = 0x2490; break;
         case 0x2490:
         case 0x24a9:
             state_.returnIp = static_cast<uint16_t>(r.ip + 5u);
-            farCall(bus, static_cast<uint16_t>(r.cs + 0x84a), 0x029c, state_.returnIp);
+            frame.farCall(static_cast<uint16_t>(r.cs + 0x84a), 0x029c, state_.returnIp);
             state_.delay = CrtDelayOperation(CrtDelayRegisters{
                 r.ax,r.bx,r.cx,r.dx,r.di,r.bp,r.cs,r.ds,r.es,r.ss,r.sp,r.ip,r.flags}).snapshot();
             break;
@@ -153,17 +120,13 @@ private:
         case 0x24ae: r.ax = 0x2c00; r.ip = static_cast<uint16_t>(r.ip + 3u); break;
         case 0x2498:
         case 0x24b1:
-            if (bus.readDword(0, 0x84) != (0xf0000000u | Callback))
-                throw std::domain_error("Startup INT 21h vector differs");
-            push(bus, static_cast<uint16_t>(r.flags));
             state_.returnIp = static_cast<uint16_t>(r.ip + 2u);
-            farCall(bus, 0xf000, Callback, state_.returnIp);
-            r.flags &= ~uint32_t{0x300};
+            frame.interrupt21(state_.returnIp);
             break;
         case 0x249a: bus.writeByte(r.ds, 0x79a8, static_cast<uint8_t>(r.dx >> 8)); r.ip = 0x249e; break;
         case 0x249e: bus.writeByte(r.ds, 0x79a9, static_cast<uint8_t>(r.dx)); r.ip = 0x24a2; break;
         case 0x24a2: bus.writeByte(r.ds, 0x79a4, static_cast<uint8_t>(r.cx)); r.ip = 0x24a6; break;
-        case 0x24a6: push(bus, 1000); r.ip = 0x24a9; break;
+        case 0x24a6: frame.push(1000); r.ip = 0x24a9; break;
         case 0x24fb: cpu.arithmetic(elapsed(), 0, true); r.ip = 0x24ff; break;
         case 0x24ff: r.ip = ((r.flags & 0x40u) || less()) ? 0x2495 : 0x2501; break;
         case 0x2501: cpu.arithmetic(elapsed(), 300, true); r.ip = 0x2506; break;

@@ -1,6 +1,4 @@
-#include "core/crt_startup_clock.hpp"
-#include "core/crt_startup_conversion.hpp"
-#include "core/crt_startup_measurement.hpp"
+#include "core/crt_startup_operation.hpp"
 
 #include <array>
 #include <cstdint>
@@ -151,6 +149,7 @@ struct MeasurementCapture {
     uint16_t elapsed;
     bool requestTimerAtSti = false;
     ConversionTrace tail{};
+    uint64_t initializationHash = 0;
 };
 
 constexpr std::array measurements{
@@ -159,7 +158,7 @@ constexpr std::array measurements{
     MeasurementCapture{5387, 132161, 8984605, 27, 712, 11221675043397877819ull, 15492692465245452120ull, 99},
     MeasurementCapture{5385, 0, 8984605, 27, 712, 13689160478018110162ull, 2078815073422005016ull, 99},
     MeasurementCapture{5382, 222520, 8984605, 27, 712, 11334490834637990883ull, 13419857324369916309ull, 99, false,
-                       {{561,1118,1687}, 1691,1607,1382,1032633713596172100ull,4972431082586939835ull}},
+                       {{561,1118,1687}, 1691,1607,1382,1032633713596172100ull,4972431082586939835ull}, 5631223198423385572ull},
     MeasurementCapture{5388, 327735, 8984605, 27, 712, 949907316701166218ull, 15862072943224892450ull, 98}
 };
 
@@ -179,7 +178,7 @@ StartupTimingWords readTiming(Memory& memory) {
     return {memory.read(caller.ds, 0x78ce), memory.read(caller.ds, 0x78d0), memory.read(caller.ds, 0x78ca)};
 }
 
-void conversion(const ConversionTrace& trace, DosGetTimeRegisters entryState, CrtStartupClock& clock,
+CrtStartupConversionSnapshot conversion(const ConversionTrace& trace, DosGetTimeRegisters entryState, CrtStartupClock& clock,
                 Memory& memory, Digest timeline, StartupTimingWords expected) {
     auto bus = memory.bus();
     CrtStartupConversion op(entryState);
@@ -230,29 +229,164 @@ void conversion(const ConversionTrace& trace, DosGetTimeRegisters entryState, Cr
                   << " CPU=" << states.hash << " ms=" << clock.clock().ticks << " cycles=" << clock.clock().cycles << '\n';
         throw std::runtime_error("original startup conversion trajectory differs");
     }
+    return op.snapshot();
 }
 
-void measurement(const MeasurementCapture& capture) {
+// Before CRT:0064, the Pascal system unit has already opened both files.
+// The CRT replaces their handlers. Do not initialize anything at 247F.
+void initialize(Memory& memory) {
+    constexpr std::array<uint16_t, 20> stack{
+        0,0,0x654,0x10cd,0x7202,0x124f,0x611,0xff7,0x611,0xff7,
+        0x7246,0x124f,0x3ffa,0xc59e,0x219,0x4b,6,0,0x7792,0x7ad};
+    for (unsigned i = 0; i < stack.size(); ++i)
+        memory.write(entry.ss, static_cast<uint16_t>(0x3fd8 + 2 * i), stack[i]);
+    const auto bus = memory.bus();
+    bus.writeDword(psp, 0x2e, 0x1ebe3fca);
+    bus.writeDword(0, 0x6c, 0xf0001060);
+    for (uint16_t handle : std::array<uint16_t,2>{0,1}) {
+        const auto base = static_cast<uint16_t>(0xc49e + 256 * handle);
+        const uint16_t handler = handle ? 0x73f : 0x6ea;
+        const std::array<uint16_t,16> fields{
+            handle, static_cast<uint16_t>(0xd7b1 + handle),128,0,0,0,
+            static_cast<uint16_t>(base + 128),entry.ds,0x60e,0x10cd,handler,0x10cd,
+            uint16_t(handle ? handler : 0),uint16_t(handle ? 0x10cd : 0),0x75f,0x10cd};
+        for (unsigned i = 0; i < fields.size(); ++i)
+            memory.write(entry.ds, static_cast<uint16_t>(base + 2 * i), fields[i]);
+    }
+}
+
+DosGetTimeRegisters handoff(CrtStartupClock& clock, Memory& memory, uint64_t expectedHash) {
+    const auto bus = memory.bus();
+    constexpr uint16_t si = 0x219;
+    auto start = entry;
+    start.flags = 0x7202;
+    Digest digest;
+    auto sample = [&](const DosGetTimeRegisters& r) {
+        const auto& pic = clock.clock();
+        for (auto v : {r.cs,r.ip,r.ax,r.bx,r.cx,r.dx,r.si,r.di,r.bp,r.ds,r.es,r.ss,r.sp}) digest.word(v);
+        digest.word(r.flags & 0x7fd7u);
+        digest.word(pic.ticks); digest.word(pic.cycles); digest.word(pic.cycleLeft);
+        digest.dword(bus.readDword(0x40, 0x6c));
+        digest.word(psp);
+        for (uint16_t p = 0x3fd8; p <= 0x3ffe; p += 2) digest.word(memory.read(entry.ss, p));
+        for (uint16_t base : std::array<uint16_t,2>{0xc49e,0xc59e})
+            for (uint16_t i = 0; i <= 48; i += 2) digest.word(memory.read(entry.ds, static_cast<uint16_t>(base + i)));
+        digest.dword(bus.readDword(psp, 0x2e));
+        digest.dword(bus.readDword(0, 0x6c));
+        for (auto p : std::array<uint16_t,7>{0x6616,0x6618,0x661a,0x661c,0x2074,0x1afa,0x7f68})
+            digest.word(memory.read(entry.ds, p));
+    };
+    sample({start.ax,start.bx,start.cx,start.dx,si,start.di,start.bp,start.cs,start.ds,
+            start.es,start.ss,start.sp,start.ip,start.flags});
+    CrtCalibrationOperation calibration(start);
+    clock.advance(calibration, 1'000'000, bus);
+    require(calibration.finished() && memory.read(entry.ds, 0x7f68) == 544, "startup calibration differs");
+    CrtStartupHandoff op(calibration, si, psp);
+    const auto initial = op.snapshot();
+    const auto before = clock.snapshot();
+    require(!op.advance(clock, 0, {}) && op.snapshot() == initial && clock.snapshot() == before,
+            "empty initialization grant consumed state");
+    while (!op.finished()) {
+        sample(op.snapshot().registers);
+        require(op.snapshot().foregroundInstructions < 300 && op.advance(clock, 1, bus) == 1,
+                "startup initialization stalled");
+        op = CrtStartupHandoff(op.snapshot());
+        clock = CrtStartupClock(clock.snapshot());
+    }
+    const auto& r = op.snapshot().registers;
+    sample(r);
+    if (expectedHash && digest.hash != expectedHash) {
+        std::cerr << "initialization=" << digest.hash << " expected=" << expectedHash << '\n';
+        throw std::runtime_error("original CRT initialization trace differs");
+    }
+    require(op.snapshot().foregroundInstructions == 208 && r == caller, "CRT initialization handoff differs");
+    return r;
+}
+
+Memory bootMemory(uint32_t bios) {
     Memory memory;
     const auto bus = memory.bus();
     bus.writeDword(0, 0x70, 0xf0001260);
     bus.writeDword(0, 0x84, 0xf00014a0);
-    bus.writeDword(0x40, 0x6c, capture.bios);
+    bus.writeDword(0x40, 0x6c, bios);
     memory.at(0x40, 0) = 248;
-    CrtStartupClock clock(capture.grant);
-    CrtCalibrationOperation calibration(entry);
+    initialize(memory);
+    return memory;
+}
+
+void composed(const MeasurementCapture& capture, const CrtStartupConversionSnapshot& tail,
+              const CrtStartupClock& expectedClock, const Memory& expectedMemory) {
+    uint64_t full = 0;
+    for (uint64_t grant : {17'000'000u, 3983u}) {
+        auto memory = bootMemory(capture.bios);
+        const auto bus = memory.bus();
+        CrtStartupClock clock(capture.grant);
+        auto start = entry;
+        start.flags = 0x7202;
+        CrtStartupOperation op(start, 0x219, psp);
+        uint64_t total = 0;
+        const auto before = op.snapshot();
+        require(!op.advance(clock, 0, {}) && op.snapshot() == before, "zero startup grant changed state");
+        while (!op.finished()) {
+            const auto used = op.advance(clock, grant, bus);
+            total += used;
+            require(used && (used == grant || op.finished()) && total < 17'000'000 &&
+                    total == op.snapshot().foregroundInstructions, "composed startup grant differs");
+            op = CrtStartupOperation(op.snapshot());
+            clock = CrtStartupClock(clock.snapshot());
+        }
+        if (!full) full = total;
+        require(op.returned() && total == full && !op.advance(clock, 1, {}) &&
+                std::get<CrtStartupConversionSnapshot>(op.snapshot().phase) == tail &&
+                clock.snapshot() == expectedClock.snapshot() && memory.bytes == expectedMemory.bytes,
+                "composed startup differs from single-step original comparison");
+    }
+}
+
+void initializationBoundaries() {
+    auto memory = bootMemory(327735);
+    const auto bus = memory.bus();
+    CrtStartupClock clock(5387);
+    auto start = entry;
+    start.flags = 0x7202;
+    CrtCalibrationOperation calibration(start);
     clock.advance(calibration, 1'000'000, bus);
-    require(calibration.finished() && memory.read(entry.ds, 0x7f68) == 544, "startup calibration differs");
+    for (auto p : std::array<uint16_t,5>{0x6616,0x6618,0x661a,0x661c,0x2074})
+        memory.write(entry.ds, p, 0xffff);
+    for (uint16_t base : std::array<uint16_t,2>{0xc49e,0xc59e})
+        for (auto offset : {4,8,10,12,14,48})
+            memory.write(entry.ds, static_cast<uint16_t>(base + offset), 0xaaaa);
 
-    // CRT file initialization before 247F is still measured, not translated.
-    clock.advanceCaller(208);
-    bus.writeDword(psp, 0x2e, 0x1ebe3fde);
-    constexpr std::array<uint16_t, 13> initialStack{
-        0,1620,4301,4687,1540,4301,50590,4687,50590,9978,16370,1965,16382};
-    for (unsigned i = 0; i < initialStack.size(); ++i)
-        memory.write(caller.ss, static_cast<uint16_t>(0x3fda + 2 * i), initialStack[i]);
+    CrtStartupHandoff op(calibration, 0x9876, psp);
+    require(op.advance(clock, 55, bus) == 55 && op.snapshot().registers.ip == 0x601,
+            "indirect Pascal open not reached");
+    const auto pointer = bus.readDword(entry.ds, 0xc4ae);
+    bus.writeDword(entry.ds, 0xc4ae, pointer ^ 0x10000u);
+    bool rejected = false;
+    try {
+        auto altered = op;
+        altered.advance(clock, 1, bus);
+    } catch (const std::domain_error&) {
+        rejected = true;
+    }
+    require(rejected, "ignored modified file record");
+    bus.writeDword(entry.ds, 0xc4ae, pointer);
+    require(op.advance(clock, 300, bus) == 153 && op.finished() && op.snapshot().registers.si == 0x9876,
+            "CRT initialization lost caller SI");
+    for (auto p : std::array<uint16_t,5>{0x6616,0x6618,0x661a,0x661c,0x2074})
+        require(!memory.read(entry.ds, p), "startup left stale game globals");
+    for (uint16_t base : std::array<uint16_t,2>{0xc49e,0xc59e}) {
+        const auto field = [&](uint16_t offset) { return memory.read(entry.ds, static_cast<uint16_t>(base + offset)); };
+        require(field(4) == 128 && !field(8) && !field(10) && field(12) == base + 128 &&
+                field(14) == entry.ds && field(48) == 0xaa00, "Pascal file field width or initialization differs");
+    }
+}
 
-    CrtStartupMeasurement op(caller, psp);
+void measurement(const MeasurementCapture& capture) {
+    auto memory = bootMemory(capture.bios);
+    const auto bus = memory.bus();
+    CrtStartupClock clock(capture.grant);
+    CrtStartupMeasurement op(handoff(clock, memory, capture.initializationHash), psp);
     Digest timeline, states;
     uint32_t steps = 0, samples = 0;
     auto sample = [&](const PicWorkClockSnapshot& pic) {
@@ -310,7 +444,10 @@ void measurement(const MeasurementCapture& capture) {
         : StartupTimingWords{uint16_t(capture.elapsed == 98 ? 82 : 81), 16, 2};
     require(startupTimingFromElapsed(r.ax) == expected,
             "timing words from measured caller differ");
-    if (capture.tail.steps) conversion(capture.tail, r, clock, memory, timeline, expected);
+    if (capture.tail.steps) {
+        const auto tail = conversion(capture.tail, r, clock, memory, timeline, expected);
+        if (capture.initializationHash) composed(capture, tail, clock, memory);
+    }
 }
 
 void conversionDomain() {
@@ -506,6 +643,7 @@ int main() {
     try {
         boundaries();
         conversionDomain();
+        initializationBoundaries();
         callerBoundaries();
         pendingTimer(0x2498, 0x249a);
         pendingTimer(0x24b1, 0x24b3);
@@ -514,13 +652,15 @@ int main() {
         measurement({5386, 132179, 8984605, 27, 712, 11575603692450002006ull, 281836533238396347ull, 98, false,
                      {{564,1126,1700}, 1704,1607,1369,3843625337011691335ull,13196268163793333783ull}});
         measurement({5387, 327735, 8984605, 27, 712, 1282404820995483473ull, 591354632989638027ull, 98, false,
-                     {{564,1126,1700}, 1704,1607,1368,5687946870042428035ull,11249875658358894442ull}});
+                     {{564,1126,1700}, 1704,1607,1368,5687946870042428035ull,11249875658358894442ull}, 13703789616531599142ull});
         measurement({5387, 65525, 14974558, 45, 1405, 7179201099810412689ull, 2848157197683541564ull, 99, false,
-                     {{561,1118,1687}, 1691,2606,4779,6060358052011775068ull,9689750703799640674ull}});
+                     {{561,1118,1687}, 1691,2606,4779,6060358052011775068ull,9689750703799640674ull}, 8080491007806455924ull});
+        measurement({5386, 132161, 8984605, 27, 712, 12917561002220464420ull, 8345884566195541909ull, 99, false,
+                     {{561,1118,1687}, 1691,1607,1382,1579200774227007644ull,2746469888513996524ull}, 12860687042291072107ull});
         measurement({5385, 131086, 8984633, 29, 712, 14635239866689465097ull, 10701779752043522883ull, 104, true,
                      {{559,1130,1718}, 1722,1607,1314,10953889948089973481ull,9171972313117685461ull}});
-        std::cout << "crt_startup_clock=ok starts=13 caller_traces=9 controlled_irq_traces=1 "
-                     "real48_returns=5 elapsed_words=299 recorded_tick_changes=0\n";
+        std::cout << "crt_startup_clock=ok starts=14 caller_traces=10 controlled_irq_traces=1 "
+                     "initialization_traces=4 composed_replays=8 real48_returns=6 elapsed_words=299 recorded_tick_changes=0\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "crt_startup_clock=failed " << e.what() << '\n';

@@ -75,8 +75,9 @@ private:
         state_.definedFlags |= mask;
     }
     void logic16(uint16_t value) {
-        replaceFlags(Arithmetic & ~Auxiliary, valueFlags(value, 0x8000));
-        // OR/XOR leave AF undefined; retaining its value is not a fidelity claim.
+        // DOSBox materializes AF as zero even though x86 leaves it undefined.
+        // INT 21h saves that concrete value on the startup stack.
+        replaceFlags(Arithmetic, valueFlags(value, 0x8000));
         state_.definedFlags &= ~Auxiliary;
     }
     void decrement16(uint16_t& word) {

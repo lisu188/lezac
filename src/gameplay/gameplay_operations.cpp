@@ -310,6 +310,10 @@ void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int 
         placeBombAt(launch, playerIndex == 2 ? bombInventory2_ : bombInventory_, playerIndex);
     }
 
+void GameplayOperations::startFrameClock() {
+        fixture_.frameClock_ = {.previous = services_.readDosClock()};
+    }
+
 void GameplayOperations::startClockedSound() {
         clockedSoundEnabled_ = true;
         soundClockMilliseconds_ = presentationMilliseconds();
@@ -556,6 +560,10 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
             return;
         }
         ++logicTick_;
+        // 7903..79DC precedes the HUD, which may reuse DS:2074 on this same frame.
+        if (core::framePacingSampleDue(static_cast<uint16_t>(logicTick_))) {
+            sound_.writeSharedCursor(fixture_.frameClock_.sample(services_.readDosClock()));
+        }
         prepareHudObjectives();
         if (gameplayPresentation_) gameplayPresentation_();
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
@@ -2439,6 +2447,8 @@ void GameplayOperations::finalizePendingLifeLoss(bool& dead, int& lives, int& ti
         --lives;  // The original reserve byte marks out at FF, not at zero.
         actorSlots_.setPlayerReserve(startMarker - 1, static_cast<uint8_t>(lives));
         if (lives < 0) {
+            auto& delay = fixture_.frameClock_.delay;
+            delay = static_cast<uint16_t>(delay + 6u); // 7CC7: reserve underflow, independent of 78CA.
             dead = true;
             timer = 0;
             state2VisualCursorFor(startMarker).active = false;
@@ -3930,7 +3940,11 @@ void GameplayOperations::initializeGameplayView() {
 void GameplayOperations::buildBackdropBuffer() {
         if (playfieldConfiguredCount_ != playerCount_) initializeGameplayView();
         lezac::core::TurboRandom random(randomSeed_);
-        presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        const auto skyline = presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        // 7806/7829: the last building aliases the previous clock's seconds
+        // and minutes, leaving the hundredths byte from the previous sample.
+        fixture_.frameClock_.previous.minute = skyline.top;
+        fixture_.frameClock_.previous.second = skyline.left;
         randomSeed_ = random.seed();
     }
 

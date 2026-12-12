@@ -19,6 +19,7 @@ struct GameplayServices {
     int& configuredPlayers;
     std::function<uint32_t()> milliseconds;
     std::function<void()> flushMenuKeys;
+    std::function<core::DosClockSample()> readDosClock;
     std::function<void()>& present;
     std::function<void()>& presentPalette;
     std::function<void(size_t)>& resultReelObserver;
@@ -175,6 +176,7 @@ protected:
     UiActions uiActions();
     void onUiKey(Key domainKey, bool& running);
     void tryActivePlayerFireAt(const Player& player, int x, int y, uint8_t playerIndex);
+    void startFrameClock();
     void startClockedSound();
     void serviceSoundClock();
     bool latchSoundRequest(uint16_t cursor, uint8_t selector);

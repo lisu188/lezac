@@ -28,6 +28,8 @@ struct Host {
     int width = 320;
     int configuredPlayers = 0;
     uint32_t milliseconds = 1000;
+    core::DosClockSample now{};
+    int clockReads = 0;
     std::vector<std::string> phases;
     std::function<void()> present;
     std::function<void()> presentPalette;
@@ -51,6 +53,7 @@ struct Host {
     GameplayServices services() {
         return {assets, sound, audio, presentation, ui, records, flow, endPattern, canvas, renderer,
                 viewport, width, configuredPlayers, [this] { return milliseconds; }, [] {},
+                [this] { ++clockReads; return now; },
                 present, presentPalette, resultReel, resultTyping, actorPass, bombExpiry,
                 animation, death, health, reentry};
     }
@@ -171,6 +174,97 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
         }
     }
 }
+
+void checkFrameClock(const resources::AssetCatalog& assets) {
+    // Measured DOS GetTime inputs and 7963/79DF outputs from the two-player
+    // recording. A clean HUD lets us inspect even the four elapsed writes
+    // that the original route immediately replaced with digit addresses.
+    struct Measurement {
+        uint16_t frame;
+        core::DosClockSample time;
+        uint16_t elapsed;
+        uint16_t delay;
+    };
+    constexpr Measurement samples[]{
+        {30, {56, 29, 81}, 27515, 14},
+        {60, {56, 34, 81}, 500, 12},
+        {90, {56, 39, 70}, 489, 10},
+        {120, {56, 44, 53}, 483, 8},
+        {150, {56, 49, 31}, 478, 6},
+        {180, {56, 54, 9}, 478, 4},
+        {210, {56, 58, 70}, 461, 2},
+        {240, {57, 3, 70}, 500, 0},
+        {270, {57, 9, 30}, 560, 0},
+        {300, {57, 16, 17}, 687, 0},
+        {330, {57, 22, 98}, 681, 0},
+        {360, {57, 29, 79}, 681, 0},
+        {390, {57, 50, 33}, 31106, 0},
+        {420, {57, 55, 6}, 473, 0},
+        {450, {57, 59, 78}, 472, 0},
+        {480, {58, 4, 56}, 478, 0},
+        {510, {58, 9, 34}, 478, 0},
+        {540, {58, 14, 17}, 483, 0},
+        {570, {58, 19, 88}, 571, 0},
+    };
+    Host host(assets);
+    GameSession game(host.services());
+    game.uiActions().prepareNewGame(2);
+    host.now = {0, 0, 46};
+    game.startFrameClock();
+    const auto clockState = [&] { return game.snapshotOwned()->frameClock_; };
+    uint16_t cursor = 0;
+    host.present = [&] { cursor = host.sound.requestCursor(); };
+    const auto skyline = [&](int level, uint32_t seed, uint32_t finalSeed,
+                             core::DosClockSample baseline, uint16_t delay) {
+        game.resetLevel(level);
+        game.setRandomSeed(seed);
+        game.buildBackdropBuffer();
+        const auto view = game.view();
+        require(view.randomSeed_ == finalSeed && clockState().previous == baseline &&
+                clockState().delay == delay, "skyline lost prior hundredth, delay or last building");
+        host.sound.writeSharedCursor(0x55aa);
+        game.updateWithControls({}, 0);
+        require(clockState().previous == baseline, "ordinary frame advanced DOS clock");
+    };
+    skyline(0, 0xface338f, 0xb6e3eec9, {106, 31, 46}, 16);
+    int reads = 1;
+    const auto advance = [&](uint32_t previousTick) {
+        const auto state = game.snapshotOwned();
+        state->logicTick_ = previousTick;
+        game.restoreFixture(*state);
+        host.sound.writeSharedCursor(0xa55a);
+        cursor = 0;
+        game.updateWithControls({}, 0);
+    };
+    for (const auto& sample : samples) {
+        if (sample.frame == 390) skyline(1, 0x0a5effba, 0x653e314c, {128, 66, 79}, 0);
+        host.now = sample.time;
+        advance(sample.frame - 1u);
+        const auto clock = clockState();
+        ++reads;
+        require(host.clockReads == reads && cursor == sample.elapsed && clock.delay == sample.delay &&
+                clock.previous == sample.time, "original elapsed word, clock gate or adaptive delay differs");
+    }
+
+    host.now = {58, 21, 7};
+    host.ui.setPaused(true);
+    advance(0xffff);
+    require(host.clockReads == reads && game.view().logicTick_ == 0xffff, "pause consumed clock input");
+    host.ui.setPaused(false);
+    advance(0xffff);
+    require(host.clockReads == reads + 1 && cursor == 119 && clockState().delay == 2,
+            "wrapped zero frame did not sample and increase delay");
+    advance(0x1000d);
+    require(host.clockReads == reads + 1 && cursor == 0xa55a, "off-cycle frame sampled the clock");
+    const auto state = game.snapshotOwned();
+    state->playerDead_ = true;
+    state->lives_ = 0;
+    state->reentryTimer_ = 1;
+    game.restoreFixture(*state);
+    game.updateWithControls({}, 0);
+    require(game.view().lives_ == -1 && clockState().delay == 8,
+            "player elimination did not add the independent six-unit delay");
+}
 }
 
 int main() {
@@ -190,5 +284,6 @@ int main() {
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
+    checkFrameClock(assets);
     std::cout << "gameplay_owned_fixture_api=ok complete_state_ticks=540 inactive_tails=1 rng=1 phase_order=1 live_fixture_copies=0\n";
 }

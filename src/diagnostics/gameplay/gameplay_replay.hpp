@@ -195,6 +195,7 @@ public:
     using GameplayOperations::spawnPortalMarker;
     using GameplayOperations::spawnTransientActor;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::state2EffectEntryFor;
     using GameplayOperations::state2VisualCursorFor;

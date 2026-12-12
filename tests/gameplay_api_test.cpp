@@ -1,7 +1,12 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
+#include "gameplay/damage_lane_memory.hpp"
+#include <algorithm>
+#include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 
 using namespace lezac;
@@ -115,6 +120,78 @@ void hiddenStateEquality() {
     require(actorA != actorB, "actor comparison omitted physical identity bindings");
 }
 
+struct FlameDigest {
+    uint64_t value = 0xcbf29ce484222325ULL;
+    void byte(uint8_t v) { value = (value ^ v) * 0x100000001b3ULL; }
+    void word(uint16_t v) {
+        byte(static_cast<uint8_t>(v));
+        byte(static_cast<uint8_t>(v >> 8));
+    }
+};
+
+void checkFlamePlanes(const resources::AssetCatalog& assets) {
+    std::ifstream input("tests/gameplay/flame_planes_original.txt");
+    require(input.good(), "missing original flame plane cases");
+    std::string name;
+    std::set<std::string> cases;
+    size_t differences = 0;
+    while (input >> name) {
+        require(cases.insert(name).second, "duplicate original flame case");
+        int dx, dy, tile, timer, glyph, origin;
+        uint16_t cell, word;
+        uint64_t expectedPlanes, expectedSlots;
+        require(static_cast<bool>(input >> std::dec >> cell >> dx >> dy >> tile >> word >> timer
+                                       >> glyph >> origin >> std::hex >> expectedPlanes >> expectedSlots),
+                "malformed original flame case");
+        require(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1, "invalid flame step");
+        for (int field : {tile, timer, glyph, origin})
+            require(field >= 0 && field <= 255, "invalid original flame byte");
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        auto& level = state.level_;
+        auto& map = state.mapPlaneMemory_;
+        level.width = 60;
+        level.height = 33;
+        map.beginLevel({}, {}, 1980);
+        level.tiles.assign(1980, 0);
+        level.wordLayer.assign(1980, 0);
+        const auto target = static_cast<uint16_t>(cell + dx + level.width * dy);
+        map.writeObject(cell, static_cast<uint8_t>(origin), level.tiles, level.wordLayer);
+        map.writeObject(target, static_cast<uint8_t>(tile), level.tiles, level.wordLayer);
+        map.writeWord(target, word, level.tiles, level.wordLayer);
+        auto& flames = state.flameRecords_;
+        flames.push_back({cell, static_cast<int8_t>(79 * dx), static_cast<int8_t>(79 * dy),
+                          static_cast<int8_t>(100 * dx), static_cast<int8_t>(100 * dy),
+                          static_cast<uint8_t>(timer), static_cast<uint8_t>(glyph), 5, 1, 0x1234});
+        replay.updateFlameRecords();
+
+        // Both views include the overlapping heap bytes, not just the visible level.
+        FlameDigest planes, slots;
+        for (int i = 0; i < 65536; ++i) planes.byte(map.readObject(i, level.tiles, level.wordLayer));
+        for (int i = 0; i < 32768; ++i) planes.word(map.readWord(i, level.tiles, level.wordLayer));
+        slots.word(static_cast<uint16_t>(flames.size()));
+        slots.word(static_cast<uint16_t>(state.debrisQueue_.size()));
+        slots.word(static_cast<uint16_t>(state.collapseQueue_.size()));
+        // Even when the last flame expires, the original retains its backing bytes.
+        for (size_t i = 0; i < std::max<size_t>(1, flames.size()); ++i) {
+            const auto& flame = flames.retainedSlot(i);
+            for (size_t j = 0; j < 11; ++j) slots.byte(flameLaneByte(flame, j));
+            slots.byte(flame.mass);
+        }
+        for (const auto& fragment : state.debrisQueue_)
+            for (size_t j = 0; j < 11; ++j) slots.byte(debrisLaneByte(fragment, j));
+        for (const auto& collapse : state.collapseQueue_)
+            for (size_t j = 0; j < 15; ++j) slots.byte(collapseLaneByte(collapse, j));
+        if (planes.value != expectedPlanes || slots.value != expectedSlots) {
+            ++differences;
+            std::cerr << name << ": planes=" << (planes.value == expectedPlanes)
+                      << " slots=" << (slots.value == expectedSlots) << '\n';
+        }
+    }
+    require(input.eof() && cases.size() == 32 && !differences, "original flame pass differs");
+}
+
 void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, int players) {
     Host liveHost(assets), replayHost(assets);
     GameSession live(liveHost.services());
@@ -173,7 +250,7 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
     static_assert(!std::is_copy_constructible_v<GameSession>);
     static_assert(!std::is_move_constructible_v<GameSession>);
     static_assert(!std::is_copy_assignable_v<GameSession>);
@@ -187,6 +264,12 @@ int main() {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::mapPlaneMemory_)>>);
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
+    if (argc == 2 && std::string_view(argv[1]) == "--flame-planes") {
+        checkFlamePlanes(assets);
+        std::cout << "flame_physical_planes=ok cases=32 natural_gameplay=0\n";
+        return 0;
+    }
+    require(argc == 1, "unexpected gameplay API test argument");
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);

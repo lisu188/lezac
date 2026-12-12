@@ -20,13 +20,12 @@ public:
     void reset() { levelIntro_ = {}; levelOutro_ = {}; }
     static LevelIntroPattern makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive);
     static LevelIntroPattern capturedLevelIntroPattern();
-    static std::vector<OutroLine> gameOverLines(bool italian, const std::array<uint32_t, 2>& scores);
-    void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now);
-    size_t visibleLevelIntroCharacters(uint32_t now) const;
+    static std::vector<TypingLine> gameOverLines(bool italian, const std::array<uint32_t, 2>& scores);
+    void beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian);
     bool introWaitingForKey(uint32_t now) const;
     void skipIntroTyping();
     void updateLevelIntro(uint32_t now);
-    std::vector<OutroLine> levelOutroLines(bool italian) const;
+    std::vector<TypingLine> levelOutroLines(bool italian) const;
     std::vector<OutroSegment> levelOutroSchedule(bool italian) const;
     void beginOutro(uint32_t now, int destroyedCount,
                     std::array<bool, 2> active, std::array<std::array<int, 4>, 2> bombCounts,

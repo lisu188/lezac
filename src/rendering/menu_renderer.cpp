@@ -242,7 +242,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
     if (menu.page == MenuPage::GameOver || menu.page == MenuPage::Records ||
         menu.page == MenuPage::NameEntry) {
         drawPatternBackground(menu.endScreenPattern);
-        std::vector<OutroLine> lines;
+        std::vector<TypingLine> lines;
         if (menu.page == MenuPage::GameOver) {
             lines = LevelFlow::gameOverLines(menu.italian, menu.scores);
         } else if (menu.page == MenuPage::NameEntry) {
@@ -276,8 +276,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
         std::vector<OutroSegment> segments;
         uint32_t settledElapsed = 0;
         for (size_t i = 0; i < lines.size(); ++i) {
-            const uint32_t duration = static_cast<uint32_t>(lines[i].text.size() + kLevelOutroColorSpan) *
-                                      kLevelIntroCharacterDelayMs;
+            const uint32_t duration = lines[i].durationMs();
             segments.push_back({0, duration, static_cast<int>(i), -1, true});
             settledElapsed = std::max(settledElapsed, duration);
         }
@@ -302,64 +301,46 @@ void GameRenderer::drawMenu(const MenuView& menu) {
     MenuPainter(canvas_, text_, assets_, presentation_, *this, menu).drawMenu();
 }
 
-void GameRenderer::drawLevelIntro(int levelIndex, const LevelIntroPattern& pattern,
-                    size_t visibleCharacters) {
+void GameRenderer::drawLevelIntro(const LevelIntroPattern& pattern, const TypingLine& caption, size_t steps) {
     drawPatternBackground(pattern);
-
-    const std::string caption = levelIntroCaption(levelIndex);
-    const size_t count = std::min(visibleCharacters, caption.size());
-    int x = kScreenW / 2 -
-            static_cast<int>(caption.size()) * kLevelIntroCellAdvance / 2;
-    for (size_t i = 0; i < count; ++i, x += kLevelIntroCellAdvance) {
-        const int glyphIndex = text_.fontGlyphIndex(caption[i], false);
-        if (glyphIndex < 0 ||
-            glyphIndex >= static_cast<int>(assets_.fontSprites().sprites.size())) {
-            continue;
-        }
-        const Sprite& glyph =
-            assets_.fontSprites().sprites[static_cast<size_t>(glyphIndex)];
-        text_.drawFontSprite(x - 1, kLevelIntroTextY - 1, glyph,
-                       argb(presentation_.palette(), 1), false);
-        text_.drawFontSprite(x, kLevelIntroTextY, glyph,
-                       argb(presentation_.palette(), 31), false);
-    }
+    drawTypedLine(caption, steps);
 }
 
 void GameRenderer::drawLevelOutro(const OutroView& outro) {
     if (!outro.active) return;
     const uint32_t elapsed = outro.elapsed;
-    const std::vector<OutroLine> lines = outro.lines;
-    const std::vector<OutroSegment> segs = outro.segments;
-    for (const OutroSegment& seg : segs) {
+    for (const OutroSegment& seg : outro.segments) {
         if (!seg.typing || seg.line < 0 || elapsed < seg.start) continue;
-        const OutroLine& line = lines[static_cast<size_t>(seg.line)];
-        const size_t steps = std::min(line.text.size() + kLevelOutroColorSpan,
-            static_cast<size_t>((elapsed - seg.start) / kLevelIntroCharacterDelayMs) + 1);
-        // Name entry spaces the small face at 11px; other 11px headlines use the large face.
-        const bool large = line.cell == 11 && !line.smallFont;
-        const int startX = kScreenW / 2 -
-                static_cast<int>(line.text.size()) * line.cell / 2;
-        // 146A pads both ends, recolors a five-column window, and paints a
-        // shadow only for its newest column. Replay the writes in native order.
-        for (size_t step = 0; step < steps; ++step) {
-            for (size_t column = 0; column < kLevelOutroColorSpan; ++column) {
-                const size_t paddedIndex = step + column;
-                if (paddedIndex < kLevelOutroColorSpan ||
-                    paddedIndex >= kLevelOutroColorSpan + line.text.size()) continue;
-                const size_t i = paddedIndex - kLevelOutroColorSpan;
-                const int x = startX + static_cast<int>(i) * line.cell;
-                const int glyphIndex = text_.fontGlyphIndex(line.text[i], large);
-                if (glyphIndex < 0 ||
-                    glyphIndex >= static_cast<int>(assets_.fontSprites().sprites.size())) {
-                    continue;
-                }
-                const Sprite& glyph = assets_.fontSprites().sprites[static_cast<size_t>(glyphIndex)];
-                if (column + 1 == kLevelOutroColorSpan && line.shadowColor != 0)
-                    text_.drawFontSprite(x - 1, line.y - 1, glyph,
-                        argb(presentation_.palette(), line.shadowColor), large);
-                text_.drawFontSprite(x, line.y, glyph,
-                    argb(presentation_.palette(), static_cast<uint8_t>(line.glyphColor - column)), large);
+        const auto& line = outro.lines[static_cast<size_t>(seg.line)];
+        drawTypedLine(line, line.stepsAt(elapsed - seg.start));
+    }
+}
+
+void GameRenderer::drawTypedLine(const TypingLine& line, size_t steps) {
+    // Intro and name entry use the small face even with 11px spacing.
+    const bool large = line.cell == 11 && !line.smallFont;
+    const int startX = kScreenW / 2 -
+            static_cast<int>(line.text.size()) * line.cell / 2;
+    // 146A pads both ends, recolors a five-column window, and paints a
+    // shadow only for its newest column. Replay the writes in native order.
+    for (size_t step = 0; step < steps; ++step) {
+        for (size_t column = 0; column < kTypingColorSpan; ++column) {
+            const size_t paddedIndex = step + column;
+            if (paddedIndex < kTypingColorSpan ||
+                paddedIndex >= kTypingColorSpan + line.text.size()) continue;
+            const size_t i = paddedIndex - kTypingColorSpan;
+            const int x = startX + static_cast<int>(i) * line.cell;
+            const int glyphIndex = text_.fontGlyphIndex(line.text[i], large);
+            if (glyphIndex < 0 ||
+                glyphIndex >= static_cast<int>(assets_.fontSprites().sprites.size())) {
+                continue;
             }
+            const Sprite& glyph = assets_.fontSprites().sprites[static_cast<size_t>(glyphIndex)];
+            if (column + 1 == kTypingColorSpan && line.shadowColor != 0)
+                text_.drawFontSprite(x - 1, line.y - 1, glyph,
+                    argb(presentation_.palette(), line.shadowColor), large);
+            text_.drawFontSprite(x, line.y, glyph,
+                argb(presentation_.palette(), static_cast<uint8_t>(line.glyphColor - column)), large);
         }
     }
 }

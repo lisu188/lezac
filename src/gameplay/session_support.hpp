@@ -103,7 +103,7 @@ using lezac::gameplay::originalState2VisualRow;
 using lezac::ui::LevelIntroPattern;
 using lezac::ui::MenuPage;
 using lezac::ui::EndReason;
-using lezac::ui::OutroLine;
+using lezac::ui::TypingLine;
 using lezac::ui::OutroSegment;
 using lezac::ui::levelIntroCaption;
 

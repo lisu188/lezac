@@ -4,6 +4,7 @@
 #include "core/frame_view_copy.hpp"
 #include "core/frame_world_raster.hpp"
 
+#include <algorithm>
 #include <variant>
 #include <type_traits>
 
@@ -16,6 +17,7 @@ struct FrameRenderSnapshot {
     uint64_t dispatchedInstructions=0,transferredWords=0;
     std::variant<std::monostate,FrameCameraSnapshot,FrameWorldRasterSnapshot,FrameViewCopySnapshot> callee;
     FrameRenderOutcome outcome=FrameRenderOutcome::Running;
+    uint64_t normalCoreCredits = 0;
     bool operator==(const FrameRenderSnapshot&) const = default;
 };
 
@@ -31,18 +33,43 @@ public:
     const FrameRenderSnapshot& snapshot() const noexcept {return state_;}
     bool finished() const noexcept {return state_.outcome!=FrameRenderOutcome::Running;}
     bool returned() const noexcept {return state_.outcome==FrameRenderOutcome::Returned;}
-    uint64_t advance(uint64_t budget,const TimerIrqBus& bus,const CopyBudget& copies) {
-        uint64_t used=0;
-        while(used<budget && !finished()) {
-            instruction(bus,copies);++used;++state_.dispatchedInstructions;
-            if(std::holds_alternative<std::monostate>(state_.callee) &&
-                    state_.registers.cs==state_.gameSegment && state_.registers.ip==0x7a57)
-                state_.outcome=FrameRenderOutcome::Returned;
+    uint64_t advance(uint64_t budget, const TimerIrqBus& bus, const CopyBudget& copies) {
+        uint64_t used = 0;
+        while (used < budget && !finished()) {
+            dispatch(bus, copies);
+            ++used;
         }
         return used;
     }
+
+    // Render work only: a device queue yield or an interrupt is charged by
+    // the outer clock, never by the suspended camera, raster or view copy.
+    uint64_t advanceWork(uint64_t credits, const TimerIrqBus& bus) {
+        uint64_t remaining = credits;
+        const CopyBudget grant = [&remaining](uint16_t requested) {
+            return static_cast<uint16_t>(std::min<uint64_t>(requested, remaining));
+        };
+        while (remaining && !finished()) remaining -= dispatch(bus, grant);
+        return credits - remaining;
+    }
+
 private:
     FrameRenderSnapshot state_;
+
+    uint64_t dispatch(const TimerIrqBus& bus, const CopyBudget& copies) {
+        const auto before = state_.transferredWords;
+        instruction(bus, copies);
+        ++state_.dispatchedInstructions;
+        // A nonempty REP MOVSW refunds its decode credit and pays per word.
+        // Partial grants must not add another decode cost on resumption.
+        const auto charge = std::max<uint64_t>(1, state_.transferredWords - before);
+        state_.normalCoreCredits += charge;
+        if (std::holds_alternative<std::monostate>(state_.callee) &&
+            state_.registers.cs == state_.gameSegment && state_.registers.ip == 0x7a57)
+            state_.outcome = FrameRenderOutcome::Returned;
+        return charge;
+    }
+
     void compareByte(uint8_t value) {
         state_.registers.flags=(state_.registers.flags&~uint32_t{0x8d5}) |
             (value==0?0x40u:0u)|(value&0x80?0x80u:0u)|

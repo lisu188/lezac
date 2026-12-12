@@ -17,6 +17,8 @@ struct WorldRasterWork {
     uint64_t dispatchedInstructions = 0;
     uint64_t transferredWords = 0;
     bool physicalVisuals = false;
+    uint64_t normalCoreCredits = 0;
+    uint64_t completedDraws = 0;
 };
 
 // Persistent driver storage. Live level planes and physical actor visuals are

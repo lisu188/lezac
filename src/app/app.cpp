@@ -369,6 +369,7 @@ public:
         uint32_t tick = 0;
         std::vector<std::string> events;
         bool completionObserved = false, level2Playable = false;
+        uint64_t rasterDrawsAtInput = 0;
         auto checkpoint = [&](const char* phase, bool frame) {
             const uint64_t checkpointSequence = sequence++;
             if (scoutStartTick != 0 && tick < scoutStartTick) return;
@@ -381,6 +382,15 @@ public:
                 (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
+            }
+            if (campaign && std::string_view(phase) == "present") {
+                const auto& work = gameRenderer_.lastCompletedWorldRasterWork();
+                if (work.completedDraws != rasterDrawsAtInput) {
+                    row["raster_work"] = trace::object({
+                        {"dispatches", std::to_string(work.dispatchedInstructions)},
+                        {"words", std::to_string(work.transferredWords)},
+                        {"credits", std::to_string(work.normalCoreCredits)}});
+                }
             }
             if (frame) {
                 ++retainedFrames;
@@ -447,6 +457,7 @@ public:
                 processEvents(running);
                 if (!running) throw std::runtime_error("level1 replay quit before route end");
                 checkpoint("input", false);
+                if (campaign) rasterDrawsAtInput = gameRenderer_.lastCompletedWorldRasterWork().completedDraws;
                 tickAndPresent(static_cast<float>(route.stepUs) / 1000000.0f, [&] { checkpoint("present", true); });
                 completionObserved = completionObserved || (levelIndex_ == 0 && levelFlow_.outro().active);
                 level2Playable = level2Playable || (completionObserved && levelIndex_ == 1 && !ui_.snapshot().menu && !ui_.snapshot().paused && !levelFlow_.intro().active && !levelFlow_.outro().active);

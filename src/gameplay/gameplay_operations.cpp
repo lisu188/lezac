@@ -2750,8 +2750,9 @@ std::vector<std::array<int, 2>> GameplayOperations::explosionTilesFor(const Bomb
 
 void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
         if (debugBombExpiryObserver_) debugBombExpiryObserver_(bomb, "before_explosion");
-        if (explosionVisualType(bomb.type) > 1) cameraShakeTicks_ = 2;  // 1000:4164
-        int visualType = explosionVisualType(bomb.type);
+        const int visualType = explosionVisualType(bomb.type);
+        if (visualType > 1) cameraShakeTicks_ = 2;  // 1000:4164
+        if (visualType == 4) presentation_.requestSuperFlash();
         int ticks = explosionEffectTicks(visualType);
         ExplosionEffect effect;
         effect.x = bomb.x;

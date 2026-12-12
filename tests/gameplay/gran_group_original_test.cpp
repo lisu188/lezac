@@ -1,5 +1,6 @@
 #include "gameplay/actor_slots.hpp"
 
+#include <bit>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -47,6 +48,47 @@ template<class Function> void rejected(Function action) {
     bool threw=false;
     try { action(); } catch (const std::exception&) { threw=true; }
     require(threw,"Invalid GRAN operation was accepted");
+}
+void checkResourceLayout(const std::vector<uint8_t>& bytes) {
+    using resources::GranLayout;
+    require(GranLayout::hasLevel7Shape(bytes), "Wrong shipped GRAN shape");
+    const GranLayout layout(bytes);
+    constexpr std::array<GranLayout::Visual, 7> visuals{{
+        {46, 38, 10}, {46, 42, 4}, {45, -7, 10}, {45, -12, 16},
+        {40, 0, 0}, {42, -8, 18}, {43, 39, 17}
+    }};
+    constexpr std::array<uint8_t, 7> order{4, 5, 6, 3, 2, 1, 0};
+    require(layout.actorCount() == visuals.size() && layout.linkCount() == 6, "Wrong table counts");
+    for (size_t i = 0; i < visuals.size(); ++i) {
+        require(layout.visual(i) == visuals[i], "Wrong sprite or signed visual offset");
+        require(layout.actor(i)[1] == order[i], "Actor-to-visual order differs");
+    }
+    for (size_t i = 0; i < layout.linkCount(); ++i) {
+        const auto& link = layout.link(i);
+        require(link[0] == order[0] && link[1] == order[i + 1], "Wrong unrebased link");
+    }
+
+    for (size_t size = 0; size < bytes.size(); ++size) {
+        const std::vector<uint8_t> prefix(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(size));
+        require(!GranLayout::hasLevel7Shape(prefix), "Truncated file passed the level gate");
+        rejected([&] { GranLayout invalid(prefix); });
+    }
+    for (const size_t index : {0u, 302u}) {
+        auto wrong = bytes;
+        ++wrong[index];
+        require(!GranLayout::hasLevel7Shape(wrong), "Bad count passed the level gate");
+        rejected([&] { GranLayout invalid(wrong); });
+    }
+
+    // One actor, one sprite, signed WORD extrema, no links. The generic
+    // loader can read this even though the shipped Level 7 gate rejects it.
+    std::vector<uint8_t> single(39, 0);
+    single[0] = 1;
+    single.insert(single.end(), {8, 0, 0x80, 0xff, 0x7f, 0});
+    require(!GranLayout::hasLevel7Shape(single), "Non-shipped layout passed the level gate");
+    const GranLayout small(single);
+    require(small.actorCount() == 1 && small.linkCount() == 0 &&
+            small.visual(0) == GranLayout::Visual{8, -32768, 32767}, "Signed offset extrema differ");
 }
 template<class DescriptorLookup,class AnimationRange>
 void rejectionControls(const std::vector<uint8_t>& gran,const gameplay::GranGroup& group,
@@ -121,6 +163,7 @@ int main(int argc,char** argv) {
         require(argc==3,"Expected GRAN original fixture and source root");
         const std::string root=argv[2];
         const auto gran=read(root+"/GRAN.MST"),exe=read(root+"/LEZAC.EXE");
+        checkResourceLayout(gran);
         gameplay::GranGroup group(gran);
         Reader sprites{read(root+"/PROVA.SPR")};
         const auto count=sprites.number(1);

@@ -421,7 +421,7 @@ void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::
                 ++host.milliseconds;
                 game.onUiKey(ui::Key::Return, running);
                 host.milliseconds = start + 405 - 1;
-                require(game.menuRenderView().endTextElapsed == 404, "mid-delay key changed the frame early");
+                require(game.menuRenderView().endTextElapsed == 404u, "mid-delay key changed the frame early");
             }
         }
         output.close();

@@ -2521,7 +2521,7 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:lezac_cpp> --debug-buffered-menu-repeat)
     set_tests_properties(buffered_menu_repeat_dummy PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1")
+        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2")
 
     foreach(render_mode IN ITEMS single split)
         if(render_mode STREQUAL "single")

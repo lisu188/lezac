@@ -15061,6 +15061,59 @@ public:
         if (ui_.snapshot().menu || !levelFlow_.intro().active || playerCount_ != 1)
             throw std::runtime_error("queued typing skip lost still-held Alt accumulation");
         levelFlow_.restoreIntro({});
+        // Exercise SDL filtering, not just the domain-key dispatcher. Holding
+        // Return must be able to skip later lines and then acknowledge the page.
+        ui_.setItalian(true);
+        uiActions().clearScores();
+        lezac::resources::Record cutoff{};
+        cutoff.score = 1;
+        recordStore_.replaceRecords(std::vector<lezac::resources::Record>(7, cutoff));
+        const auto delay = ui_.levelTypingDelay().ms();
+        int ignoredModifiers = 0;
+        int repeatedSkips = 0;
+        int acknowledgements = 0;
+        for (const auto reason : {EndReason::GameOver, EndReason::CompletedGame}) {
+            const bool victory = reason == EndReason::CompletedGame;
+            const auto page = victory ? MenuPage::CompletedGame : MenuPage::GameOver;
+            beginEndRun(reason);
+            for (const auto key : {SDLK_LSHIFT, SDLK_RCTRL, SDLK_CAPSLOCK, SDLK_LGUI}) {
+                pushKeyDown(key);
+                pushKeyDown(key, true);
+            }
+            processEvents(running);
+            replayMilliseconds_ += delay;
+            if (levelFlow_.endTextElapsed(presentationMilliseconds()) == delay) ++ignoredModifiers;
+
+            beginEndRun(reason);
+            pushKeyDown(SDLK_RETURN);
+            processEvents(running);
+            replayMilliseconds_ += delay;
+            const uint32_t first = victory ? 18u : 14u;
+            if (levelFlow_.endTextElapsed(presentationMilliseconds()) != first * delay)
+                throw std::runtime_error("initial end-page Return did not skip just one line");
+            // Later repeats arrive after the initial skip, while the next
+            // line is still typing. Check each resulting boundary separately.
+            const auto repeat = [&](uint32_t expectedSteps) {
+                replayMilliseconds_ += 5 * delay;
+                pushKeyDown(SDLK_RETURN, true);
+                processEvents(running);
+                replayMilliseconds_ += delay;
+                if (ui_.snapshot().page == page &&
+                    levelFlow_.endTextElapsed(presentationMilliseconds()) == expectedSteps * delay)
+                    ++repeatedSkips;
+            };
+            if (victory) repeat(46);
+            repeat(victory ? 67u : 35u);
+            inspectRenderedFrame(victory ? "buffered-victory" : "buffered-game-over");
+            pushKeyDown(SDLK_RETURN, true);
+            processEvents(running);
+            if (running && ui_.snapshot().page == MenuPage::Main &&
+                !levelFlow_.endTextElapsed(presentationMilliseconds())) ++acknowledgements;
+        }
+        if (ignoredModifiers != 2 || repeatedSkips != 3 || acknowledgements != 2)
+            throw std::runtime_error("end-page SDL modifiers ignored=" + std::to_string(ignoredModifiers) +
+                " repeated skips=" + std::to_string(repeatedSkips) +
+                " acknowledgements=" + std::to_string(acknowledgements));
         ui_.setMenu(true);
         ui_.beginMainMenu(0);
         pushKeyDown(SDLK_ESCAPE, true);
@@ -15073,7 +15126,7 @@ public:
         replayClockEnabled_ = false;
         std::cout << "buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1"
                   << " modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1"
-                  << " queued_alt_release_consumed=1 pending_alt_preserved=1\n";
+                  << " queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2\n";
     }
 
     void debugHeldFireLive(const std::string& outDir, SDL_Keycode observedKey = SDLK_n) {
@@ -29154,7 +29207,10 @@ void initSdl() {
     }
 
     bool usesBufferedMenuInput() const {
-        return (ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main) || levelFlow_.intro().active;
+        const auto& state = ui_.snapshot();
+        return levelFlow_.intro().active ||
+               (state.menu && (state.page == MenuPage::Main || state.page == MenuPage::GameOver ||
+                               state.page == MenuPage::CompletedGame));
     }
 
     void flushBufferedMenuKeys() {

@@ -1,12 +1,12 @@
 #pragma once
 #include "gameplay/session_support.hpp"
+#include "sound/playback_timeline.hpp"
 
 namespace lezac::gameplay {
 using namespace detail;
 struct GameplayFixture {
     bool clockedSoundEnabled_ = false;
-    uint32_t soundClockMilliseconds_ = 0;
-    uint32_t soundSampleRemainder_ = 0;
+    sound::PlaybackTimeline soundTimeline_{};
     Level level_;
     int levelIndex_ = 0;
     int playerCount_ = 1;
@@ -95,8 +95,7 @@ struct GameplayFixture {
 };
 struct GameplayView {
     const decltype(GameplayFixture::clockedSoundEnabled_)& clockedSoundEnabled_;
-    const decltype(GameplayFixture::soundClockMilliseconds_)& soundClockMilliseconds_;
-    const decltype(GameplayFixture::soundSampleRemainder_)& soundSampleRemainder_;
+    const decltype(GameplayFixture::soundTimeline_)& soundTimeline_;
     const decltype(GameplayFixture::level_)& level_;
     const decltype(GameplayFixture::levelIndex_)& levelIndex_;
     const decltype(GameplayFixture::playerCount_)& playerCount_;

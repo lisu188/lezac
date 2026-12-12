@@ -17,18 +17,19 @@ def check(app, cmake):
     live = mask_cpp(raw)
     required = (
         'if (stallAtDeadline && !stalled)', 'SDL_Delay(850);',
-        'return SDL_GetTicks() - start >= 600;',
-        'start = soundClockMilliseconds_;',
-        'initialRemainder = soundSampleRemainder_;',
+        'return soundTime() - start >= std::chrono::milliseconds{600};',
+        'start = soundTimeline_.lastService();',
+        'initialRemainder = soundTimeline_.sampleRemainder();',
         'initialClock = sound_.clockState();',
-        'const uint32_t elapsed = soundClockMilliseconds_ - start;',
-        '(uint64_t{elapsed} * kAudioSampleRate + initialRemainder) / 1000',
+        'const auto serviced = soundTimeline_.lastService();',
+        'const auto elapsed = serviced - start;',
+        '(static_cast<uint64_t>(elapsed.count()) * kAudioSampleRate + initialRemainder) / 1000000',
         'initialClock.pitAccumulator +',
         'advancedSamples * lezac::sound::kPitClockRate',
         'uint64_t{kAudioSampleRate} * lezac::sound::kBiosTimerDivisor',
-        'elapsed < 600',
-        'uint32_t{soundClockMilliseconds_ - beforeFinalService} >',
-        'uint32_t{afterFinalService - beforeFinalService}',
+        'elapsed < std::chrono::milliseconds{600}',
+        'serviced < beforeFinalService',
+        'serviced > afterFinalService',
         'state.renderedSamples != initialClock.renderedSamples + advancedSamples',
         'state.interrupts != initialClock.interrupts + scaledPit / threshold',
         'state.pitAccumulator != scaledPit % threshold',
@@ -37,9 +38,9 @@ def check(app, cmake):
         if snippet not in live:
             raise RuntimeError('missing deadline contract: ' + snippet)
     final_service = (
-        '        const uint32_t beforeFinalService = SDL_GetTicks();\n'
+        '        const auto beforeFinalService = soundTime();\n'
         '        serviceSoundClock();\n'
-        '        const uint32_t afterFinalService = SDL_GetTicks();'
+        '        const auto afterFinalService = soundTime();'
     )
     if final_service not in live or live.index(final_service) < live.index('runInteractive('):
         raise RuntimeError('missing bracketed final service')
@@ -63,19 +64,19 @@ def main():
     cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
     check(app, cmake)
     mutations = (
-        (app.replace('        serviceSoundClock();\n        const uint32_t afterFinalService',
-                     '        const uint32_t afterFinalService', 1), cmake),
-        (app.replace('const uint32_t elapsed = soundClockMilliseconds_ - start;',
-                     'const uint32_t elapsed = 600;', 1), cmake),
-        (app.replace('+ initialRemainder) / 1000', ') / 1000', 1), cmake),
+        (app.replace('        serviceSoundClock();\n        const auto afterFinalService',
+                     '        const auto afterFinalService', 1), cmake),
+        (app.replace('const auto elapsed = serviced - start;',
+                     'const auto elapsed = std::chrono::milliseconds{600};', 1), cmake),
+        (app.replace('+ initialRemainder) / 1000000', ') / 1000000', 1), cmake),
         (app.replace('initialClock.pitAccumulator +', 'uint64_t{0} +', 1), cmake),
         (app.replace('state.renderedSamples != initialClock.renderedSamples + advancedSamples',
                      'state.renderedSamples < 12000', 1), cmake),
         (app.replace('state.interrupts != initialClock.interrupts + scaledPit / threshold',
                      'state.interrupts < 10', 1), cmake),
         (app.replace('state.pitAccumulator != scaledPit % threshold', 'false', 1), cmake),
-        (app.replace('uint32_t{soundClockMilliseconds_ - beforeFinalService} >',
-                     'uint32_t{0} >', 1), cmake),
+        (app.replace('serviced < beforeFinalService',
+                     'false', 1), cmake),
         (app.replace('SDL_Delay(850);', 'SDL_Delay(1);', 1), cmake),
         (app.replace('SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);', ';'), cmake),
         (app, cmake.replace('NAME clocked_sound_live_${clock_state}_stalled',

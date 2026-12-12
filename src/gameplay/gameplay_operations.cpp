@@ -322,18 +322,12 @@ void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int 
 
 void GameplayOperations::startClockedSound() {
         clockedSoundEnabled_ = true;
-        soundClockMilliseconds_ = presentationMilliseconds();
-        soundSampleRemainder_ = 0;
+        soundTimeline_ = sound::PlaybackTimeline{services_.soundTime()};
     }
 
 void GameplayOperations::serviceSoundClock() {
         if (!clockedSoundEnabled_) return;
-        const uint32_t now = presentationMilliseconds();
-        const uint32_t elapsed = now - soundClockMilliseconds_;
-        soundClockMilliseconds_ = now;
-        const uint64_t scaled = uint64_t{elapsed} * kAudioSampleRate + soundSampleRemainder_;
-        soundSampleRemainder_ = static_cast<uint32_t>(scaled % 1000);
-        const uint64_t remaining = scaled / 1000;
+        const uint64_t remaining = soundTimeline_.advanceTo(services_.soundTime());
         if (remaining > lezac::sound::kMaximumClockedTailSamples) {
             audioOutput_.discardClockedSamples();
         }

@@ -3129,7 +3129,8 @@ void GameplayOperations::blendDebrisImpactLane(int target, uint16_t word, int& v
         lezac::gameplay::writeDamageLaneWord(memory, 0x659a, static_cast<uint16_t>(target * 2));
         uint8_t seededClass = 0;
         lezac::gameplay::blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,
-            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {&services_.forwardDebrisObserver, ForwardDebrisWrite::Caller::Fragment});
     }
 
 void GameplayOperations::explode(const Bomb& bomb) {
@@ -3651,7 +3652,8 @@ void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>&
         // The helper's SS seed-class local survives every contact in this call.
         uint8_t seededClass = 0;
         const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),
-            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {&services_.forwardDebrisObserver, ForwardDebrisWrite::Caller::Collapse});
         if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);
     }
 

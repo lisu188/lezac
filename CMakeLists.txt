@@ -8407,6 +8407,13 @@ if(BUILD_TESTING)
         set_tests_properties(natural_debris_phase_fixture PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
+        add_test(NAME natural_forward_debris_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_forward_debris.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_forward_debris_out)
+        set_tests_properties(natural_forward_debris_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 240 LABELS "level1;level2;original;fullframe;natural-route"
+            PASS_REGULAR_EXPRESSION "^natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 whole_game_claim=0")
         add_test(NAME natural_campaign_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_campaign.py replay

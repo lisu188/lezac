@@ -29,6 +29,7 @@ struct GameplayServices {
     std::function<void(uint8_t)>& deathGateObserver;
     std::function<void(uint8_t, uint8_t)>& healthWriteObserver;
     std::function<void(const char*)>& reentryObserver;
+    ForwardDebrisObserver& forwardDebrisObserver;
 };
 namespace detail {
 class GameplayOperations {

@@ -147,7 +147,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, Campaign };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, Campaign, CampaignContacts };
 
 class App {
     GameplayServices gameplayServices() {
@@ -156,7 +156,7 @@ class App {
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
-                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_};
+                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugForwardDebrisObserver_};
     }
     template<class Function>
     decltype(auto) withGameplay(Function&& function) {
@@ -257,7 +257,8 @@ public:
                            bool captureResultReels = false, bool captureResultTyping = false,
                            uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
-        const bool campaign = detail == ReplayDetail::Campaign;
+        const bool captureContacts = detail == ReplayDetail::CampaignContacts;
+        const bool campaign = detail == ReplayDetail::Campaign || captureContacts;
         const bool captureOwnedActors = campaign || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
         const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
@@ -367,6 +368,7 @@ public:
         uint64_t retainedCheckpoints = 0;
         uint32_t retainedFrames = 0;
         uint32_t tick = 0;
+        std::ofstream contacts;
         std::vector<std::string> events;
         bool completionObserved = false, level2Playable = false;
         auto checkpoint = [&](const char* phase, bool frame) {
@@ -410,6 +412,17 @@ public:
             draw();
             checkpoint("initial", true);
             debugActorPassObserver_ = [&] { checkpoint("after_nonplayers", false); };
+            if (captureContacts) {
+                contacts.exceptions(std::ios::failbit | std::ios::badbit);
+                contacts.open(joinPath(outDir, "forward_debris.jsonl"), std::ios::binary);
+                debugForwardDebrisObserver_ = [&](const ForwardDebrisWrite& w) {
+                    if (tick < scoutStartTick) return;
+                    contacts << trace::numbers({tick, gameplayView().logicTick_ & 0xffffu,
+                        w.caller == ForwardDebrisWrite::Caller::Collapse, w.incoming, w.ownWeight,
+                        w.cell, w.initialBound, w.liveBound, w.slot, w.previous,
+                        w.numerator, w.divisor, w.stored}) << '\n';
+                };
+            }
             const std::map<std::string, SDL_Keycode> keycodes{{"1", SDLK_1}, {"2", SDLK_2},
                 {"return", SDLK_RETURN}, {"escape", SDLK_ESCAPE}, {"l", SDLK_l}, {"s", SDLK_s},
                 {"e", SDLK_e}, {"r", SDLK_r}, {"p", SDLK_p}, {"z", SDLK_z}, {"x", SDLK_x},
@@ -480,7 +493,9 @@ public:
                     {"samples", std::to_string(resultSamples)}, {"original_fidelity_claim", "false"}}) << '\n';
                 results.flush();
             }
+            if (captureContacts) contacts.close();
         } catch (...) {
+            debugForwardDebrisObserver_ = {};
             debugResultTypingObserver_ = {};
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
@@ -491,6 +506,7 @@ public:
             recordStore_.setPath(oldRecordPath);
             throw;
         }
+        debugForwardDebrisObserver_ = {};
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
         debugResultReelObserver_ = {};
@@ -28896,6 +28912,7 @@ private:
     std::function<void(uint8_t)> debugDeathGateObserver_;
     std::function<void(uint8_t, uint8_t)> debugPlayerHealthWriteObserver_;
     std::function<void(const char*)> debugReentryBoundaryObserver_;
+    ForwardDebrisObserver debugForwardDebrisObserver_;
 
 
 
@@ -30149,12 +30166,14 @@ int lezac::app::runApplication(int argc, char** argv) {
         App app;
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
-            if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||
+            const bool contacts = argc == 8 && std::string_view(argv[7]) == "--forward-debris";
+            if ((!contacts && argc != 7) || std::string_view(argv[5]) != "--original-intro-wait" ||
                 std::string_view(argv[6]) != "--result-reels")
-                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels");
+                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels [--forward-debris]");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
             if (!first) throw std::runtime_error("campaign scout start must be positive");
-            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign);
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first,
+                contacts ? ReplayDetail::CampaignContacts : ReplayDetail::Campaign);
             return 0;
         }
         // Direct seeded records in historical diagnostics are not constructors.

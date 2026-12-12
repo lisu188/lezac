@@ -1,12 +1,31 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 
 namespace lezac::gameplay {
 
 enum class DamageLaneSeed { Failed, Collapse, Debris };
+
+struct ForwardDebrisWrite {
+    enum class Caller { Fragment, Collapse };
+    Caller caller;
+    int incoming;
+    uint8_t ownWeight;
+    uint16_t cell, initialBound, liveBound, slot;
+    int previous;
+    int64_t numerator;
+    uint16_t divisor;
+    int stored;
+};
+
+using ForwardDebrisObserver = std::function<void(const ForwardDebrisWrite&)>;
+struct ForwardDebrisTrace {
+    const ForwardDebrisObserver* observer = nullptr;
+    ForwardDebrisWrite::Caller caller = ForwardDebrisWrite::Caller::Fragment;
+};
 
 // Memory exposes byte reads/writes in the original 16-bit DS address space.
 template <typename Memory>
@@ -60,7 +79,9 @@ inline int damageLaneSignedByte(uint8_t byte) {
 // 1000:3BB2 / 3D46. Seeding must update the same memory view before returning.
 template <typename Memory, typename Seed>
 std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, uint8_t ownWeight,
-                                           bool reverse, Seed&& seed) {
+                                           bool reverse, Seed&& seed, ForwardDebrisTrace trace = {}) {
+    const bool observe = !reverse && trace.observer && *trace.observer;
+    const uint16_t initialBound = observe ? damageLaneWord(memory, 0x207e) : 0;
     uint16_t weight = ownWeight;
     uint32_t sum = static_cast<uint32_t>(damageLaneSignedByte(incoming) * ownWeight);
     const uint16_t contacts = damageLaneWord(memory, 0x2078);
@@ -104,15 +125,32 @@ std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, ui
     const uint16_t targets = damageLaneWord(memory, 0x2078);
     for (uint32_t index = 1; index <= targets; ++index) {
         const uint16_t tag = damageLaneWord(memory, static_cast<uint16_t>(0x65d4 + 2 * index));
-        memory.write(damageLaneWriteAddress(tag, reverse), phase);
+        const auto address = damageLaneWriteAddress(tag, reverse);
+        std::optional<ForwardDebrisWrite> event;
+        if (observe && tag >= 0x4e20) {
+            // 3D2D writes the resolved slot, which may have just been seeded.
+            const auto slot = static_cast<uint16_t>(tag - 0x4e20);
+            const auto bound = damageLaneWord(memory, 0x207e);
+            if (slot < 200 || slot > bound || bound > 1600)
+                throw std::runtime_error("forward debris trace requires a live target");
+            const auto offset = damageLaneWord(memory, static_cast<uint16_t>(0x6598 + 2 * index));
+            event = ForwardDebrisWrite{trace.caller, damageLaneSignedByte(incoming), ownWeight,
+                static_cast<uint16_t>(offset / 2), initialBound, bound, slot,
+                damageLaneSignedByte(memory.read(address)), signedSum, weight, 0};
+        }
+        memory.write(address, phase);
+        if (event) {
+            event->stored = damageLaneSignedByte(memory.read(address));
+            (*trace.observer)(*event);
+        }
     }
     return phase;
 }
 
 template <typename Memory, typename Seed>
 void blendDamageLaneBytes(Memory& memory, uint16_t caller, uint8_t ownWeight,
-                          bool reverse, Seed&& seed) {
-    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed);
+                          bool reverse, Seed&& seed, ForwardDebrisTrace trace = {}) {
+    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed, trace);
     if (phase) memory.write(caller, *phase);
 }
 

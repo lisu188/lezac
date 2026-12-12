@@ -689,7 +689,7 @@ does not establish natural campaign/level completion, ordinary starting
 reserves, physical keyboard input or actual VGA/HUD fidelity.
 
 - `natural_forward_debris_writeback_3d2d` — natural forward debris writeback
-  at `1000:3D2D`. **Now OBSERVED; the blend formula remains open.**
+  at `1000:3D2D`. **Observed, including bounded natural arithmetic evidence.**
   This item was recorded as blocked because `3D2D` is an intra-frame staging
   write that tick-locked sampling cannot see. That reasoning was incomplete:
   `3D2D` writes `debris[0x0B*(tag-0x4E20) + 4] = result`, the STRUCK record's
@@ -718,9 +718,14 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   newest-record matching, bounce-before-blend order and same-tick seeding.
   The production mover implements that bounded path. The historical trace's
   `port_models_blend=0` header is preserved as capture-time metadata; its
-  diagnostic now reports the current implementation separately. The open
-  item remains pending a complete natural-route comparison, not a missing
-  single-target arithmetic implementation.
+  diagnostic now reports the current implementation separately.
+  A [separate natural two-player comparison](natural_forward_debris.md)
+  directly observes all 219 forward fragment writes on a Level 1 to Level 2
+  route, including live bounds, signed division and destination readback.
+  Both the ordered event stream and 585 RGB frames match the original.
+  The original three historical events still lack their inputs, and the
+  new trace has only single-contact calls. This does not close the general
+  collision or whole-game fidelity question.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
   playback semantics around `1000:3a56..4d3b`
 - `actor_update_original_contact_semantics` — original contact

@@ -10,6 +10,8 @@ struct PlayerFireLatches {
     bool first = false;
     bool second = false;
 
+    constexpr bool operator==(const PlayerFireLatches&) const = default;
+
     constexpr bool& forPlayer(int player) noexcept {
         return player == 2 ? second : first;
     }

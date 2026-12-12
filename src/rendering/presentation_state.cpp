@@ -142,11 +142,7 @@ void PresentationState::updateRedPalette(uint16_t frame) {
 void PresentationState::resetHudObjectivesForLevel() {
     // 2AFF..2BD2 reset objectives before the intro without clearing fade entries.
     hudPaletteQueue_.count = 0;
-    hudPreviousCollected_ = 20000;
-    hudPreviousDestruction_ = 200;
-    hudDestructionPercent_ = 0;
-    hudBonusComplete_ = false;
-    hudDestructionComplete_ = false;
+    objectives_ = {};
 }
 
 void PresentationState::resetHudForLevel() {
@@ -170,39 +166,9 @@ void PresentationState::beginOriginalPlay(bool fromMenu) {
 
 void PresentationState::prepareHudObjectives(uint16_t frame, int collected, int destructionPercent,
                                              int requiredBonus, int requiredDestruction, const HudWordWriter& writeShared) {
-    collected = static_cast<uint16_t>(collected);
-    if ((frame % 30) == 0) hudDestructionPercent_ = static_cast<uint8_t>(destructionPercent);
-    // 79E8 calls 3184 only when an objective display is dirty.
-    if (collected == hudPreviousCollected_ && hudDestructionPercent_ == hudPreviousDestruction_) return;
-    // 319B seeds DS:2072; 3169 moves left after each of the two digits.
-    uint16_t cursor = 0xd028;
-    if (writeShared) writeShared(cursor);
-    const auto advanceDigits = [&] {
-        for (int digit = 0; digit < 2; ++digit) {
-            cursor = static_cast<uint16_t>(cursor - 9);
-            if (writeShared) writeShared(cursor);
-        }
-    };
-    if (collected != hudPreviousCollected_) {
-        hudPreviousCollected_ = collected;
-        hudPaletteQueue_.request(245, {63, 63, 63}, {1, 1, 41});
-        if (core::hudBonusRemaining(static_cast<uint16_t>(requiredBonus), static_cast<uint16_t>(collected)) == 0)
-            hudBonusComplete_ = true;
-        advanceDigits();
-    }
-    if (hudDestructionPercent_ != hudPreviousDestruction_) {
-        hudPreviousDestruction_ = hudDestructionPercent_;
-        hudPaletteQueue_.request(246, {63, 63, 63}, {1, 1, 41});
-        cursor = 0xe428;
-        if (writeShared) writeShared(cursor);
-        if (core::hudDestructionRemaining(static_cast<uint8_t>(requiredDestruction),
-                                         static_cast<uint8_t>(hudDestructionPercent_)) == 0)
-            hudDestructionComplete_ = true;
-        advanceDigits();
-    }
-    // 325B requests the shared border whenever that dirty-only helper runs.
-    if (hudBonusComplete_ && hudDestructionComplete_)
-        hudPaletteQueue_.request(224, {63, 63, 63}, {1, 1, 41});
+    objectives_.prepare(frame, static_cast<uint16_t>(collected), static_cast<uint8_t>(destructionPercent),
+                        static_cast<uint16_t>(requiredBonus), static_cast<uint8_t>(requiredDestruction),
+                        hudPaletteQueue_, writeShared);
 }
 
 void PresentationState::updateHudScores(int playerCount, const std::array<uint32_t, 2>& scores,
@@ -313,9 +279,10 @@ void PresentationState::writeBackdropPrefix(const std::vector<uint8_t>& bytes) {
 
 PresentationSnapshot PresentationState::snapshot() const {
     return {palette_, backdropBuffer_, backdropPitch_, redPalettePhase_, backdropHeapPadding_, backdropMapTileCount_,
-            initialPalette_, hudScores_, hudEnergy_, hudAmmoPanels_, hudPaletteQueue_, hudColumnReady_, hudPreviousCollected_,
-            hudPreviousDestruction_, hudDestructionPercent_, originalPlayInitialized_,
-            hudBonusComplete_, hudDestructionComplete_, outroBackdrop_, outroIndices_, outroIndexedPixels_};
+            initialPalette_, hudScores_, hudEnergy_, hudAmmoPanels_, hudPaletteQueue_, hudColumnReady_,
+            objectives_.previousCollected, objectives_.previousDestruction, objectives_.destructionPercent,
+            originalPlayInitialized_, objectives_.bonusComplete, objectives_.destructionComplete,
+            outroBackdrop_, outroIndices_, outroIndexedPixels_};
 }
 
 void PresentationState::restore(const PresentationSnapshot& state) {
@@ -331,12 +298,12 @@ void PresentationState::restore(const PresentationSnapshot& state) {
     hudAmmoPanels_ = state.hudAmmoPanels;
     hudPaletteQueue_ = state.hudPaletteQueue;
     hudColumnReady_ = state.hudColumnReady;
-    hudPreviousCollected_ = state.hudPreviousCollected;
-    hudPreviousDestruction_ = state.hudPreviousDestruction;
-    hudDestructionPercent_ = state.hudDestructionPercent;
+    objectives_ = {.previousCollected = state.hudPreviousCollected,
+                   .previousDestruction = state.hudPreviousDestruction,
+                   .destructionPercent = state.hudDestructionPercent,
+                   .bonusComplete = state.hudBonusComplete,
+                   .destructionComplete = state.hudDestructionComplete};
     originalPlayInitialized_ = state.originalPlayInitialized;
-    hudBonusComplete_ = state.hudBonusComplete;
-    hudDestructionComplete_ = state.hudDestructionComplete;
     outroBackdrop_ = state.outroBackdrop;
     outroIndices_ = state.outroIndices;
     outroIndexedPixels_ = state.outroIndexedPixels;

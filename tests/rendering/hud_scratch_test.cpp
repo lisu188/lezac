@@ -3,8 +3,37 @@
 #include <stdexcept>
 #include <vector>
 
+namespace {
+void checkObjectiveWritePhases() {
+    lezac::rendering::PresentationState presentation;
+    struct Write {
+        uint16_t cursor;
+        int collected, destruction;
+        bool bonusComplete, destructionComplete;
+        uint8_t paletteCount;
+        bool operator==(const Write&) const = default;
+    };
+    std::vector<Write> actual;
+    presentation.prepareHudObjectives(30, 8, 40, 8, 40, [&](uint16_t cursor) {
+        actual.push_back({cursor, presentation.hudPreviousCollected(), presentation.hudPreviousDestruction(),
+                          presentation.hudBonusComplete(), presentation.hudDestructionComplete(),
+                          presentation.hudPaletteQueue().count});
+    });
+    const std::vector<Write> expected{
+        {0xd028, 20000, 200, false, false, 0},
+        {0xd01f, 8, 200, true, false, 1},
+        {0xd016, 8, 200, true, false, 1},
+        {0xe428, 8, 40, true, false, 2},
+        {0xe41f, 8, 40, true, true, 2},
+        {0xe416, 8, 40, true, true, 2},
+    };
+    if (actual != expected) throw std::runtime_error("objective latch or palette write phase differs");
+}
+}
+
 int main() {
     using lezac::rendering::PresentationState;
+    checkObjectiveWritePhases();
     unsigned objectives = 0, scores = 0;
     for (unsigned dirty = 0; dirty < 4; ++dirty) {
         PresentationState presentation;

@@ -59,8 +59,8 @@ def cpp_kinds(state):
 
 
 @contextmanager
-def open_sidecar(case, first, last, expected):
-    require(len(expected) == last-first+1, 'owned reference interval differs')
+def open_storage(case, first, checkpoints):
+    """Read each physical record in lockstep with the corresponding App checkpoint."""
     def line(stream):
         buf = stream.readline(32769)
         require(0 < len(buf) <= 32768, 'missing or oversized owned actor record')
@@ -82,7 +82,20 @@ def open_sidecar(case, first, last, expected):
             actors = cpp_kinds(row['state'])
             require(isinstance(r['orders'],list) and all(type(i) is int for i in r['orders']) and
                     r['orders'] == [i for i,_ in actors] and r['count'] == len(actors), 'owned actor order differs')
-            ph,t = r['phase'],r['tick']
+            return raw, actors
+        yield check
+        footer = dict(kind='complete',candidate_only=True,original_fidelity_claim=False,retained_checkpoints=checkpoints)
+        require(json.dumps(line(f),sort_keys=True) == json.dumps(footer,sort_keys=True) and not f.read(1),
+                'owned actor footer differs')
+
+
+@contextmanager
+def open_sidecar(case, first, last, expected):
+    require(len(expected) == last-first+1, 'owned reference interval differs')
+    with open_storage(case, first, 4*len(expected)) as read:
+        def check(row):
+            raw, actors = read(row)
+            ph,t = row['phase'],row['tick']
             if ph in PHASES:
                 state = row['state']
                 live = monsters.cpp_rows(dict(monsters=[m for m in state['monsters'] if m['identity'][0] != 12]))
@@ -90,6 +103,3 @@ def open_sidecar(case, first, last, expected):
                           bombs.cpp_bombs(state),live)]
                 require(actual == expected[t-first][PHASES.index(ph)], f'{t} {ph}: owned or typed actor state differs')
         yield check
-        footer = dict(kind='complete',candidate_only=True,original_fidelity_claim=False,retained_checkpoints=4*len(expected))
-        require(json.dumps(line(f),sort_keys=True) == json.dumps(footer,sort_keys=True) and not f.read(1),
-                'owned actor footer differs')

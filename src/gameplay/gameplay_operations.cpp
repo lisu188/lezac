@@ -1546,6 +1546,13 @@ void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, float argum
         }
         if (monster.behavior == 5) {
             applyBossSegmentLinks(monster);
+            if (monster.kind == 0x1f) {
+                // 1000:6362 resets +2 before the links; 65A8..65B1 then
+                // subtracts frame parity. The links do not read this byte.
+                const auto timer = static_cast<uint8_t>(250u - (logicTick_ & 1u));
+                monster.stateTimer = timer;
+                actorSlots_.setTimer(monster.actorOrder, timer);
+            }
             return;
         }
         lezac::core::ActorMotionPrefixInput input;
@@ -1710,21 +1717,38 @@ ActiveMonster* GameplayOperations::findBossActorByVisual(uint8_t visual) {
     }
 
 void GameplayOperations::updateBossLinks() {
-        if (bossLinks_.empty()) return;
-        for (size_t index=0;index<bossLinks_.size();++index) {
-            BossMotionLink& link=bossLinks_[index];
-            ActiveMonster* target = findBossActorByVisual(link.targetVisual);
+        struct Position { int x, y; };
+        const auto position = [this](uint8_t visual) -> std::optional<Position> {
+            if (legacyActorSeedsEnabled_) {
+                const auto* actor = findBossActorByVisual(visual);
+                if (!actor) return std::nullopt;
+                return Position{actor->x, actor->y + actor->hotspotY};
+            }
+            const auto& row = actorSlots_.state().visuals.at(visual);
+            const auto coordinate = [&](size_t at) {
+                return static_cast<int16_t>(row[at] | (uint16_t{row[at + 1]} << 8));
+            };
+            return Position{coordinate(0), coordinate(2)};
+        };
+        for (size_t index = 0; index < bossLinks_.size(); ++index) {
+            BossMotionLink& link = bossLinks_[index];
+            // 1000:7EBB and 432A use the link count, not the live actor
+            // kind. Compaction rebases the visual indices even after defeat.
+            if (!legacyActorSeedsEnabled_) {
+                const auto& row = actorSlots_.state().links.at(index + 1);
+                link.targetVisual = row[0];
+                link.selfVisual = row[1];
+            }
+            const auto target = position(link.targetVisual);
+            if (!target) continue;
             if (link.mode != 0xff) {
-                ActiveMonster* self = findBossActorByVisual(link.selfVisual);
-                if (!target || !self) continue;
+                const auto self = position(link.selfVisual);
+                if (!self) continue;
                 link.outX = static_cast<int16_t>(
                     (target->x - self->x + link.offX) * link.gain);
-                // 1000:43E8 reads DS:C220 visual Y, including the head's
-                // signed hotspot after a nonfatal hit changes its descriptor.
                 link.outY = static_cast<int16_t>(
-                    (target->y + target->hotspotY - self->y - self->hotspotY + link.offY) * link.gain + link.biasY);
+                    (target->y - self->y + link.offY) * link.gain + link.biasY);
             } else {
-                if (!target) continue;
                 // Mode 0xff is a VERTICAL-only oscillation about the anchor,
                 // not a two-axis orbit. A live level-7 capture pins the rule
                 // over all 128 phases and all four orbit links, 774/774 ticks
@@ -1740,7 +1764,7 @@ void GameplayOperations::updateBossLinks() {
                 const float sinValue = bossSinTable_[link.phase];
                 link.outX = static_cast<int16_t>(target->x + link.offX);
                 link.outY = static_cast<int16_t>(
-                    target->y + target->hotspotY + link.offY +
+                    target->y + link.offY +
                     static_cast<int>(sinValue * link.radiusY));
             }
             if (!legacyActorSeedsEnabled_)
@@ -2760,8 +2784,9 @@ std::vector<std::array<int, 2>> GameplayOperations::explosionTilesFor(const Bomb
 
 void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
         if (debugBombExpiryObserver_) debugBombExpiryObserver_(bomb, "before_explosion");
-        if (explosionVisualType(bomb.type) > 1) cameraShakeTicks_ = 2;  // 1000:4164
-        int visualType = explosionVisualType(bomb.type);
+        const int visualType = explosionVisualType(bomb.type);
+        if (visualType > 1) cameraShakeTicks_ = 2;  // 1000:4164
+        if (visualType == 4) presentation_.requestSuperFlash();
         int ticks = explosionEffectTicks(visualType);
         ExplosionEffect effect;
         effect.x = bomb.x;
@@ -3947,7 +3972,8 @@ lezac::rendering::HudView GameplayOperations::hudView() const {
                 level_.objectiveTile, level_.requiredBonus, level_.requiredDestruction,
                 collected_, presentation_.hudDestructionPercent(),
                 levelFlow_.interactiveEnabled() ? levelFlow_.outro().active : isComplete(), levelFlow_.outro().active,
-                presentation_.hudScores(), presentation_.hudColumnReady(), damageLaneData_[kLaneHelperNeighborLaneScratch]};
+                presentation_.hudScores(), presentation_.hudColumnReady(), damageLaneData_[kLaneHelperNeighborLaneScratch],
+                levelIndex_ == 6};
     }
 
 lezac::rendering::MenuView GameplayOperations::menuRenderView() const {

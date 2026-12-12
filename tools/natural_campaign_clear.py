@@ -4,15 +4,20 @@ import hashlib
 import json
 from pathlib import Path
 
+import campaign_actor_backing as backing
 import natural_level5_entry as campaign
 from level1_fidelity import (fnv1a64, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
-# C++ regression baseline only. No original-game pixels are inferred from this hash.
+# Level 7 gameplay: independent DOS observation, see docs/recovery/natural_campaign_clear.md.
+DOS_RGB_SHA = 'c325bbdf0c821fc2efc93dabe3573a51832d4074fc095577e9f2db14f78c5264'
+DOS_STATE_SHA = '020b98d7e9182b9dd9ca7f25eab860c981c691fe2415629e604e2acdc30efd7a'
+DOS_BACKING_SHA = '27666ba461ac22083a6a8ec66e87fb5ea3d608a0c6a173b5b900df81c5dbe63a'
+# C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
-RGB_SHA = '0296f882924314a32bcf002f0a743f5d80ef32bb34f6afe6fea784a1191dce4b'
+CPP_RESULTS_SHA = '27c57567c649998073d2c9c49435b3e548c8213bc4a7c2fa688b0b6187b3154a'
 FIRST, DEFEAT, CLEANUP, PICKUP, CLEAR, LAST = 22120, 23547, 23666, 23758, 23812, 24165
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))
@@ -61,6 +66,27 @@ def check_update(tick, state, flags):
         require(state['flow'][5] == 1 and player['score'] == RESULTS[-1][1], 'final score not settled')
 
 
+def check_live_segments(row, raw):
+    tick, phase, state = row['tick'], row['phase'], row['state']
+    if phase not in backing.PHASES or tick > DEFEAT or (tick == DEFEAT and phase == 'post_update'):
+        return
+    # Player one and the reserved second player precede the head and six
+    # segments. The first presentation still carries the GRAN loader byte.
+    clock = 18237 + tick - FIRST
+    require(state['logic_tick'] == clock, f'{tick} {phase}: boss frame clock differs')
+    expected = 250 - ((clock - int(phase == 'present')) & 1)
+    if tick == FIRST and phase == 'present':
+        expected = 6
+    segments = state['monsters'][1:]
+    require(len(segments) == 6 and raw[2 * 38] == 30, f'{tick} {phase}: boss group differs')
+    for slot, monster in enumerate(segments, start=3):
+        offset = slot * 38
+        require(monster['identity'][:2] == [31, 5] and raw[offset] == 31 and raw[offset + 21] == 5,
+                f'{tick} {phase}: segment in slot {slot} differs')
+        require(monster['health'][2] == raw[offset + 2] == expected,
+                f'{tick} {phase}: segment timer in slot {slot} differs')
+
+
 def check_case(case):
     route = case / 'route.txt'
     require(sha256(route) == ROUTE_SHA, 'campaign input differs')
@@ -68,8 +94,13 @@ def check_case(case):
     run = case / 'run'
     check_results(run / 'result_reels.jsonl')
     pixels = hashlib.sha256()
+    result_pixels = hashlib.sha256()
+    gameplay = hashlib.sha256()
+    storage = hashlib.sha256()
     count = 0
-    with (run / 'trace.jsonl').open(encoding='ascii') as stream:
+    checkpoints = 4 * (CLEAR - FIRST + 1) + 3 * (LAST - CLEAR)
+    with (run / 'trace.jsonl').open(encoding='ascii') as stream, \
+            backing.open_storage(case, FIRST, checkpoints) as read_storage:
         h = strict_json(stream.readline())
         require(h['kind'] == 'header' and h['source'] == 'cpp' and h['ticks'] == settings['ticks'] == LAST
                 and h['capture_from_tick'] == FIRST and h['route_fnv1a64'] == fnv1a64(route.read_bytes())
@@ -86,9 +117,22 @@ def check_case(case):
                 require(row['kind'] == 'checkpoint' and (row['tick'], row['phase']) == (tick, phase)
                         and row['events'] == events.get(tick - 1, []) and state['level'] == 7
                         and state['player_count'] == 1, f'{tick} {phase}: campaign trace differs')
+                raw, _ = read_storage(row)
+                check_live_segments(row, raw)
+                if tick <= CLEAR and phase in backing.PHASES:
+                    projection = dict(campaign.projection(state), level=state['level'],
+                                      width=state['dimensions'][0], height=state['dimensions'][1],
+                                      collapse=len(state['collapse']), flags=row['hud_completion'])
+                    # The App serializes whole pixel positions as floats; fractions have separate bytes.
+                    require(all(type(v) in (int, float) and v == int(v) for v in projection['xy']),
+                            f'{tick} {phase}: nonintegral pixel position')
+                    projection['xy'] = [int(v) for v in projection['xy']]
+                    gameplay.update(json.dumps(projection, sort_keys=True, separators=(',', ':')).encode('ascii'))
+                    storage.update(raw)
                 if phase == 'present':
                     require(row['frame'] == f'frame_{tick:06d}.ppm', f'{tick}: frame name differs')
-                    pixels.update(read_ppm(safe_file(run, row['frame'])))
+                    digest = pixels if tick <= CLEAR else result_pixels
+                    digest.update(read_ppm(safe_file(run, row['frame'])))
                 if phase == 'post_update':
                     validate_state(state)
                     check_update(tick, state, row['hud_completion'])
@@ -97,7 +141,10 @@ def check_case(case):
         require(footer['kind'] == 'complete' and footer['ticks'] == LAST and footer['frames'] == LAST - FIRST + 1
                 and footer['retained_checkpoints'] == count and footer['events'] == sum(map(len, events.values()))
                 and footer['original_fidelity_claim'] is False and not stream.read(1), 'campaign footer differs')
-    require(pixels.hexdigest() == RGB_SHA, 'C++ Level 7 rendered frames changed')
+    require(pixels.hexdigest() == DOS_RGB_SHA, 'Level 7 gameplay pixels differ from DOS')
+    require(gameplay.hexdigest() == DOS_STATE_SHA, 'Level 7 gameplay or map differs from DOS')
+    require(storage.hexdigest() == DOS_BACKING_SHA, 'Level 7 physical actor records differ from DOS')
+    require(result_pixels.hexdigest() == CPP_RESULTS_SHA, 'C++ final score frames changed')
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
                 checkpoints=count, original_fidelity_claim=False)
 

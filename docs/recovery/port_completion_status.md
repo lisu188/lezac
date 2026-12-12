@@ -722,7 +722,10 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   item remains pending a complete natural-route comparison, not a missing
   single-target arithmetic implementation.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
-  playback semantics around `1000:3a56..4d3b`
+  playback semantics around `1000:3a56..4d3b`. The [natural fragment
+  comparison](natural_fragment_playback.md) checks 5,322 visits including
+  four same-tick restarts, two fragile terminals and eight ordinary removals.
+  This does not establish explosion and collapse playback on other routes.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
   recovered.** The terrain-contact core is now the original's: a 2x2 tile-cell

@@ -153,6 +153,7 @@ class App {
     GameplayServices gameplayServices() {
         return {assets_, sound_, audioOutput_, presentation_, ui_, recordStore_, levelFlow_, endScreenPattern_,
                 canvas_, gameRenderer_, viewportLayout_, gameplayViewWidth_, playfieldConfiguredCount_,
+                debugFragmentObserver_,
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
@@ -255,7 +256,8 @@ public:
     }
     void debugLevel1Replay(const std::string& routePath, const std::string& outDir, bool originalIntroWait = false,
                            bool captureResultReels = false, bool captureResultTyping = false,
-                           uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
+                           uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard,
+                           bool captureFragments = false) {
         namespace trace = lezac::diagnostics::level1;
         const bool campaign = detail == ReplayDetail::Campaign;
         const bool captureOwnedActors = campaign || detail == ReplayDetail::OwnedActors;
@@ -290,6 +292,7 @@ public:
                 {"route_fnv1a64", trace::quote(trace::fingerprint(readFile(routePath)))}}) << '\n';
         }
         std::ofstream results;
+        std::ofstream fragments;
         std::ofstream typing;
         uint32_t resultSamples = 0;
         uint32_t typingSamples = 0;
@@ -405,6 +408,16 @@ public:
             initSdl();
             startClockedSound();
             resetLevel(0);
+            if (captureFragments) {
+                fragments.exceptions(std::ios::failbit | std::ios::badbit);
+                fragments.open(joinPath(outDir, "fragment_playback.jsonl"), std::ios::binary);
+                debugFragmentObserver_ = [&](const FragmentObservation& f) {
+                    if (tick < scoutStartTick) return;
+                    fragments << trace::numbers({tick, f.frame, static_cast<int>(f.phase), f.slot,
+                        f.bound, f.cell, f.word, f.glyph, f.tile, f.below, f.mapWord,
+                        f.vx, f.subX, f.vy, f.subY, f.seed}) << '\n';
+                };
+            }
             levelFlow_.setInteractiveEnabled(true);
             replayKeyboard_ = keys.data();
             draw();
@@ -470,6 +483,7 @@ public:
                     {"candidate_only", "true"}, {"original_fidelity_claim", "false"}}) << '\n';
                 ownedActors.flush();
             }
+            if (captureFragments) fragments.close();
             if (captureResultTyping) {
                 typing << trace::object({{"kind", trace::quote("complete")},
                     {"samples", std::to_string(typingSamples)}, {"original_fidelity_claim", "false"}}) << '\n';
@@ -484,6 +498,7 @@ public:
             debugResultTypingObserver_ = {};
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
+            debugFragmentObserver_ = {};
             replayKeyboard_ = nullptr;
             clockedSoundEnabled_ = false;
             replayClockEnabled_ = false;
@@ -493,6 +508,7 @@ public:
         }
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
+        debugFragmentObserver_ = {};
         debugResultReelObserver_ = {};
         replayKeyboard_ = nullptr;
         clockedSoundEnabled_ = false;
@@ -18100,21 +18116,21 @@ public:
             throw std::runtime_error("fixture word is above the fragile floor");
         }
         std::string portChain;
-        for (uint8_t code = kDebrisShatterFrame;;) {
+        DebrisRecord fragment;
+        fragment.flaggedWord = word;
+        fragment.lookup = kDebrisShatterFrame;
+        uint32_t seed = 0;
+        // Derive the entire chain independently, even if the fixture is truncated.
+        constexpr int lastStep = kDebrisShatterLastStep - kDebrisShatterFrame;
+        for (int step = 0; step <= lastStep; ++step) {
             char buf[8];
-            std::snprintf(buf, sizeof(buf), "0x%02x", code);
+            std::snprintf(buf, sizeof(buf), "0x%02x", static_cast<unsigned>(fragment.lookup));
             if (!portChain.empty()) portChain += ',';
             portChain += buf;
-            uint8_t next = static_cast<uint8_t>(code + 1);
-            if (next == kDebrisShatterLastStep) {
-                std::snprintf(buf, sizeof(buf), "0x%02x", kDebrisDissolveByte);
-                portChain += ',';
-                portChain += buf;
-                break;
-            }
-            code = next;
+            if (fragment.lookup == kDebrisDissolveByte) break;
+            fragment.advanceShatter(seed);
         }
-        if (portChain != chain) {
+        if (portChain != chain || fragment.lookup != kDebrisDissolveByte || seed != 0) {
             throw std::runtime_error(
                 "port stepper chain [" + portChain + "] diverges from the capture");
         }
@@ -28889,6 +28905,7 @@ private:
 
 
     std::function<void()> debugActorPassObserver_;
+    FragmentObserver debugFragmentObserver_;
     std::function<void(const Bomb&, const char*)> debugBombExpiryObserver_;
     std::function<void(const ActiveMonster&, bool)> debugMonsterAnimationObserver_;
     std::function<void()> debugInteractiveTickObserver_;
@@ -30147,6 +30164,14 @@ void initSdl() {
 int lezac::app::runApplication(int argc, char** argv) {
     try {
         App app;
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-fragment-scout") {
+            namespace trace = lezac::diagnostics::level1;
+            if (argc != 5) throw std::runtime_error("usage: --replay-fragment-scout ROUTE OUTPUT_DIR START_TICK");
+            const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
+            if (!first) throw std::runtime_error("fragment scout start must be positive");
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign, true);
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
             if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||

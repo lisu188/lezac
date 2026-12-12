@@ -29,6 +29,7 @@ struct Host {
     int configuredPlayers = 0;
     uint32_t milliseconds = 1000;
     std::vector<std::string> phases;
+    FragmentObserver fragments;
     std::function<void()> present;
     std::function<void()> presentPalette;
     std::function<void(size_t)> resultReel;
@@ -50,7 +51,7 @@ struct Host {
 
     GameplayServices services() {
         return {assets, sound, audio, presentation, ui, records, flow, endPattern, canvas, renderer,
-                viewport, width, configuredPlayers, [this] { return milliseconds; }, [] {},
+                viewport, width, configuredPlayers, fragments, [this] { return milliseconds; }, [] {},
                 present, presentPalette, resultReel, resultTyping, actorPass, bombExpiry,
                 animation, death, health, reentry};
     }

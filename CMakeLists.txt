@@ -230,6 +230,11 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_BINARY_DIR}/live-session-ownership)
     set_tests_properties(gameplay_live_no_fixture_bridge PROPERTIES TIMEOUT 15
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR} ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_test(NAME flame_patterns_original COMMAND lezac_gameplay_api_test --flame-patterns)
+    set_tests_properties(flame_patterns_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "flame_patterns=ok capacities=796 overlapping_passes=280 natural_gameplay=0")
     add_executable(lezac_frame_transient_queues_test tests/core/frame_transient_queues_test.cpp)
     target_link_libraries(lezac_frame_transient_queues_test PRIVATE lezac_core)
     add_test(NAME frame_transient_queues_unit COMMAND lezac_frame_transient_queues_test)

@@ -1,8 +1,16 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
+#include "gameplay/damage_lane_memory.hpp"
+#include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 
 using namespace lezac;
 using namespace lezac::gameplay;
@@ -83,6 +91,110 @@ struct Host {
         bombExpiry = [record](const Bomb&, const char* phase) { record(phase); };
     }
 };
+
+struct PatternDigest {
+    uint64_t value = 0xcbf29ce484222325ULL;
+
+    void byte(uint8_t v) { value = (value ^ v) * 0x100000001b3ULL; }
+    void word(uint16_t v) {
+        byte(static_cast<uint8_t>(v));
+        byte(static_cast<uint8_t>(v >> 8));
+    }
+
+    void observe(const GameplayFixture& state, const Host& host) {
+        const auto& flames = state.flameRecords_;
+        require(flames.size() <= 198, "flame pool exceeded its capacity");
+        word(static_cast<uint16_t>(flames.size()));
+        for (size_t i = 0; i < 199; ++i)
+            for (size_t j = 0; j < 11; ++j) byte(flameLaneByte(flames.retainedSlot(i), j));
+        for (size_t i = 0; i < 199; ++i) byte(flames.retainedSlot(i).mass);
+        word(host.sound.requestCursor());
+        byte(host.sound.requestSelector());
+        const auto latch = host.sound.latch();
+        word(latch.latchedOffset);
+        byte(latch.currentSelector);
+        byte(latch.active);
+        word(state.cameraShakeTicks_);
+        byte(host.presentation.hudPaletteQueue().count);
+    }
+};
+
+void checkFlamePatterns(const resources::AssetCatalog& assets) {
+    std::ifstream input("tests/gameplay/flame_patterns_original.txt");
+    auto verify = [&](const char* group, int index, PatternDigest actual) {
+        std::string name;
+        int id;
+        uint64_t expected;
+        require(static_cast<bool>(input >> name >> std::dec >> id >> std::hex >> expected)
+                    && name == group && id == index, "missing or reordered original flame pattern");
+        if (actual.value != expected) {
+            std::cerr << name << ' ' << index << ": observed " << std::hex << actual.value
+                      << " expected " << expected << std::dec << '\n';
+            throw std::runtime_error("original flame pattern differs");
+        }
+    };
+    auto prepare = [](GameplayFixture& state, int count) {
+        state.level_.width = 100;
+        state.level_.height = 150;
+        // Seed inactive bytes too, including a sentinel just beyond the 198-slot pool.
+        for (int i = 0; i < 199; ++i) {
+            state.flameRecords_.push_back({static_cast<uint16_t>(900 + i), 0, 0, 0, 0,
+                static_cast<uint8_t>(1 + i % 4), 0x75, 4, static_cast<uint8_t>(1 + i),
+                static_cast<uint16_t>(0x2100 + i)});
+        }
+        state.flameRecords_.setLiveSize(static_cast<size_t>(count));
+    };
+    auto spawn = [](diagnostics::GameplayReplay& replay, int type, int cell) {
+        Bomb bomb{};
+        bomb.type = static_cast<BombType>(type - 1);
+        bomb.x = cell % 100;
+        bomb.y = cell / 100;
+        replay.spawnExplosionEffect(bomb);
+    };
+    for (int selector = 1; selector <= 4; ++selector) {
+        PatternDigest digest;
+        for (int count = 0; count <= 198; ++count) {
+            Host host(assets);
+            diagnostics::GameplayReplay replay(host.services());
+            prepare(replay.fixture(), count);
+            spawn(replay, selector, count % 2 ? 7550 : 65535);
+            constexpr std::array rays{8, 12, 17, 26};
+            require(replay.fixture().flameRecords_.size() == static_cast<size_t>(
+                        std::min(198, count + rays[selector - 1])), "incorrect flame count after dispatch");
+            digest.observe(replay.fixture(), host);
+        }
+        verify("capacity", selector, digest);
+    }
+    for (int count : {0, 175, 197, 198}) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        prepare(state, count);
+        auto& level = state.level_;
+        level.tiles.assign(15000, 0);
+        level.wordLayer.assign(15000, 0);
+        for (size_t cell : {7548u, 7552u}) {
+            level.tiles[cell] = 0x66;
+            level.wordLayer[cell] = 0x4001;
+        }
+        PatternDigest digest;
+        constexpr std::array sequence{4, 1, 3, 2};
+        for (int tick = 0; tick < 70; ++tick) {
+            if (tick < 12) {
+                spawn(replay, sequence[tick % 4], 7550 + tick % 3);
+                digest.observe(state, host);
+            }
+            replay.updateFlameRecords();
+            digest.observe(state, host);
+            for (auto tile : level.tiles) digest.byte(tile);
+            for (auto word : level.wordLayer) digest.word(word);
+        }
+        require(state.flameRecords_.empty(), "retirement left live flames");
+        verify("overlap", count, digest);
+    }
+    input >> std::ws;
+    require(input.eof(), "trailing original flame cases");
+}
 
 void hiddenStateEquality() {
     MapPlaneMemory first, second;
@@ -173,7 +285,7 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
     static_assert(!std::is_copy_constructible_v<GameSession>);
     static_assert(!std::is_move_constructible_v<GameSession>);
     static_assert(!std::is_copy_assignable_v<GameSession>);
@@ -185,6 +297,11 @@ int main() {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::monsters_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::actorSlots_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::mapPlaneMemory_)>>);
+    if (argc == 2 && std::string_view(argv[1]) == "--flame-patterns") {
+        checkFlamePatterns(resources::AssetCatalog::load(resources::AssetFormat::Original));
+        std::cout << "flame_patterns=ok capacities=796 overlapping_passes=280 natural_gameplay=0\n";
+        return 0;
+    }
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
     compareSessionAndReplay(assets, 0, 1);

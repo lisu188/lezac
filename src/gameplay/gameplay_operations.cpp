@@ -1,4 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
+#include "gameplay/flame_pattern.hpp"
 
 namespace lezac::gameplay::detail {
 
@@ -444,23 +445,11 @@ uint8_t GameplayOperations::explosionDispatcherState(int visualSelector) const {
     }
 
 int GameplayOperations::explosionEffectTicks(int visualType) const {
-        switch (visualType) {
-            case 1: return 8;
-            case 2: return 9;
-            case 3: return 9;
-            case 4: return 0x3a;
-        }
-        return 8;
+        return FlamePattern::forSelector(visualType).lifetime;
     }
 
 uint8_t GameplayOperations::explosionVariantByte(int visualType) const {
-        switch (visualType) {
-            case 1: return 5;
-            case 2: return 5;
-            case 3: return 3;
-            case 4: return 0x0a;
-        }
-        return 5;
+        return FlamePattern::forSelector(visualType).initialVariant;
     }
 
 uint16_t GameplayOperations::explosionSoundOffset(int visualType) const {
@@ -2797,41 +2786,8 @@ void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
     }
 
 void GameplayOperations::seedFlameRecords(int cell, int type) {
-        // Exact finite constructor outputs. Turbo Pascal's real48 sine/cosine
-        // and truncation produce asymmetric bytes, including 79 rather than 80.
-        static const std::array<std::vector<std::array<int, 2>>, 4> velocities{{
-            {{79,0},{56,-56},{0,-79},{-56,-56},{-79,0},{-56,56},{0,79},{56,56}},
-            {{109,0},{95,-54},{55,-95},{0,-109},{-54,-95},{-95,-55},
-             {-109,0},{-95,54},{-55,95},{0,109},{54,95},{95,55}},
-            {{109,0},{101,-41},{79,-76},{44,-100},{3,-109},{-37,-103},
-             {-73,-81},{-98,-48},{-109,-7},{-104,33},{-84,70},{-51,97},
-             {-11,109},{30,105},{67,86},{95,55},{108,15}},
-            {{0,-125},{-32,-121},{-62,-109},{-88,-89},{-109,-63},{-121,-32},{-125,0},
-             {125,0},{121,-32},{109,-62},{89,-89},{63,-109},{32,-121},
-             {-125,0},{-121,32},{-109,62},{-89,88},{-63,108},{-32,121},{0,125},
-             {21,124},{52,114},{80,96},{103,72},{118,43},{125,11}},
-        }};
         if (type < 1 || type > 4) return;
-        const auto& rays = velocities[static_cast<size_t>(type - 1)];
-        for (size_t i = 0; i < rays.size() && flameRecords_.size() < 198; ++i) {
-            int origin = cell;
-            if (type == 4) {
-                if (i >= 20) origin += level_.width + 1;
-                else if (i >= 13) origin += level_.width;
-                else if (i >= 7) ++origin;
-            }
-            FlameRecord record = flameRecords_.retainedSlot(flameRecords_.size());
-            record.cell = static_cast<uint16_t>(origin);
-            record.vx = static_cast<int8_t>(rays[i][0]);
-            record.vy = static_cast<int8_t>(rays[i][1]);
-            record.subX = 0;
-            record.subY = 0;
-            record.glyph = 0x75;
-            record.timer = static_cast<uint8_t>(explosionEffectTicks(type));
-            record.variant = explosionVariantByte(type);
-            record.mass = static_cast<uint8_t>(type == 4 ? 221 : type == 3 ? 9 : 1);
-            flameRecords_.push_back(record);
-        }
+        FlamePattern::forSelector(type).append(flameRecords_, static_cast<uint16_t>(cell), level_.width);
     }
 
 void GameplayOperations::updateFlameRecords() {

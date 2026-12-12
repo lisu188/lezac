@@ -34,6 +34,17 @@ void checkObjectiveWritePhases() {
 int main() {
     using lezac::rendering::PresentationState;
     checkObjectiveWritePhases();
+    for (size_t player : {0u, 1u}) {
+        PresentationState presentation;
+        const uint16_t destination = player == 0 ? 0 : 180;
+        std::vector<uint16_t> writes, expected;
+        presentation.beginResultScore(player, player == 0 ? 5690 : 5240);
+        presentation.advanceScoreReel(player, destination, [&](uint16_t value) { writes.push_back(value); });
+        for (unsigned digit = 0; digit <= 9; ++digit)
+            expected.push_back(static_cast<uint16_t>(0xdc00 + destination + 9 * digit));
+        if (writes != expected || !presentation.hudColumnReady()[player])
+            throw std::runtime_error("result cursor did not use the player's HUD destination");
+    }
     unsigned objectives = 0, scores = 0;
     for (unsigned dirty = 0; dirty < 4; ++dirty) {
         PresentationState presentation;

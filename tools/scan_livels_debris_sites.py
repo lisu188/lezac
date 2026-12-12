@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Check shipped fragment IDs and the initial above-object predicate in LIVELS.SCH.
+"""Scan LIVELS.SCH for sites that can seed original falling-debris fragments.
 
-The static count answers only "how many bomb-object tiles have a qualifying
-word directly above them at load time?" It does not predict runtime contacts.
-All five Level 1 objects have fragment IDs themselves, but none has a qualifying
-word above it. The two-player DOS run still reaches 3D2D on Level 1.
+This is the reproducible half of the `natural_forward_debris_writeback_3d2d`
+staging analysis. It answers, per shipped level, "how many bomb-object tiles
+have a qualifying tile directly above them" -- i.e. how many cells a bomb can
+consume such that `1000:370E` is called and a debris fragment is seeded.
 
-The constraints for the above-cell path, from the shipped bytes:
+Why it matters: level 1 scores ZERO. Its five bomb objects all lack a
+qualifying tile above, so a bomb there can never seed a fragment, and therefore
+can never reach the forward-debris writeback at `1000:3D2D`. Every historical
+level-1 capture sweep for that item was structurally incapable of succeeding.
+This scanner exists so that conclusion is auditable and stays true.
+
+The relevant original constraints, from the shipped bytes:
   * `1000:5AFD` clears `DS:661E`, gates the consumed tile to `[0x67, 0x72]`
     (`5B22`/`5B26`), requires the word above to be non-zero (`5B58`) and to
     have bit 15 clear (`5B5D`).
@@ -23,14 +29,12 @@ report zeros.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from pathlib import Path
 
 
 BOMB_OBJECT_LO = 0x67
 BOMB_OBJECT_HI = 0x72
 SEEDABLE_WORD_LO = 0x4000
-FRAGILE_WORD_LO = 0x7FBD
 SEEDABLE_WORD_HI = 0x7FFF
 
 # Level dimensions the port's loader produces, used as a decode self-check.
@@ -39,8 +43,8 @@ EXPECTED_DIMENSIONS = [
 ]
 EXPECTED_TOTAL_TILES = 47700
 
-# Static counts for the seven shipped maps, not bounds on play.
-EXPECTED_FRAGILE = [5, 2, 4, 4, 4, 0, 7]
+# Per-level counts this scanner must reproduce. Level 1 scoring zero is the
+# load-bearing result; the rest are recorded so a data change is visible.
 EXPECTED_SEEDABLE = [0, 6, 10, 14, 12, 30, 15]
 EXPECTED_BOMB_OBJECTS = [5, 30, 54, 60, 102, 142, 65]
 
@@ -122,36 +126,8 @@ def load_levels(path: Path) -> list[dict]:
     return levels
 
 
-def verify_fragment_words(level: dict, number: int) -> tuple[int, int]:
-    """Check the two ID ranges independently of the above-cell scan."""
-    next_id = SEEDABLE_WORD_LO
-    extras = Counter()
-    fragile = []
-    for cell, (tile, word) in enumerate(zip(level["tiles"], level["words"], strict=True)):
-        bomb = BOMB_OBJECT_LO <= tile <= BOMB_OBJECT_HI
-        if SEEDABLE_WORD_LO <= word < FRAGILE_WORD_LO:
-            if word != next_id:
-                raise RuntimeError(f"level {number} cell {cell}: expected ID {next_id:#x}, got {word:#x}")
-            next_id += 1
-            if not bomb:
-                extras[tile] += 1
-        elif bomb:
-            raise RuntimeError(f"level {number} cell {cell}: missing object fragment ID")
-        elif FRAGILE_WORD_LO <= word <= SEEDABLE_WORD_HI:
-            fragile.append(word)
-
-    if next_id != level["field_a"]:
-        raise RuntimeError(f"level {number}: field A is not the next fragment ID")
-    if extras != ({0x47: 3, 0x48: 8, 0x49: 6} if number == 6 else {}):
-        raise RuntimeError(f"level {number}: unexpected non-object fragment tiles {extras}")
-    # Fragile IDs are contiguous too, but are not generally in map order.
-    if sorted(fragile) != list(range(FRAGILE_WORD_LO, FRAGILE_WORD_LO + EXPECTED_FRAGILE[number - 1])):
-        raise RuntimeError(f"level {number}: unexpected fragile IDs")
-    return next_id - SEEDABLE_WORD_LO, len(fragile)
-
-
 def scan(level: dict) -> tuple[int, int]:
-    """Return (bomb objects, objects with an initially qualifying word above)."""
+    """Return (bomb object tiles, tiles that can seed a debris fragment)."""
     width = level["width"]
     height = level["height"]
     tiles = level["tiles"]
@@ -175,7 +151,7 @@ def scan(level: dict) -> tuple[int, int]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Check shipped fragment IDs and initial above-object words.")
+        description="Scan LIVELS.SCH for original debris-seeding sites.")
     parser.add_argument("levels", nargs="?", type=Path,
                         default=Path(__file__).resolve().parent.parent / "LIVELS.SCH")
     parser.add_argument("--self-check", action="store_true",
@@ -206,11 +182,7 @@ def main() -> int:
 
     objects = []
     seedable = []
-    ordinary_ids = fragile_ids = 0
-    for number, level in enumerate(levels, 1):
-        ordinary, fragile = verify_fragment_words(level, number)
-        ordinary_ids += ordinary
-        fragile_ids += fragile
+    for level in levels:
         obj, seed = scan(level)
         objects.append(obj)
         seedable.append(seed)
@@ -219,6 +191,13 @@ def main() -> int:
         raise RuntimeError(
             f"scan drifted: bomb_objects={objects} seedable={seedable}")
 
+    # The load-bearing assertion: no bomb on level 1 can seed a fragment.
+    if seedable[0] != 0:
+        raise RuntimeError("level 1 unexpectedly has a debris-seeding site")
+    # And the scan is not an empty query -- it must find bomb objects at all.
+    if sum(objects) == 0:
+        raise RuntimeError("scan found no bomb-object tiles; decoder is broken")
+
     print(
         "livels_debris_sites=ok "
         f"levels={len(levels)} total_tiles={total_tiles} "
@@ -226,8 +205,8 @@ def main() -> int:
         f"bomb_objects_total={sum(objects)} "
         f"seedable={','.join(str(v) for v in seedable)} "
         f"seedable_total={sum(seedable)} "
-        f"level1_seedable={seedable[0]} scope=initial_above_cell "
-        f"ordinary_ids={ordinary_ids} fragile_ids={fragile_ids} "
+        "level1_seedable=0 "
+        "level1_capture_viable=0 "
         "visual_claim=0"
     )
     return 0

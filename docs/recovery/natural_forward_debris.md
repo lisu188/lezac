@@ -184,7 +184,11 @@ Third-run SHA-256 identities:
 
 ## Static words versus runtime contacts
 
-The [map scan](../../tools/scan_livels_debris_sites.py) counts 87 qualifying
+The [historical scanner](../../tools/scan_livels_debris_sites.py) is a byte-pinned
+input to seven original fixture manifests. Its old CLI conclusion about Level 1
+is superseded. The current CTest reuses only its decoder and static counts.
+
+The [current map check](../../tools/check_livels_fragment_words.py) counts 87 qualifying
 words directly **above** 458 bomb objects at load time. All 458 objects have
 ordinary IDs **at their own cells**. Level 6 has 17 more on tiles 47h-49h.
 On each map the ordinary IDs in row order run from 4000h up to but excluding

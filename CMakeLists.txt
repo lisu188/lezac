@@ -4857,8 +4857,8 @@ if(BUILD_TESTING)
                 "^port_completion_status_checker=ok subsystems=23 open_items=4 ctest=3 docs=3")
 
         add_test(NAME livels_debris_sites
-            COMMAND ${Python3_EXECUTABLE}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/scan_livels_debris_sites.py
+            COMMAND ${Python3_EXECUTABLE} -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_livels_fragment_words.py
                     ${CMAKE_CURRENT_SOURCE_DIR}/LIVELS.SCH)
         set_tests_properties(livels_debris_sites PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

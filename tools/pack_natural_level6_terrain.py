@@ -19,11 +19,20 @@ require = terrain.require
 RETREAT_SOURCES = {'capture.json':'b179dccf9da60ce4d7ded1c694550e48751885eaf962c37e0e5ce7816e948911',
                    'handoff-rows.json':'554f871393f398be7fb7dbe81cf89255989dae3eca3fca66d2305c354ac298ca',
                    'private-level5to6.zip':'32de5c281d6cbdccf31e6d8dee265b7725fc73237bd1b40bd228fe1c7062de24'}
+FRONTIER_SOURCES = {'capture.json':'b5a6e840744f245d08a43aaa75443ba796688af9fe317309b3de3555515e2ea4',
+                    'handoff-rows.json':'167232c1937cd9e8d3916a0560e81eb4cce2c2b3dab9f90a3b7ff0e7fdc5fa4e',
+                    'private-level5to6.zip':'95ae28c24d73d2a6a36e0026c7b59880eddabd5af919008c64003fa2a3e6db1e'}
 
 
-def pack(dos, out, *, retreat=False):
+def pack(dos, out, *, retreat=False, frontier=False):
     entry = terrain.entry
-    window, sources, frames = (terrain.RETREAT,RETREAT_SOURCES,411) if retreat else (terrain.TERRAIN,SOURCES,2732)
+    require(not (retreat and frontier), 'incompatible terrain windows')
+    if frontier:
+        window, sources, frames = terrain.FRONTIER, FRONTIER_SOURCES, 859
+    elif retreat:
+        window, sources, frames = terrain.RETREAT, RETREAT_SOURCES, 411
+    else:
+        window, sources, frames = terrain.TERRAIN, SOURCES, 2732
     for name,pin in sources.items():
         require(entry.fidelity.sha256(dos/name) == pin, 'terrain capture identity differs: '+name)
     meta,raw = (json.loads((dos/n).read_bytes()) for n in ('capture.json','handoff-rows.json'))
@@ -75,6 +84,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dos',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--retreat',action='store_true')
+    windows = parser.add_mutually_exclusive_group()
+    windows.add_argument('--retreat',action='store_true')
+    windows.add_argument('--frontier',action='store_true')
     args = parser.parse_args()
-    pack(args.dos,args.out,retreat=args.retreat)
+    pack(args.dos,args.out,retreat=args.retreat,frontier=args.frontier)

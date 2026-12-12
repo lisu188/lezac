@@ -69,6 +69,32 @@ class TerrainTests(unittest.TestCase):
             with self.assertRaises(EvidenceError):
                 terrain.validate_progress(changed,window)
 
+    def test_frontier_extends_retreat_past_the_legacy_route_limit(self):
+        window = terrain.FRONTIER
+        self.assertEqual(sha256(window.route), window.route_sha)
+        with self.assertRaises(EvidenceError):
+            read_route(window.route)
+        old, prefix = read_route(terrain.RETREAT.route)
+        settings, events = read_route(window.route, campaign_start=window.first)
+        self.assertEqual(settings, dict(old, ticks=20500))
+        self.assertEqual({t:v for t,v in events.items() if t<window.first}, prefix)
+        previous, backing = terrain.original(self.ref, terrain.RETREAT)
+        rows, actors = terrain.original(self.ref, window)
+        self.assertEqual((rows[0], actors[0]), (previous[-1], backing[-1]))
+        self.assertEqual((len(rows), len(actors)), (859, 859))
+        self.assertEqual(rows[-1]['post_update']['destroyed'], 504)
+        for t,ph,key,value in (
+            (19652,'post_update','hud',[8,18,18]), (19653,'present','hud',[8,17,17]),
+            (19839,'present','destroyed',504), (19839,'post_update','destroyed',500),
+            (20001,'present','collected',7), (20500,'post_update','flags',[1,1]),
+        ):
+            with self.subTest(tick=t, phase=ph, key=key):
+                changed = rows.copy()
+                i = t-window.first
+                changed[i] = {**rows[i],ph:{**rows[i][ph],key:value}}
+                with self.assertRaises(EvidenceError):
+                    terrain.validate_progress(changed,window)
+
     def test_storage_layout_uses_all_bytes_in_physical_order(self):
         ds = bytes((i*71 + i//251) % 256 for i in range(65536))
         body = (ds[0x1b88:0x1bae]+ds[0x1bae:0x2048]+ds[0xc21e:0xc326]+ds[0x79ea:0x7a6a]

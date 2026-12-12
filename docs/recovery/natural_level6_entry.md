@@ -186,3 +186,25 @@ bytes. REA/Ghidra on WSL matched the original random argument pushes and
 call at 1000:7738..773E and 1000:7744..7752, both velocity clamps at
 1000:2FC1..3000 and the word stores at 1000:302F..3042. Both axes now
 enter the same constructor; there is no repair of unused slots.
+
+## Four-cell fracture and the 20000-tick boundary
+
+The frontier route continues from 19642 through 20500. It uses the
+bounded campaign reader; the ordinary short-route limit stays at 20000.
+The shared frame, including both phases of the physical actor backing,
+matches the retreat capture. The 859 RGB frames and 1718 state boundaries
+cover the HUD refresh from 17 to 18 at 19653 and the later four-cell
+fracture. At 19839 the original shows 500 credits before the update and
+504 after it. Columns 113 and 114 of rows 40 and 41 change from word
+32877 to distinct fragment words, with tile 73 in all four cells.
+All eight objectives and six health remain, but the second completion
+latch is still clear. This route does not establish a Level 6 exit.
+
+The live credit is a word, not just a word-sized export. The original
+stores the fragment word, increments DS:78C8, writes the frame-selected
+tile, stores the cell in DS:2074 and increments DS:78C4 (1000:4FFF..5028).
+Separately, running the original collapse updater on the two-cell
+magnitude-64 fixture with starting credits 65533, 65534 and 65535
+produced 65535, 0 and 1. These were seeded CPU tests, not campaign
+states. A final cast in the old replay writer hid the difference between
+a wrapped live word and an oversized integer.

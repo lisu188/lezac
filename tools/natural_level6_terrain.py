@@ -43,6 +43,10 @@ RETREAT = Window('retreat', LAST, 19642,
     {19307:279,19315:298,19324:310,19326:313,19365:319,19412:346,19415:362,19427:376,19434:382,
      19455:386,19477:400,19484:404,19498:436,19520:456,19574:481,19605:488,19634:500},
     {19233:9,19323:10,19353:11,19413:12,19443:14,19503:16,19593:17})
+FRONTIER = Window('frontier', RETREAT.last, 20500,
+    '7b37976ffd9a1f60cf7d8fd79efa90513dad84c7decaca2e92cc8d62c82f5a1f',
+    'd411087ef9d7c6dea1ccd48940090bc903399b97ce52d116d379940676b2f87c', 500, 17,
+    {19839:504}, {19653:18})
 
 
 def validate_progress(rows, window=TERRAIN):
@@ -62,8 +66,8 @@ def validate_progress(rows, window=TERRAIN):
 def predecessor(ref, window):
     if window == TERRAIN:
         return upper.original(ref)[0][-1], None
-    require(window == RETREAT, 'unknown terrain window')
-    rows, actors = original(ref, TERRAIN)
+    require(window in (RETREAT, FRONTIER), 'unknown terrain window')
+    rows, actors = original(ref, TERRAIN if window == RETREAT else RETREAT)
     return rows[-1], actors[-1]
 
 
@@ -93,9 +97,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--retreat',action='store_true')
+    windows = parser.add_mutually_exclusive_group()
+    windows.add_argument('--retreat',action='store_true')
+    windows.add_argument('--frontier',action='store_true')
     args = parser.parse_args()
-    window = RETREAT if args.retreat else TERRAIN
+    window = FRONTIER if args.frontier else RETREAT if args.retreat else TERRAIN
     result = entry.previous.replay_checked(args.exe,args.out,lambda exe,case:
             entry.previous.run_pinned_route(exe,case,window.route,window.route_sha,first=window.first,campaign=True),
             lambda case: compare(case,window))

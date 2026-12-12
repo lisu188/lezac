@@ -62,6 +62,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -16018,23 +16019,23 @@ public:
                 throw std::runtime_error("level completion denominator fixture changed");
             }
             collected_ = level_.requiredBonus - 1;
-            destroyed_ = threshold;
+            destroyed_ = static_cast<uint16_t>(threshold);
             if (isComplete()) {
                 throw std::runtime_error("level completed before objective threshold");
             }
             ++blockedBeforeBonus;
             collected_ = level_.requiredBonus;
-            destroyed_ = std::max(0, threshold - 1);
+            destroyed_ = static_cast<uint16_t>(std::max(0, threshold - 1));
             if (isComplete()) {
                 throw std::runtime_error("level completed before fieldB threshold");
             }
             ++blockedBeforeThreshold;
-            destroyed_ = threshold;
+            destroyed_ = static_cast<uint16_t>(threshold);
             if (!isComplete()) {
                 throw std::runtime_error("level did not complete at fieldB threshold");
             }
             ++completedAtThreshold;
-            destroyed_ = denominator;
+            destroyed_ = static_cast<uint16_t>(denominator);
             if (destructionPercent() != 100 || !isComplete()) {
                 throw std::runtime_error("level destruction percent did not saturate at fieldB");
             }
@@ -19722,6 +19723,8 @@ public:
                 appendWord(result, static_cast<uint16_t>(debrisQueue_.size()));
                 appendWord(result, static_cast<uint16_t>(collapseQueue_.size()));
                 if (collapseUpdate) {
+                    // This export alone cannot detect an unwrapped live credit counter.
+                    static_assert(std::is_same_v<decltype(destroyed_), uint16_t&>);
                     appendWord(result, static_cast<uint16_t>(destroyed_));
                     appendWord(result, nextCollapseFragmentWord_);
                 }
@@ -28588,7 +28591,7 @@ public:
         score_ = 1234;
         score2_ = 5678;
         collected_ = 2;
-        destroyed_ = std::max(1, level_.startingDestructibleTiles / 3);
+        destroyed_ = static_cast<uint16_t>(std::max(1, level_.startingDestructibleTiles / 3));
         bombInventory_.selected = BombType::Medium;
         bombInventory_.counts = {199, 4, 2, 1};
         bombInventory2_.selected = BombType::Super;
@@ -28616,8 +28619,8 @@ public:
         }
 
         ++collected_;
-        destroyed_ = std::min(level_.startingDestructibleTiles,
-                              destroyed_ + std::max(1, level_.startingDestructibleTiles / 5));
+        destroyed_ = static_cast<uint16_t>(std::min(level_.startingDestructibleTiles,
+                              destroyed_ + std::max(1, level_.startingDestructibleTiles / 5)));
         score2_ += 250;
         energy2_ = 7;
         for (int tick = 0; tick < 30; ++tick) updateWithControls(FrameControls{}, 1.0f / 60.0f);

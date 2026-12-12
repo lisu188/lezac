@@ -4397,7 +4397,7 @@ if(BUILD_TESTING)
 
             foreach(sound_callsite_scenario
                     bomb_object_sound
-                    bomb_place_sound
+                    collapse_fracture_sound
                     monster_death_sound
                     portal_teleport_sound
                     tile_trigger_sound
@@ -4673,7 +4673,7 @@ if(BUILD_TESTING)
         set_tests_properties(sound_compatibility_hooks PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION
-                "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=7 helpers=40 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1")
+                "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=8 helpers=42 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1")
 
         add_test(NAME debug_capture_summary_expectations
             COMMAND ${Python3_EXECUTABLE}
@@ -5386,7 +5386,7 @@ if(BUILD_TESTING)
     set_tests_properties(static_sound_requests PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^static_sound_requests=ok writes=27 image_base=0x0770 latch=0x165a latch_candidates=21 latch_refs=22 priority_candidates=21 direct_sweep=5 mapped=17 unresolved=10 record_prompt=0x1857:0x0078/p11 record_commit=0x1a44:0x0008/p11 records_page=0x2083:0x0024/p2 bomb_place=0x557b:0xea74/p3 monster_death=0x5c9e:0x003d/p12 weapon_switch=0x6844:0x0024/p2 launch_pad=0x6924:0x0035/p5 mapped_labels=0x1857:record_name_prompt,0x1a44:record_name_commit,0x2083:records_page,0x30b1:player_death,0x41a9:explosion_small,0x41ed:explosion_medium,0x4231:explosion_large,0x431d:explosion_super,0x557b:bomb_place,0x575d:tile_trigger,0x5a0e:portal_teleport,0x5c9e:monster_death,0x6844:weapon_switch,0x6924:launch_pad,0x6e34:bomb_object_high,0x6f82:bonus_pickup,0x7f84:player_damage unresolved_candidates=0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c unresolved_labels=0x1d9c:post_end_flow_record_region,0x202d:record_table_cursor_only,0x2c04:cursor_0078_priority11,0x49bd:cursor_0027_priority5,0x4b2c:collapse_playback_rejected,0x4d3c:cursor_2710,0x4dd3:cursor_2710,0x5e81:cursor_0069_priority4,0x7386:cursor_0021_priority1,0x789c:cursor_0001_no_latch remaining_compat_hooks=objective_pickup,level_complete capture_blockers=objective_pickup:rejected_static_candidates,level_complete:no_static_candidate rejected_objective_candidates=0x4b2c:collapse_playback,0x6d75:bomb_object_high_gate,0x6924:non_objective_tile_gate")
+            "^static_sound_requests=ok writes=27 image_base=0x0770 latch=0x165a latch_candidates=21 latch_refs=22 priority_candidates=21 direct_sweep=5 mapped=18 unresolved=9 record_prompt=0x1857:0x0078/p11 record_commit=0x1a44:0x0008/p11 records_page=0x2083:0x0024/p2 level_intro=0x2c04:0x0078/p11 collapse_fracture=0x557b:0xea74/p3 monster_death=0x5c9e:0x003d/p12 weapon_switch=0x6844:0x0024/p2 launch_pad=0x6924:0x0035/p5 mapped_labels=0x1857:record_name_prompt,0x1a44:record_name_commit,0x2083:records_page,0x2c04:level_intro,0x30b1:player_death,0x41a9:explosion_small,0x41ed:explosion_medium,0x4231:explosion_large,0x431d:explosion_super,0x557b:collapse_fracture,0x575d:tile_trigger,0x5a0e:portal_teleport,0x5c9e:monster_death,0x6844:weapon_switch,0x6924:launch_pad,0x6e34:bomb_object_high,0x6f82:bonus_pickup,0x7f84:player_damage unresolved_candidates=0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c unresolved_labels=0x1d9c:post_end_flow_record_region,0x202d:record_table_cursor_only,0x49bd:cursor_0027_priority5,0x4b2c:collapse_playback_rejected,0x4d3c:cursor_2710,0x4dd3:cursor_2710,0x5e81:cursor_0069_priority4,0x7386:cursor_0021_priority1,0x789c:cursor_0001_no_latch remaining_compat_hooks=objective_pickup,level_complete capture_blockers=objective_pickup:rejected_static_candidates,level_complete:no_static_candidate rejected_objective_candidates=0x4b2c:collapse_playback,0x6d75:bomb_object_high_gate,0x6924:non_objective_tile_gate")
 
     add_test(NAME input_fire_key_model
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-input-fire-key-model)
@@ -5414,7 +5414,7 @@ if(BUILD_TESTING)
     set_tests_properties(static_sound_unresolved_contexts PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^static_sound_unresolved_contexts=ok writes=10 image_base=0x0770 latch=0x165a local_latch=7 local_latch_refs=7 inline_priority=4 preceding_priority=2 no_priority=4 no_latch=3 direct_sweep=0 cursor_2710=2 region_counts=actor_update:1,contact_scanner:1,effect_extent_scan:2,explosion_playback:2,post_actor_update_no_latch:1,pre_new_game_setup:1,record_ui:2 capture_classes=actor_contact_runtime:2,effect_extent_static:2,explosion_static:2,post_actor_update_no_latch:1,pre_new_game_static:1,record_ui_static:2 actor_contact_capture_candidates=0x5e81:contact_scanner,0x7386:actor_update contexts=0x1d9c:0x003d/p10:inline:latch1:record_ui:post_end_flow_record_region,0x202d:0x0021/no_priority:none:latch1:record_ui:record_table_cursor_only,0x2c04:0x0078/p11:inline:latch1:pre_new_game_setup:cursor_0078_priority11,0x49bd:0x0027/p5:inline:latch1:explosion_playback:cursor_0027_priority5,0x4b2c:0x0021/p2:preceding:latch1:explosion_playback:collapse_playback_rejected,0x4d3c:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x4dd3:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x5e81:0x0069/p4:inline:latch1:contact_scanner:cursor_0069_priority4,0x7386:0x0021/p1:preceding:latch1:actor_update:cursor_0021_priority1,0x789c:0x0001/no_priority:none:latch0:post_actor_update_no_latch:cursor_0001_no_latch")
+            "^static_sound_unresolved_contexts=ok writes=9 image_base=0x0770 latch=0x165a local_latch=6 local_latch_refs=6 inline_priority=3 preceding_priority=2 no_priority=4 no_latch=3 direct_sweep=0 cursor_2710=2 region_counts=actor_update:1,contact_scanner:1,effect_extent_scan:2,explosion_playback:2,post_actor_update_no_latch:1,record_ui:2 capture_classes=actor_contact_runtime:2,effect_extent_static:2,explosion_static:2,post_actor_update_no_latch:1,record_ui_static:2 actor_contact_capture_candidates=0x5e81:contact_scanner,0x7386:actor_update contexts=0x1d9c:0x003d/p10:inline:latch1:record_ui:post_end_flow_record_region,0x202d:0x0021/no_priority:none:latch1:record_ui:record_table_cursor_only,0x49bd:0x0027/p5:inline:latch1:explosion_playback:cursor_0027_priority5,0x4b2c:0x0021/p2:preceding:latch1:explosion_playback:collapse_playback_rejected,0x4d3c:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x4dd3:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x5e81:0x0069/p4:inline:latch1:contact_scanner:cursor_0069_priority4,0x7386:0x0021/p1:preceding:latch1:actor_update:cursor_0021_priority1,0x789c:0x0001/no_priority:none:latch0:post_actor_update_no_latch:cursor_0001_no_latch")
 
     add_test(NAME sound_runtime_capture_queue
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-sound-runtime-capture-queue)
@@ -5450,7 +5450,7 @@ if(BUILD_TESTING)
     set_tests_properties(bomb_place_sound PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^bomb_place_sound=ok cursor=0xea74 priority=3 direct_sweep=1 placed=1 pumped=1 ghidra=1000:557b latch=1000:165a")
+            "^bomb_place_sound=ok placed=1 placement_requests=0 fracture_cursor=0xea74 priority=3 direct_sweep=1 pumped=1 fracture=1000:557b latch=1000:165a")
 
     add_test(NAME monster_death_sound
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-monster-death-sound)
@@ -8952,7 +8952,7 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 240
             LABELS "level1;replay;fidelity-infrastructure"
-            PASS_REGULAR_EXPRESSION "level1_replay_tests=ok tests=16 integration=1 original_fidelity_claim=0")
+            PASS_REGULAR_EXPRESSION "level1_replay_tests=ok tests=17 integration=1 original_fidelity_claim=0")
     endif()
 
     find_program(BASH_EXECUTABLE bash)

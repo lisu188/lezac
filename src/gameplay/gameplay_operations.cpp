@@ -157,6 +157,8 @@ void GameplayOperations::beginLevelForPlay(int index) {
         presentation_.resetHudObjectivesForLevel();
         // 1000:2BF9 reloads all of BOMPAL before generating the intro, without resetting DS:79AD.
         presentation_.setPalette(assets_.palette());
+        // 1000:2C04..2C11 requests the cue before the font check and caption wait.
+        requestSoundCursor(kLevelIntroSoundCursor, kLevelIntroSoundPriority);
         actorSlots_.setSpriteBankTag(1);
         LevelIntroPattern pattern = makeLevelIntroPattern();
         levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds());
@@ -2667,7 +2669,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
         // 1000:6C65..6C7B initializes the new slot's active animation, not its backup.
         actorSlots_.setActiveAnimation(bomb.actorOrder, {0, 0, 0, 0, 0, 0, 1});
         bombs_.push_back(bomb);
-        requestBombPlaceSound();
+        // 1000:6C5E..6CAE commits the slot and inventory without requesting audio.
         --inventory.counts[static_cast<size_t>(bombTypeIndex(inventory.selected))];
         inventory.hudDirty = 1;
     }
@@ -2947,10 +2949,6 @@ bool GameplayOperations::requestBombObjectScoreSound(bool sawHighObjectTile) {
         return requestSoundCursor(sawHighObjectTile ? kBombObjectHighSoundCursor
                                                     : kBombObjectDefaultSoundCursor,
                                   kBombObjectSoundPriority);
-    }
-
-bool GameplayOperations::requestBombPlaceSound() {
-        return requestSoundOffset(kBombPlaceSoundCursor, kBombPlaceSoundPriority);
     }
 
 bool GameplayOperations::requestMonsterDeathSound() {
@@ -3833,7 +3831,7 @@ void GameplayOperations::updateCollapseRecords() {
             actorSlots_.setSharedResult(magnitudeDelta);  // 1000:556E
             const bool fracture = magnitudeDelta > 63;
             if (fracture) {
-                requestSoundOffset(0xea74, 3);
+                requestSoundOffset(kCollapseFractureSoundCursor, kCollapseFractureSoundPriority);
                 for (int cell : cells()) {
                     // 1000:4FFF..5028 commits the two plane writes and counters in order.
                     setMapWord(cell, nextCollapseFragmentWord_);

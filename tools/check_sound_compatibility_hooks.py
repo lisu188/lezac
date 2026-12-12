@@ -49,10 +49,12 @@ EXPECTED_HELPER_SNIPPETS = [
 ]
 
 EXPECTED_RECOVERED_HOOK_SNIPPETS = [
-    "constexpr uint16_t kBombPlaceSoundCursor = 0xea74;",
-    "constexpr uint8_t kBombPlaceSoundPriority = 3;",
-    "bool requestBombPlaceSound()",
-    "requestBombPlaceSound();",
+    "constexpr uint16_t kCollapseFractureSoundCursor = 0xea74;",
+    "constexpr uint8_t kCollapseFractureSoundPriority = 3;",
+    "requestSoundOffset(kCollapseFractureSoundCursor, kCollapseFractureSoundPriority);",
+    "constexpr uint16_t kLevelIntroSoundCursor = 0x0078;",
+    "constexpr uint8_t kLevelIntroSoundPriority = 11;",
+    "requestSoundCursor(kLevelIntroSoundCursor, kLevelIntroSoundPriority);",
     "constexpr uint16_t kMonsterDeathSoundCursor = 0x003d;",
     "constexpr uint8_t kMonsterDeathSoundPriority = 12;",
     "bool requestMonsterDeathSound()",
@@ -250,7 +252,7 @@ def check_cmake(cmake_path: Path) -> None:
         require(text, snippet, "CMake")
     require(
         text,
-        "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=7 helpers=40 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1",
+        "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=8 helpers=42 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1",
         "CMake",
     )
 
@@ -269,7 +271,7 @@ def main() -> int:
     print(
         "sound_compatibility_hooks=ok "
         f"live_hooks={len(EXPECTED_LIVE_HOOKS)} "
-        "recovered_hooks=7 "
+        "recovered_hooks=8 "
         f"helpers={len(EXPECTED_HELPER_SNIPPETS) + len(EXPECTED_RECOVERED_HOOK_SNIPPETS)} "
         "docs=3 "
         f"rejected_objective_candidates={len(EXPECTED_REJECTED_OBJECTIVE_CANDIDATES)} "

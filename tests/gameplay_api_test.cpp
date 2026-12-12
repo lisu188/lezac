@@ -171,6 +171,57 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
         }
     }
 }
+
+void checkLevelIntroSound(const resources::AssetCatalog& assets) {
+    // 1000:2C04..2C12 followed by actual INT1C calls, with initial period 1.
+    // Inclusive last IRQ for each cursor, including the terminal stop.
+    struct Run { int lastIrq, cursor, gate, period; };
+    constexpr Run runs[]{
+        {1, 121, 1, 1}, {6, 122, 4, 5}, {7, 123, 1, 1},
+        {9, 124, 2, 2}, {10, 125, 1, 1}, {12, 126, 2, 2},
+        {13, 127, 1, 1}, {24, 128, 11, 11}, {28, 129, 2, 4}, {29, 130, 2, 1}
+    };
+    for (int players : {1, 2}) {
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        host.flow.setInteractiveEnabled(true);
+        game.uiActions().prepareNewGame(players);
+        game.startClockedSound();
+        host.sound.setRequestAttemptCounting(true);
+        game.beginLevelForPlay(0);
+        const auto initial = host.sound.latch();
+        require(host.flow.intro().active && host.sound.requestAttemptCount() == 1 &&
+                host.sound.requestCursor() == 120 && host.sound.requestSelector() == 11 &&
+                initial.active && initial.currentSelector == 11 && initial.latchedOffset == 120,
+                "level intro omitted the original priority-11 request");
+        if (players == 1) game.finishLevelIntro(); // Early acknowledgement must not cut off the cue.
+        int irq = 0;
+        for (const auto& run : runs) {
+            int accumulator = 0;
+            while (irq < run.lastIrq) {
+                ++irq;
+                host.milliseconds += 55;
+                game.serviceSoundClock();
+                const auto latch = host.sound.latch();
+                const auto timing = host.sound.interruptState();
+                require(host.sound.clockState().interrupts == static_cast<uint64_t>(irq) &&
+                        latch.active == (irq < 29) && latch.currentSelector == 11 &&
+                        latch.latchedOffset == run.cursor && timing.accumulator == accumulator &&
+                        timing.gateTick == run.gate && timing.periodTicks == run.period,
+                        "level intro bank step or gate differs from original INT1C");
+                if (irq == 17)
+                    require(!game.requestSoundCursor(0xea74, 3), "early effect displaced the intro");
+                ++accumulator;
+            }
+        }
+        require(game.requestSoundCursor(0xea74, 3), "finished intro still owns the latch");
+        if (players == 2) game.finishLevelIntro();
+        game.beginLevelForPlay(1);
+        require(host.sound.requestAttemptCount() == 4 && host.sound.latch().currentSelector == 11 &&
+                host.sound.latch().latchedOffset == 120, "next level did not request the cue again");
+    }
+}
 }
 
 int main() {
@@ -190,5 +241,6 @@ int main() {
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
+    checkLevelIntroSound(assets);
     std::cout << "gameplay_owned_fixture_api=ok complete_state_ticks=540 inactive_tails=1 rng=1 phase_order=1 live_fixture_copies=0\n";
 }

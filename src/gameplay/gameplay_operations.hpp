@@ -353,7 +353,6 @@ protected:
     bool isPassableObjectTile(uint8_t tile) const;
     bool isPassableObjectCell(int tx, int ty) const;
     bool requestBombObjectScoreSound(bool sawHighObjectTile);
-    bool requestBombPlaceSound();
     bool requestMonsterDeathSound();
     bool requestRecordNamePromptSound();
     bool requestRecordNameCommitSound();

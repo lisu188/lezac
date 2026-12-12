@@ -1542,8 +1542,9 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
   recovered direct-sweep cursors and the original `1000:165a` priority latch,
   with `--debug-sound-latch-static-model` pinning the latch bytes, branch
   targets, priority comparison, and accepted-request copies in `LEZAC.EXE`,
-  bomb placement queues the recovered direct-sweep cursor `0xea74` at priority
-  `3`, bomb-object destruction queues the recovered priority-`3` object cue,
+  the level intro requests cursor `0x0078` at priority `11`, collapse fracture
+  requests the `0xea74` sweep at priority `3`, and placement itself is silent;
+  bomb-object destruction queues the recovered priority-`3` object cue,
   monster death/reward queues cursor `0x003d` at priority `12`, portal
   transfer queues cursor `0x001a` at priority `4`, tile-trigger activation
   queues cursor `0x0027` at priority `6`, bonus pickup audio queues cursor
@@ -1558,7 +1559,7 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
   priority, and `DS:79c4` active flag while staying `visual_claim=0`.
   `tools/capture_original_sound_callsite_debug.sh <out_dir> [asset_dir]
   <scenario>` stages debugger-seeded manifests and candidate fixtures for
-  `bomb_object_sound`, `bomb_place_sound`, `monster_death_sound`,
+  `bomb_object_sound`, `collapse_fracture_sound`, `monster_death_sound`,
   `portal_teleport_sound`, `tile_trigger_sound`, `bonus_pickup_sound`,
   `player_damage_sound`, `player_death_sound`, `record_name_prompt_sound`,
   `record_name_commit_sound`, `post_end_flow_record_sound`, and
@@ -1602,12 +1603,12 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
   `1000:165a` is their only writer — while the originating callsite itself is
   still unattributed, which is also why the DOSBox sound-callsite helper must
   not stage these as original cursor/priority captures yet. `--debug-static-sound-unresolved-contexts`
-  also pins the exact byte windows for those 10 unresolved writes and separates
-  their local request shapes: seven local latch calls, four inline priorities,
+  also pins the exact byte windows for those 9 unresolved writes and separates
+  their local request shapes: six local latch calls, three inline priorities,
   two preceding priorities, four no-local-priority cases, three no-latch cases,
   and two `0x2710` cursor writes. It now also buckets the unresolved writes by
   static code region:
-  `record_ui:2`, `pre_new_game_setup:1`, `explosion_playback:2`,
+  `record_ui:2`, `explosion_playback:2`,
   `effect_extent_scan:2`, `contact_scanner:1`, `actor_update:1`, and
   `post_actor_update_no_latch:1`. It also prints capture classes and the
   actor/contact runtime queue

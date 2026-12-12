@@ -9752,27 +9752,43 @@ public:
         bombInventory_.selected = BombType::Small;
         grantNormalBombSet(bombInventory_);
         clearSoundLatch();
-        size_t beforeBombs = bombs_.size();
-        int beforeSmallBombs = bombInventory_.counts[0];
+        sound_.setRequestAttemptCounting(true);
+        sound_.clearRequestAttemptCount();
+        const size_t beforeBombs = bombs_.size();
+        const int beforeSmallBombs = bombInventory_.counts[0];
         placeBombAt(player_, bombInventory_, 1);
         if (bombs_.size() != beforeBombs + 1 ||
             bombInventory_.counts[0] != beforeSmallBombs - 1 ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kBombPlaceSoundCursor ||
-            sound_.latch().currentSelector != kBombPlaceSoundPriority ||
-            !sound_.latch().directSweep) {
-            throw std::runtime_error("bomb placement sound request mismatch");
+            sound_.requestAttemptCount() != 0 || sound_.latch().active) {
+            throw std::runtime_error("placement unexpectedly requested a sound");
+        }
+
+        // 1000:557B belongs to fracture, after the magnitude delta exceeds 63.
+        const int cell = 2 * level_.width + 2;
+        CollapseRecord record{};
+        record.startOffsetBytes = record.endOffsetBytes = static_cast<uint16_t>(cell * 2);
+        record.flaggedWord = 0x8001;
+        record.argMagnitude = 150;
+        level_.wordLayer[cell] = record.flaggedWord;
+        collapseQueue_.push_back(record);
+        updateCollapseRecords();
+        sound_.setRequestAttemptCounting(false);
+        if (!collapseQueue_.empty() || sound_.requestAttemptCount() != 1 ||
+            !sound_.latch().active || !sound_.latch().directSweep ||
+            sound_.latch().latchedOffset != kCollapseFractureSoundCursor ||
+            sound_.latch().currentSelector != kCollapseFractureSoundPriority) {
+            throw std::runtime_error("collapse fracture sound request mismatch");
         }
         pumpSoundLatch();
         if (sound_.latch().active ||
-            sound_.lastPumped().offset != kBombPlaceSoundCursor ||
-            sound_.lastPumped().selector != kBombPlaceSoundPriority) {
-            throw std::runtime_error("bomb placement sound pump mismatch");
+            sound_.lastPumped().offset != kCollapseFractureSoundCursor ||
+            sound_.lastPumped().selector != kCollapseFractureSoundPriority) {
+            throw std::runtime_error("collapse fracture sound pump mismatch");
         }
-        std::cout << "bomb_place_sound=ok cursor=" << hex4(kBombPlaceSoundCursor)
-                  << " priority=" << static_cast<int>(kBombPlaceSoundPriority)
-                  << " direct_sweep=1 placed=1 pumped=1"
-                  << " ghidra=1000:557b latch=1000:165a\n";
+        std::cout << "bomb_place_sound=ok placed=1 placement_requests=0 fracture_cursor="
+                  << hex4(kCollapseFractureSoundCursor)
+                  << " priority=" << static_cast<int>(kCollapseFractureSoundPriority)
+                  << " direct_sweep=1 pumped=1 fracture=1000:557b latch=1000:165a\n";
     }
 
     void debugMonsterDeathSoundRouting() {
@@ -29948,8 +29964,6 @@ void initSdl() {
     bool isPassableObjectCell(int tx, int ty) const { return gameplayReplay_.isPassableObjectCell(tx, ty); }
 
     bool requestBombObjectScoreSound(bool sawHighObjectTile) { return gameplayReplay_.requestBombObjectScoreSound(sawHighObjectTile); }
-
-    bool requestBombPlaceSound() { return gameplayReplay_.requestBombPlaceSound(); }
 
     bool requestMonsterDeathSound() { return gameplayReplay_.requestMonsterDeathSound(); }
 

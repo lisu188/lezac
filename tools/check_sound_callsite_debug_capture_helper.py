@@ -9,7 +9,7 @@ from pathlib import Path
 
 SCENARIOS = {
     "bomb_object_sound": ("6CB3", "0x0000", "3"),
-    "bomb_place_sound": ("557B", "0xea74", "3"),
+    "collapse_fracture_sound": ("557B", "0xea74", "3"),
     "monster_death_sound": ("5C9E", "0x003d", "12"),
     "portal_teleport_sound": ("5999", "0x001a", "4"),
     "tile_trigger_sound": ("5740", "0x0027", "6"),
@@ -164,7 +164,7 @@ def check_docs(root: Path) -> None:
         (ghidra, "GHIDRA_NOTES"),
     ]:
         require(text, "tools/capture_original_sound_callsite_debug.sh", label)
-        require(text, "bomb_place_sound", label)
+        require(text, "collapse_fracture_sound", label)
         require(text, "monster_death_sound", label)
         require(text, "player_damage_sound", label)
         require(text, "record_name_prompt_sound", label)

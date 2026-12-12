@@ -53,16 +53,17 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         {0x6924, 0x0035}, {0x6e34, 0x0012}, {0x6f82, 0x0008},
         {0x7386, 0x0021}, {0x789c, 0x0001}, {0x7f84, 0x002d},
     }};
-    static const std::array<MappedStaticSoundWrite, 17> kMappedWrites{{
+    static const std::array<MappedStaticSoundWrite, 18> kMappedWrites{{
         {0x1857, "record_name_prompt"},
         {0x1a44, "record_name_commit"},
         {0x2083, "records_page"},
+        {0x2c04, "level_intro"},
         {0x30b1, "player_death"},
         {0x41a9, "explosion_small"},
         {0x41ed, "explosion_medium"},
         {0x4231, "explosion_large"},
         {0x431d, "explosion_super"},
-        {0x557b, "bomb_place"},
+        {0x557b, "collapse_fracture"},
         {0x575d, "tile_trigger"},
         {0x5a0e, "portal_teleport"},
         {0x5c9e, "monster_death"},
@@ -72,10 +73,9 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         {0x6f82, "bonus_pickup"},
         {0x7f84, "player_damage"},
     }};
-    static const std::array<UnresolvedStaticSoundWrite, 10> kUnresolvedWrites{{
+    static const std::array<UnresolvedStaticSoundWrite, 9> kUnresolvedWrites{{
         {0x1d9c, "post_end_flow_record_region"},
         {0x202d, "record_table_cursor_only"},
-        {0x2c04, "cursor_0078_priority11"},
         {0x49bd, "cursor_0027_priority5"},
         {0x4b2c, "collapse_playback_rejected"},
         {0x4d3c, "cursor_2710"},
@@ -152,6 +152,15 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         return exeBytes[p + 4];
     };
 
+    const auto requireRequest = [&](size_t offset, const char* bytes) {
+        const auto expected = parseHexByteList(bytes);
+        if (offset + expected.size() > imageSize ||
+            !std::equal(expected.begin(), expected.end(), exeBytes.begin() + imageBase + offset))
+            throw std::runtime_error("level intro or collapse sound instructions changed");
+    };
+    requireRequest(0x2c04, "c7 06 74 20 78 00 c6 06 9f 79 0b e8 48 ea");
+    requireRequest(0x5571, "83 3e 72 20 3f 77 03 e9 87 00 c7 06 74 20 74 ea c6 06 9f 79 03 e8 d1 c0");
+
     int latchCandidates = 0;
     int latchRefs = 0;
     int priorityCandidates = 0;
@@ -203,7 +212,9 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         nearLatchCallCount(0x1a44) != 1 ||
         priorityAt(0x2089) != kRecordsPageSoundPriority ||
         nearLatchCallCount(0x2083) != 1 ||
-        priorityAt(0x5581) != kBombPlaceSoundPriority ||
+        priorityAt(0x2c0a) != kLevelIntroSoundPriority ||
+        nearLatchCallCount(0x2c04) != 1 ||
+        priorityAt(0x5581) != kCollapseFractureSoundPriority ||
         nearLatchCallCount(0x557b) != 1 ||
         priorityAt(0x5ca4) != kMonsterDeathSoundPriority ||
         nearLatchCallCount(0x5c9e) != 1) {
@@ -254,23 +265,22 @@ void SoundDiagnostics::debugStaticSoundRequests() {
     }
     if (mappedLabelList !=
             "0x1857:record_name_prompt,0x1a44:record_name_commit,"
-            "0x2083:records_page,0x30b1:player_death,"
+            "0x2083:records_page,0x2c04:level_intro,0x30b1:player_death,"
             "0x41a9:explosion_small,0x41ed:explosion_medium,"
             "0x4231:explosion_large,0x431d:explosion_super,"
-            "0x557b:bomb_place,0x575d:tile_trigger,"
+            "0x557b:collapse_fracture,0x575d:tile_trigger,"
             "0x5a0e:portal_teleport,0x5c9e:monster_death,"
             "0x6844:weapon_switch,0x6924:launch_pad,"
             "0x6e34:bomb_object_high,0x6f82:bonus_pickup,"
             "0x7f84:player_damage" ||
         unresolvedCandidateList !=
-            "0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,"
+            "0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,"
             "0x4dd3,0x5e81,0x7386,0x789c") {
         throw std::runtime_error("static sound mapping ledger changed");
     }
     if (unresolvedLabelList !=
             "0x1d9c:post_end_flow_record_region,"
             "0x202d:record_table_cursor_only,"
-            "0x2c04:cursor_0078_priority11,"
             "0x49bd:cursor_0027_priority5,"
             "0x4b2c:collapse_playback_rejected,"
             "0x4d3c:cursor_2710,"
@@ -299,8 +309,10 @@ void SoundDiagnostics::debugStaticSoundRequests() {
               << " records_page=" << hex4(0x2083) << ':'
               << hex4(kRecordsPageSoundCursor)
               << "/p" << static_cast<int>(kRecordsPageSoundPriority)
-              << " bomb_place=" << hex4(0x557b) << ':' << hex4(kBombPlaceSoundCursor)
-              << "/p" << static_cast<int>(kBombPlaceSoundPriority)
+              << " level_intro=" << hex4(0x2c04) << ':' << hex4(kLevelIntroSoundCursor)
+              << "/p" << static_cast<int>(kLevelIntroSoundPriority)
+              << " collapse_fracture=" << hex4(0x557b) << ':' << hex4(kCollapseFractureSoundCursor)
+              << "/p" << static_cast<int>(kCollapseFractureSoundPriority)
               << " monster_death=" << hex4(0x5c9e) << ':'
               << hex4(kMonsterDeathSoundCursor)
               << "/p" << static_cast<int>(kMonsterDeathSoundPriority)
@@ -417,16 +429,13 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
         const char* label;
         const char* bytes;
     };
-    static const std::array<UnresolvedContext, 10> kContexts{{
+    static const std::array<UnresolvedContext, 9> kContexts{{
         {0x1d9c, 0x003d, 10, 0x1da2, "inline", 1,
          "record_ui", "record_ui_static", "post_end_flow_record_region",
          "c7 06 74 20 3d 00 c6 06 9f 79 0a e8 b0 f8"},
         {0x202d, 0x0021, -1, 0x0000, "none", 1,
          "record_ui", "record_ui_static", "record_table_cursor_only",
          "c7 06 74 20 21 00 e8 24 f6"},
-        {0x2c04, 0x0078, 11, 0x2c0a, "inline", 1,
-         "pre_new_game_setup", "pre_new_game_static", "cursor_0078_priority11",
-         "c7 06 74 20 78 00 c6 06 9f 79 0b e8 48 ea"},
         {0x49bd, 0x0027, 5, 0x49c3, "inline", 1,
          "explosion_playback", "explosion_static", "cursor_0027_priority5",
          "c7 06 74 20 27 00 c6 06 9f 79 05 e8 8f cc"},
@@ -581,7 +590,7 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
     std::string captureClassCountsList = captureClassCountText();
     std::string actorContactCaptureCandidateList =
         actorContactCaptureCandidates.str();
-    if (localLatch != 7 || localLatchRefs != 7 || inlinePriority != 4 ||
+    if (localLatch != 6 || localLatchRefs != 6 || inlinePriority != 3 ||
         precedingPriority != 2 || noPriority != 4 || noLatch != 3 ||
         directSweep != 0 || cursor2710 != 2) {
         throw std::runtime_error("unresolved static sound context summary changed");
@@ -589,13 +598,13 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
     if (regionCountsList !=
             "actor_update:1,contact_scanner:1,effect_extent_scan:2,"
             "explosion_playback:2,post_actor_update_no_latch:1,"
-            "pre_new_game_setup:1,record_ui:2") {
+            "record_ui:2") {
         throw std::runtime_error("unresolved static sound region counts changed");
     }
     if (captureClassCountsList !=
             "actor_contact_runtime:2,effect_extent_static:2,"
             "explosion_static:2,post_actor_update_no_latch:1,"
-            "pre_new_game_static:1,record_ui_static:2") {
+            "record_ui_static:2") {
         throw std::runtime_error("unresolved static sound capture classes changed");
     }
     if (actorContactCaptureCandidateList !=
@@ -606,7 +615,6 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
     if (contextList !=
             "0x1d9c:0x003d/p10:inline:latch1:record_ui:post_end_flow_record_region,"
             "0x202d:0x0021/no_priority:none:latch1:record_ui:record_table_cursor_only,"
-            "0x2c04:0x0078/p11:inline:latch1:pre_new_game_setup:cursor_0078_priority11,"
             "0x49bd:0x0027/p5:inline:latch1:explosion_playback:cursor_0027_priority5,"
             "0x4b2c:0x0021/p2:preceding:latch1:explosion_playback:collapse_playback_rejected,"
             "0x4d3c:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,"

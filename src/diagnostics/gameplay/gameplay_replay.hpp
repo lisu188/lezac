@@ -147,7 +147,6 @@ public:
     using GameplayOperations::remainingObjectiveTiles;
     using GameplayOperations::remainingPlayerCount;
     using GameplayOperations::requestBombObjectScoreSound;
-    using GameplayOperations::requestBombPlaceSound;
     using GameplayOperations::requestLaunchPadSound;
     using GameplayOperations::requestMonsterDeathSound;
     using GameplayOperations::requestPlayerDamageSound;

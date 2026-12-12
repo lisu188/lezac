@@ -2598,30 +2598,29 @@ passing-test percentage measures regression health, not recovered behavior.
   15 total references, `proefs.son` at `1000:0626`, `gran.mst` at
   `1000:2AD4`, `livels.sch` at `1000:2EF3`, two `recs.dat` references, and
   five `fonts.spr` references without changing `GRAN.MST` from opaque data.
-- Recovered the static bomb-placement sound request at
-  `1000:557b..5586`: the original writes `DS:2074 = 0xea74`,
-  `DS:799f = 3`, and calls the `1000:165a` latch after the successful
-  placement branch. The live C++ `placeBombAt` path now uses
-  `requestBombPlaceSound` instead of a direct compatibility `playSound(index)`
-  call, and `--debug-bomb-place-sound` pins the queued direct-sweep request.
+- Corrected two [level sound call sites](docs/recovery/level_intro_sound.md).
+  The level intro requests cursor 0x0078 at priority 11. The call at
+  `1000:557b..5586` requests 0xea74 at priority 3 when collapse motion
+  fractures a record. The original placement path makes no such request.
+  `--debug-bomb-place-sound` tests both the negative and positive cases.
 - Added `--debug-static-sound-requests` to scan the shipped `LEZAC.EXE` image
   and lock all 27 immediate writes to `DS:2074`. The diagnostic pins
   21 near-latch candidates, 22 near-latch call references, five direct-sweep
-  writes, 17 mapped callsites, and 10 remaining unpromoted static sound
+  writes, 18 mapped callsites, and 9 remaining unpromoted static sound
   candidates for future recovery. It now prints the full mapped-label ledger
   and the exact unresolved queue:
-  `0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c`.
+  `0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c`.
   Each unresolved write is now classified with a factual label such as
   `post_end_flow_record_region`, `record_table_cursor_only`,
   `collapse_playback_rejected`, `non_objective_tile_gate_rejected`, or its
   cursor/priority shape.
 - Added `--debug-static-sound-unresolved-contexts` to pin the byte windows and
-  local latch/priority shape for those 10 unpromoted writes individually. The
-  command verifies seven local `1000:165a` latch calls, four inline priority
+  local latch/priority shape for those 9 unpromoted writes individually. The
+  command verifies six local `1000:165a` latch calls, three inline priority
   writes, two preceding priority writes, four no-local-priority cases, three
   no-latch cases, and the two `0x2710` cursor writes. It now also prints
   static region buckets for those candidates:
-  `record_ui:2`, `pre_new_game_setup:1`, `explosion_playback:2`,
+  `record_ui:2`, `explosion_playback:2`,
   `effect_extent_scan:2`, `contact_scanner:1`, `actor_update:1`, and
   `post_actor_update_no_latch:1`, without treating any of them as a recovered
   live gameplay cue.
@@ -2634,7 +2633,7 @@ passing-test percentage measures regression health, not recovered behavior.
   keeps `visual_claim=0` until paired original screenshots are promoted
   separately.
 - Extended `tools/capture_original_sound_callsite_debug.sh` and its guardrail
-  to stage `bomb_place_sound` runtime captures alongside the existing mapped
+  to stage `collapse_fracture_sound` runtime captures alongside the existing mapped
   sound-callsite scenarios.
 - Recovered the static monster-death/reward sound request at
   `1000:5c9e..5ca9`: the surrounding original helper writes death-state actor
@@ -2840,7 +2839,7 @@ passing-test percentage measures regression health, not recovered behavior.
   the evidence `visual_claim=0`.
 - Added `tools/capture_original_sound_callsite_debug.sh` plus checker and
   dry-run CTest coverage for mapped or statically pinned sound scenarios:
-  `bomb_object_sound`, `bomb_place_sound`, `monster_death_sound`,
+  `bomb_object_sound`, `collapse_fracture_sound`, `monster_death_sound`,
   `portal_teleport_sound`, `tile_trigger_sound`, `bonus_pickup_sound`,
   `player_damage_sound`, `player_death_sound`, `record_name_prompt_sound`,
   `record_name_commit_sound`, `post_end_flow_record_sound`, and

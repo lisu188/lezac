@@ -80,6 +80,7 @@
         "src/resources/binary.hpp",
         "src/resources/gran.cpp",
         "src/resources/gran.hpp",
+        "src/resources/gran_layout.hpp",
         "src/resources/io.cpp",
         "src/resources/io.hpp",
         "src/resources/json.cpp",

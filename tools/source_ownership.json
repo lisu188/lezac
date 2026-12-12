@@ -121,6 +121,7 @@
         "src/rendering/game_renderer.cpp",
         "src/rendering/game_renderer.hpp",
         "src/rendering/hud_ammo.hpp",
+        "src/rendering/hud_objectives.hpp",
         "src/rendering/hud_renderer.cpp",
         "src/rendering/menu_renderer.cpp",
         "src/rendering/pattern_fill.cpp",

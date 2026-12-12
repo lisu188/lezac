@@ -157,7 +157,7 @@ class App {
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
-                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugForwardDebrisObserver_};
+                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugDamageLaneObserver_};
     }
     template<class Function>
     decltype(auto) withGameplay(Function&& function) {
@@ -369,7 +369,7 @@ public:
         uint64_t retainedCheckpoints = 0;
         uint32_t retainedFrames = 0;
         uint32_t tick = 0;
-        std::ofstream contacts, fractureStorage;
+        std::ofstream contacts, transfers, fractureStorage;
         std::vector<std::string> events;
         bool completionObserved = false, level2Playable = false;
         auto checkpoint = [&](const char* phase, bool frame) {
@@ -419,14 +419,15 @@ public:
             if (captureContacts) {
                 contacts.exceptions(std::ios::failbit | std::ios::badbit);
                 contacts.open(joinPath(outDir, "forward_debris.jsonl"), std::ios::binary);
+                transfers.exceptions(std::ios::failbit | std::ios::badbit);
+                transfers.open(joinPath(outDir, "damage_transfers.jsonl"), std::ios::binary);
                 fractureStorage.exceptions(std::ios::failbit | std::ios::badbit);
                 fractureStorage.open(joinPath(outDir, "fracture_storage.bin"), std::ios::binary);
-                debugForwardDebrisObserver_ = [&](const ForwardDebrisWrite& w) {
+                debugDamageLaneObserver_ = [&](DamageLaneTransfer::Caller caller, uint16_t slot,
+                                               const DamageLaneTransfer& blend, int returned) {
                     if (tick < scoutStartTick) return;
-                    contacts << trace::numbers({tick, gameplayView().logicTick_ & 0xffffu,
-                        w.caller == ForwardDebrisWrite::Caller::Collapse, w.incoming, w.ownWeight,
-                        w.cell, w.initialBound, w.liveBound, w.slot, w.previous,
-                        w.numerator, w.divisor, w.stored}) << '\n';
+                    lezac::diagnostics::writeDamageLaneTransfer(transfers, contacts, tick,
+                        static_cast<uint16_t>(gameplayView().logicTick_), caller, slot, blend, returned);
                 };
             }
             const std::map<std::string, SDL_Keycode> keycodes{{"1", SDLK_1}, {"2", SDLK_2},
@@ -501,10 +502,11 @@ public:
             }
             if (captureContacts) {
                 contacts.close();
+                transfers.close();
                 fractureStorage.close();
             }
         } catch (...) {
-            debugForwardDebrisObserver_ = {};
+            debugDamageLaneObserver_ = {};
             debugResultTypingObserver_ = {};
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
@@ -515,7 +517,7 @@ public:
             recordStore_.setPath(oldRecordPath);
             throw;
         }
-        debugForwardDebrisObserver_ = {};
+        debugDamageLaneObserver_ = {};
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
         debugResultReelObserver_ = {};
@@ -28921,7 +28923,7 @@ private:
     std::function<void(uint8_t)> debugDeathGateObserver_;
     std::function<void(uint8_t, uint8_t)> debugPlayerHealthWriteObserver_;
     std::function<void(const char*)> debugReentryBoundaryObserver_;
-    ForwardDebrisObserver debugForwardDebrisObserver_;
+    DamageLaneObserver debugDamageLaneObserver_;
 
 
 

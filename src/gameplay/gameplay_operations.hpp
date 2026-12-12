@@ -29,7 +29,7 @@ struct GameplayServices {
     std::function<void(uint8_t)>& deathGateObserver;
     std::function<void(uint8_t, uint8_t)>& healthWriteObserver;
     std::function<void(const char*)>& reentryObserver;
-    ForwardDebrisObserver& forwardDebrisObserver;
+    DamageLaneObserver& damageLaneObserver;
 };
 namespace detail {
 class GameplayOperations {
@@ -377,7 +377,7 @@ protected:
     damageLaneMemory(std::array<int*, 4> lanes = {});
     lezac::gameplay::DamageLaneSeed seedDamageLaneContact(uint16_t cell, uint8_t& seededClass);
     void blendDebrisImpactLane(int target, uint16_t word, int& vx, int& subX,
-                               int& vy, int& subY, bool reverse);
+                               int& vy, int& subY, bool reverse, uint16_t sourceSlot = 0);
     void explode(const Bomb& bomb);
     int monsterDamageForBomb(BombType type) const;
     void damageMonstersInExplosion(const std::vector<std::array<int, 2>>& tiles,
@@ -405,7 +405,7 @@ protected:
     void updateBonusRain();
     void updateDebrisRecords();
     void blendCollapseContacts(const std::vector<DamageContact>& contacts, int& velocity,
-                               uint8_t ownWeight, bool reverse);
+                               uint8_t ownWeight, bool reverse, uint16_t sourceSlot = 0);
     void updateCollapseRecords();
     void updateFlashes();
     int destructionPercent() const;

@@ -4863,7 +4863,7 @@ if(BUILD_TESTING)
         set_tests_properties(livels_debris_sites PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION
-                "^livels_debris_sites=ok levels=7 total_tiles=47700 bomb_objects=5,30,54,60,102,142,65 bomb_objects_total=458 seedable=0,6,10,14,12,30,15 seedable_total=87 level1_seedable=0 level1_capture_viable=0 visual_claim=0")
+                "^livels_debris_sites=ok levels=7 total_tiles=47700 bomb_objects=5,30,54,60,102,142,65 bomb_objects_total=458 seedable=0,6,10,14,12,30,15 seedable_total=87 level1_seedable=0 scope=initial_above_cell ordinary_ids=475 fragile_ids=26 visual_claim=0")
 
         add_test(NAME livels_debris_sites_selfcheck
             COMMAND ${Python3_EXECUTABLE}
@@ -8413,7 +8413,7 @@ if(BUILD_TESTING)
         set_tests_properties(natural_forward_debris_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 240 LABELS "level1;level2;original;fullframe;natural-route"
-            PASS_REGULAR_EXPRESSION "^natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 storage_samples=1168 storage_bytes=25182080 whole_game_claim=0")
+            PASS_REGULAR_EXPRESSION "^natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 storage_samples=1168 storage_bytes=25182080 calls=451 targets=461 vertical_writes=240 multi_target=7 whole_game_claim=0")
         add_test(NAME natural_campaign_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_campaign.py replay

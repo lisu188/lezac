@@ -723,8 +723,10 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   directly observes all 219 forward fragment writes on a Level 1 to Level 2
   route, including live bounds, signed division and destination readback.
   Both the ordered event stream and 585 RGB frames match the original.
-  The original three historical events still lack their inputs, and the
-  new trace has only single-contact calls. This does not close the general
+  A further capture on that route matches both axes across 451 calls,
+  including seven multi-target calls and all 461 destination writes plus
+  caller results. The three historical events still lack their inputs.
+  This does not close the general
   collision or whole-game fidelity question.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
   playback semantics around `1000:3a56..4d3b`

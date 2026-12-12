@@ -1,4 +1,4 @@
-# Natural horizontal fragment writes at 1000:3D2D
+# Natural fragment and collapse writes on both axes
 
 Run `ctest --test-dir build --output-on-failure -R '^natural_forward_debris_original$'`.
 The [test](../../tools/natural_forward_debris.py) plays the same
@@ -63,8 +63,8 @@ file byte for byte with observation disabled.
 
 The RGB digest concatenates raw 320 by 200 RGB payloads at ticks 4-384,
 660, 730, and 731-932. The two waits are event-aligned, not a claim about
-every intermediate presentation. This one route does not establish reverse
-writes, multiple contacts per call, unrelated routes, the three historical
+every intermediate presentation. This first projection does not establish
+vertical writes, multiple contacts per call, unrelated routes, the three historical
 Level 2 writes, physical input or whole-game fidelity.
 
 SHA-256 identities (private observations and RAM remain outside Git):
@@ -103,7 +103,7 @@ samples respectively. The guard is nonzero in 749. Reading a slot through
 the mutating lane adapter would allocate it, so the observer uses const
 retained rows and zero-extends only unallocated storage.
 
-### Why there are two captures
+### Why the storage capture uses a different loader
 
 In the first run, all 1,168 snapshots contain `0d 01 92 01 02 72` at
 DS:4428 in unused debris slot 828. This is the COM loader's interrupt frame:
@@ -134,3 +134,65 @@ Second-run SHA-256 identities:
 - Original contact observations (uncompressed): `80e0648e1c0a3b4f7dc2f697e9f32029e33c8760963a4c3bf20bcf48df92046f`
 - Physical payloads: `8f2532d137e90effaa743fd65e782d737f1b4f8e5b7d80ca1a20ebc23013fb1c`
 - Private capture archive: `39e3f0954d9e66da8e30dac070bf305b5d7ae9a657e13c9d2ce8265daf316b3d`
+
+## Both axes and the caller store
+
+A third DOS run used the same route and 0x600-paragraph loader. It reproduced
+the 219 horizontal debris events, 585 selected RGB frames and 25,182,080
+physical bytes. The two helpers yielded 2,275 observations across 125 ticks:
+three per call (entry, division, caller readback) plus two per target.
+
+| Observation | Horizontal | Vertical |
+| --- | --- | --- |
+| Entry | 3BC0 | 3D54 |
+| Numerator at BP-4, divisor at BP-8 | 3CD4 | 3E68 |
+| Resolved tag before bank selection | 3D0D | 3EA1 |
+| Collapse / debris store | 3D1B / 3D2D | 3EAF / 3EC1 |
+| Physical row after store | 3D31 | 3EC5 |
+| Caller readback after displaced instructions | 3D39..3D41 | 3ECD..3ED5 |
+| Fragment / collapse return address | 4C99 / 5295 | 4CAC / 53C1 |
+
+Use the saved caller BP minus two for the physical source slot. The result
+pointers are DS:78D2/78D4 for fragments and SS:caller BP-11/-12 for collapses.
+Each line of `damage_transfers.jsonl` is one compact ASCII JSON array plus LF:
+
+```text
+[[tick,frame,vertical,collapse_caller,source_slot,incoming,mass,debris_before,debris_after,collapse_before,collapse_after,numerator,divisor,returned],
+ [cell,original_word,tag,weight,previous,stored], ...]
+```
+
+The second and subsequent arrays are targets in write order. Debris tags
+are 20000 plus slot, with unit weight. Collapse tags are the slot itself,
+with weight from byte 14. The 221 horizontal calls wrote 219 debris and
+two collapse rows. The 230 vertical calls wrote 227 debris and 13 collapse
+rows. Six calls had two targets and one had five. The 219 fragment callers
+each ran X then Y on the same cell; the remaining 13 calls came from collapses.
+
+At tick 219, fragment 200 hits collapse 2 (mass 10). X gives -590/11 = -53
+and Y gives -20/11 = -1. At tick 881, collapse 2 (mass 26, incoming -6)
+seeds collapse 5 (mass 12) then fragments 201 through 204 in cells 3925
+through 3929. The single division -156/42 gives -3, not -4. All five
+targets and the caller receive -3. This does not supply missing inputs to
+the historical three Level 2 events or prove coverage on other routes.
+
+Third-run SHA-256 identities:
+
+- Observer: `7cc15e6c591a45bfb731ed6f8443a3af8ec124ce878e0a8d781a3a0c9e3d9d10`
+- Original contact observations (uncompressed): `aece246bf023d6df4646fdfe5997dbf804bfe4a1c169cc4bddbaf7d715562f4b`
+- Ordered grouped calls: `da13934000fb8f3107e2a33117968c0c55dd2d367cbd0508ba15060c53c0e3f1`
+- Private capture archive: `37832be4ce49f944663a771f332a282c3a81889af43a3a6f9705d23972c27951`
+
+## Static words versus runtime contacts
+
+The [map scan](../../tools/scan_livels_debris_sites.py) counts 87 qualifying
+words directly **above** 458 bomb objects at load time. All 458 objects have
+ordinary IDs **at their own cells**. Level 6 has 17 more on tiles 47h-49h.
+On each map the ordinary IDs in row order run from 4000h up to but excluding
+field A. The 26 fragile IDs across the seven maps start at 7FBDh per map,
+need not be in row order and do not advance field A.
+
+Level 1 has zero qualifying above-object words. Yet at tick 213, slots 200
+and 201 occupy object cells 919 and 931, both with zero words above them
+in the initial map. At tick 214, slots 202 through 206 have words C005h
+through C009h on cells that originally held word 5. The first 3D2D write
+follows at tick 218. Static adjacency alone cannot rule out a runtime write.

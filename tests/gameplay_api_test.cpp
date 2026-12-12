@@ -39,7 +39,7 @@ struct Host {
     std::function<void(uint8_t)> death;
     std::function<void(uint8_t, uint8_t)> health;
     std::function<void(const char*)> reentry;
-    ForwardDebrisObserver forwardDebris;
+    DamageLaneObserver damageLane;
 
     explicit Host(const resources::AssetCatalog& catalog)
         : assets(catalog), sound(assets.sounds()), text(canvas, presentation.palette(), assets.fontSprites()),
@@ -53,7 +53,7 @@ struct Host {
         return {assets, sound, audio, presentation, ui, records, flow, endPattern, canvas, renderer,
                 viewport, width, configuredPlayers, [this] { return milliseconds; }, [] {},
                 present, presentPalette, resultReel, resultTyping, actorPass, bombExpiry,
-                animation, death, health, reentry, forwardDebris};
+                animation, death, health, reentry, damageLane};
     }
 
     template<class Game>

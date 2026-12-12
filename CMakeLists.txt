@@ -487,6 +487,11 @@ if(BUILD_TESTING)
     add_test(NAME crt_calibration_original COMMAND lezac_crt_calibration_test)
     set_tests_properties(crt_calibration_original PROPERTIES
         TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_executable(lezac_crt_startup_clock_test tests/core/crt_startup_clock_test.cpp)
+    target_link_libraries(lezac_crt_startup_clock_test PRIVATE lezac_core)
+    add_test(NAME crt_startup_clock_original COMMAND lezac_crt_startup_clock_test)
+    set_tests_properties(crt_startup_clock_original PROPERTIES
+        TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_executable(lezac_frame_pacing_test tests/core/frame_pacing_test.cpp)
     target_link_libraries(lezac_frame_pacing_test PRIVATE lezac_resources)
     add_test(NAME frame_pacing_original COMMAND lezac_frame_pacing_test

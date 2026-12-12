@@ -27,6 +27,7 @@
         "src/core/bios_keyboard_tables.hpp",
         "src/core/constants.hpp",
         "src/core/crt_delay.hpp",
+        "src/core/crt_startup_clock.hpp",
         "src/core/crt_keyboard.hpp",
         "src/core/dos_time.hpp",
         "src/core/fixed_point.hpp",

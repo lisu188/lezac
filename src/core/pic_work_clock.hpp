@@ -11,7 +11,8 @@ namespace lezac::core {
 
 enum class PicClockEventKind : uint8_t {
     Pit0 = 1, Foreign = 2, VgaDrawPart = 3, VgaVertical = 4,
-    VgaDisplayLatch = 5, VgaPanningLatch = 6, VgaVerticalInterrupt = 7, KeyboardTransfer = 8
+    VgaDisplayLatch = 5, VgaPanningLatch = 6, VgaVerticalInterrupt = 7, KeyboardTransfer = 8,
+    VgaSetupDrawing = 9
 };
 struct PicClockEvent {
     float index = 0;

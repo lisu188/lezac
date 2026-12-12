@@ -42,9 +42,11 @@ The host restored the observation hooks and confirmed child termination.
 The first active Level 7 frame was 18237 (route tick 22120). Both versions
 reached the final gate at frame 19929 (tick 23812): both objectives met,
 no pending collapse, 172 destruction credits, one health and 151260 points.
-The DOS observation stops there. The 353 subsequent C++ frame payloads
-(23813-24165) are checked separately against the unchanged result portion
-of the previous C++ baseline. The final 152980 is not a DOS score assertion.
+This gameplay observation stops there. The 353 subsequent C++ frame payloads
+(23813-24165) are checked separately, including the last HUD advance under
+the results text. A [second DOS observation](natural_final_score.md) verifies
+the final 152980 and 220 drawing and key-wait boundaries. Those events do
+not correspond one-to-one with the fixed-rate C++ frames.
 
 The [test](../../tools/natural_campaign_clear.py) hashes three DOS streams in
 ascending tick order. It reads no private archives at test time.

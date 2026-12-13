@@ -224,6 +224,11 @@ if(BUILD_TESTING)
     target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
+    add_test(NAME hud_palette_tail_original COMMAND lezac_gameplay_api_test --hud-palette-tail)
+    set_tests_properties(hud_palette_tail_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "hud_palette_tail=ok cases=1536 natural_gameplay=0")
     add_test(NAME flame_physical_planes_original COMMAND lezac_gameplay_api_test --flame-planes)
     set_tests_properties(flame_physical_planes_original PROPERTIES
         PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=32 natural_gameplay=0")

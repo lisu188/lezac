@@ -214,6 +214,7 @@ public:
     using GameplayOperations::updateBonusRain;
     using GameplayOperations::updateBossHead;
     using GameplayOperations::updateBossLinks;
+    using GameplayOperations::advanceFrameTail;
     using GameplayOperations::updateCameraShake;
     using GameplayOperations::updateCollapseRecords;
     using GameplayOperations::updateDamageCooldowns;

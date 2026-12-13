@@ -106,6 +106,10 @@ struct HudPaletteQueue {
         std::array<uint8_t, 3> current{};
         std::array<uint8_t, 3> target{};
     };
+    struct Progress {
+        uint8_t lastSlot = 0;
+        bool changed = false;
+    };
     std::array<Entry, 2> entries{};
     uint8_t count = 0;
 
@@ -121,7 +125,8 @@ struct HudPaletteQueue {
     }
 
     template <typename WriteColor>
-    void advance(WriteColor writeColor) {
+    Progress advance(WriteColor writeColor) {
+        Progress progress{};
         const uint8_t limit = count;
         for (uint8_t i = 0; i < limit; ++i) {
             auto& entry = entries[i];
@@ -132,8 +137,10 @@ struct HudPaletteQueue {
                 entry.current[c] = static_cast<uint8_t>(entry.current[c] + (entry.current[c] < entry.target[c] ? 2 : -2));
             }
             if (!changed && i + 1 == count) --count;
+            progress = {static_cast<uint8_t>(i + 1), changed};
             writeColor(entry.index, entry.current);
         }
+        return progress;
     }
 };
 

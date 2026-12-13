@@ -5,6 +5,11 @@
 namespace lezac::gameplay::detail {
 namespace {
 
+void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
+    game.damageLaneData_[0x2082] = slot;
+    game.damageLaneData_[0x2083] = 0;
+}
+
 void loadLevelEntities(GameplayFixture& game) {
     // 2BA9..2BB6 reset live bounds before the intro, without erasing retired rows.
     game.debrisQueue_.clear();
@@ -619,6 +624,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         if (debugActorPassObserver_) debugActorPassObserver_();
         if (updateSharedReentryFallback()) return;
 
+        // 1000:7F34..8049 visits both slots before checking whether each player is active.
+        storeFrameSlot(fixture_, 1);
         if (playerDead_) {
             if (deathStateTimer_ > 0) {
                 if (updateState2VisualCursor(state2Visual_)) {
@@ -632,6 +639,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         } else {
             updatePlayer(player_, controls.p1Left, controls.p1Right, p1Jump, p1Switch, 0, p1Down);
         }
+        storeFrameSlot(fixture_, 2);
         if (playerCount_ > 1) {
             if (player2Dead_) {
                 if (deathStateTimer2_ > 0) {
@@ -651,10 +659,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         }
         drainPlayerDamageCounters(true);
         updateFlashes();
-        updateCameraShake();
-        updateBonusRain();
-        presentation_.advanceHudPalette();
-        presentation_.updateRedPalette(static_cast<uint16_t>(logicTick_));
+        advanceFrameTail();
         // DAC writes recolor the already-painted VGA frame without an actor redraw.
         if (gameplayPalettePresentation_) gameplayPalettePresentation_();
         updateLevelCompletion();
@@ -1235,6 +1240,20 @@ void GameplayOperations::updateOrderedActors(float dt) {
 size_t GameplayOperations::sharedActorCount() {
         adoptUnorderedActors();
         return actorSlots_.count();
+    }
+
+void GameplayOperations::advanceFrameTail() {
+        updateCameraShake();
+        const auto fade = presentation_.advanceHudPalette();
+        if (fade.lastSlot != 0) {
+            // 1000:8094..81BF leaves the last visited slot, change flag and RGB
+            // channel live, even when that slot just retired. Rain reuses DS:79A3.
+            storeFrameSlot(fixture_, fade.lastSlot);
+            damageLaneData_[0x208c] = static_cast<uint8_t>(fade.changed);
+            corpseRewardRoll_ = 3;
+        }
+        updateBonusRain();
+        presentation_.updateRedPalette(static_cast<uint16_t>(logicTick_));
     }
 
 void GameplayOperations::updateCameraShake() {
@@ -3273,8 +3292,12 @@ void GameplayOperations::updateBonusRain() {
         const auto cell = lezac::gameplay::advanceJollyCloudRain(
             bonusRainTicks_, level_, nextCollapseFragmentWord_, random);
         randomSeed_ = random.seed();
-        if (cell) queueTileDamage(static_cast<int>(*cell % level_.width),
-                                  static_cast<int>(*cell / level_.width));
+        if (cell) {
+            // 1000:3F5F..3F9C passes the glyph byte itself to the seeder by reference.
+            // The port skips empty words; a wrapped zero marker still returns class 0.
+            corpseRewardRoll_ = level_.wordLayer.at(*cell) == 0 ? 0 : level_.tiles.at(*cell);
+            queuePhysicalTileDamage(static_cast<uint16_t>(*cell), 0, 0, true, &corpseRewardRoll_);
+        }
     }
 
 void GameplayOperations::updateDebrisRecords() {

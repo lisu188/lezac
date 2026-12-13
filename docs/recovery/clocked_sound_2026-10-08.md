@@ -7,6 +7,10 @@ queued. The earlier one-shot synthesis remains explicitly diagnostic-only.
 
 ## Clock And Evidence Boundary
 
+Update: [submillisecond service](sound_service_precision.md) measures the
+cadence on two controlled DOSBox runs and supersedes the millisecond-only
+service description below. The PCM boundary model remains unchanged.
+
 The game's pinned original instructions install the recovered handler on
 INT 1Ch, independently of the gameplay governor. The bounded original-byte
 audit found the CRT Sound helper's channel-2 programming but has not proved

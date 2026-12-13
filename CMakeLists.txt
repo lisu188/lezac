@@ -2314,7 +2314,7 @@ if(BUILD_TESTING)
         add_test(NAME clocked_sound_routing
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing PROPERTIES PASS_REGULAR_EXPRESSION
-            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=15 native_timing_claim=0")
+            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=19 native_timing_claim=0")
         add_test(NAME clocked_sound_routing_mutations
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing_mutations PROPERTIES

@@ -30,6 +30,7 @@
 #include "ui/models.hpp"
 #include "rendering/presentation_state.hpp"
 #include <SDL.h>
+#include <chrono>
 #include "app/sdl_runtime.hpp"
 #include "app/startup_clock.hpp"
 #include "app/governed_loop.hpp"
@@ -156,7 +157,8 @@ class App {
         return {assets_, sound_, audioOutput_, presentation_, ui_, recordStore_, levelFlow_, endScreenPattern_,
                 canvas_, gameRenderer_, viewportLayout_, gameplayViewWidth_, playfieldConfiguredCount_,
                 debugFragmentObserver_,
-                [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
+                [this] { return presentationMilliseconds(); }, [this] { return soundTime(); },
+                [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
                 debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugDamageLaneObserver_};
@@ -372,7 +374,7 @@ public:
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
         randomSeed_ = route.seed;
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 0;
+        replayTime_ = std::chrono::milliseconds{0};
         replayPresentationOffset_ = 0;
         std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
         const std::string oldRecordPath = recordStore_.path();
@@ -390,7 +392,7 @@ public:
             ++retainedCheckpoints;
             trace::Fields row{{"kind", trace::quote("checkpoint")}, {"seq", std::to_string(checkpointSequence)},
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
-                {"time_ms", std::to_string(replayMilliseconds_)}, {"events", trace::array(events)},
+                {"time_ms", std::to_string(replayMilliseconds())}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
             const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
             if (boundary && captureDamage)
@@ -478,7 +480,7 @@ public:
             size_t nextEvent = 0;
             bool running = true;
             for (tick = 1; tick <= route.ticks; ++tick) {
-                replayMilliseconds_ = static_cast<uint32_t>(uint64_t(tick - 1) * route.stepUs / 1000);
+                replayTime_ = std::chrono::microseconds{uint64_t(tick - 1) * route.stepUs};
                 events.clear();
                 if (originalIntroWait && tick == 4) {
                     if (!levelFlow_.intro().active)
@@ -10060,7 +10062,7 @@ public:
         if (!withDevice) audioOutput_.close();
         resetLevel(0);
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 0;
+        replayTime_ = std::chrono::milliseconds{0};
         startClockedSound();
         ui_.setMenu(true);
         ui_.setPage(MenuPage::Records);
@@ -10080,11 +10082,20 @@ public:
         require(sound_.latch().active && sound_.latch().latchedOffset == 0xea7e &&
                 sound_.clockState().interrupts == 0 && !requestSoundOffset(0, 2),
                 "clocked pump cleared a pending priority");
-        replayMilliseconds_ = 54;
+        replayTime_ = std::chrono::milliseconds{54};
         processEvents(running);
         require(sound_.clockState().interrupts == 0 && sound_.latch().latchedOffset == 0xea7e,
                 "sound advanced before the first default BIOS boundary");
-        replayMilliseconds_ = 55;
+        // Sample 1212 first services INT 1Ch, partway through millisecond 54.
+        replayTime_ = std::chrono::microseconds{54965};
+        processEvents(running);
+        require(sound_.clockState().renderedSamples == 1211 && sound_.clockState().interrupts == 0,
+                "sound crossed the first sample boundary early");
+        replayTime_ += std::chrono::microseconds{1};
+        processEvents(running);
+        require(sound_.clockState().renderedSamples == 1212 && sound_.clockState().interrupts == 1 &&
+                presentationMilliseconds() == 54, "submillisecond service lost the first interrupt");
+        replayTime_ = std::chrono::milliseconds{55};
         processEvents(running);
         tickAndPresent(0.04f);
         require(sound_.clockState().interrupts == 1 && sound_.latch().latchedOffset == 0xea7a &&
@@ -10093,23 +10104,23 @@ public:
         capture("menu");
         ui_.setMenu(false);
         ui_.setPaused(true);
-        replayMilliseconds_ = 110;
+        replayTime_ = std::chrono::milliseconds{110};
         tickAndPresent(0.04f);
         require(sound_.clockState().interrupts == 2 && sound_.latch().latchedOffset == 0xea76 &&
                 logicTick_ == 0 && !requestSoundCursor(0, 2),
                 "pause stopped sound or discarded its priority");
         capture("pause");
-        replayMilliseconds_ = 440;
+        replayTime_ = std::chrono::milliseconds{440};
         processEvents(running);
         require(sound_.clockState().interrupts == 8 && !sound_.latch().active &&
                 !sound_.speakerState().enabled &&
                 sound_.speakerState().divisor == lezac::sound::SoundEngine::speakerDivisorForFrequency(32),
                 "clocked sweep did not program then silence its terminal tone");
         const auto beforeWrap = sound_.clockState();
-        replayMilliseconds_ = 0xfffffff0u;
+        replayTime_ = std::chrono::milliseconds{0xfffffff0u};
         startClockedSound();
         require(requestSoundOffset(0, 2), "completed sweep retained priority");
-        replayMilliseconds_ = 84;
+        replayTime_ = std::chrono::milliseconds{84};
         processEvents(running);
         require(sound_.clockState().renderedSamples == beforeWrap.renderedSamples + 2205 &&
                 sound_.clockState().interrupts == 9 && sound_.latch().latchedOffset == 1,
@@ -10119,7 +10130,7 @@ public:
         const auto beforeStall = sound_.clockState();
         constexpr uint64_t stalledSamples = uint64_t{8} * 60 * 60 * kAudioSampleRate;
         constexpr uint64_t threshold = uint64_t{kAudioSampleRate} * lezac::sound::kBiosTimerDivisor;
-        replayMilliseconds_ += 8 * 60 * 60 * 1000;
+        replayTime_ += std::chrono::milliseconds{8 * 60 * 60 * 1000};
         processEvents(running);
         const auto afterStall = sound_.clockState();
         const uint64_t scaledStall = beforeStall.pitAccumulator + stalledSamples * lezac::sound::kPitClockRate;
@@ -10139,7 +10150,7 @@ public:
     void debugClockedSoundLive(bool paused, const std::string& outDir,
                                bool stallAtDeadline = false) {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-        uint32_t start = 0;
+        std::chrono::microseconds start{};
         uint32_t initialRemainder = 0;
         auto initialClock = sound_.clockState();
         bool stalled = false;
@@ -10148,39 +10159,39 @@ public:
                 SDL_Delay(850);
                 stalled = true;
             }
-            return SDL_GetTicks() - start >= 600;
+            return soundTime() - start >= std::chrono::milliseconds{600};
         }, [&] {
             ui_.setMenu(!paused);
             ui_.setPage(MenuPage::Records);
             ui_.setPaused(paused);
             if (!requestSoundCursor(0xea7e, 5))
                 throw std::runtime_error("live clocked sound request rejected");
-            start = soundClockMilliseconds_;
-            initialRemainder = soundSampleRemainder_;
+            start = soundTimeline_.lastService();
+            initialRemainder = soundTimeline_.sampleRemainder();
             initialClock = sound_.clockState();
         });
         // The stop predicate can end the loop before its next sound service.
-        const uint32_t beforeFinalService = SDL_GetTicks();
+        const auto beforeFinalService = soundTime();
         serviceSoundClock();
-        const uint32_t afterFinalService = SDL_GetTicks();
-        const uint32_t elapsed = soundClockMilliseconds_ - start;
+        const auto afterFinalService = soundTime();
+        const auto serviced = soundTimeline_.lastService();
+        const auto elapsed = serviced - start;
         const uint64_t advancedSamples =
-            (uint64_t{elapsed} * kAudioSampleRate + initialRemainder) / 1000;
+            (static_cast<uint64_t>(elapsed.count()) * kAudioSampleRate + initialRemainder) / 1000000;
         constexpr uint64_t threshold = uint64_t{kAudioSampleRate} * lezac::sound::kBiosTimerDivisor;
         const uint64_t scaledPit = initialClock.pitAccumulator +
                                    advancedSamples * lezac::sound::kPitClockRate;
         const auto state = sound_.clockState();
-        if (!clockedSoundEnabled_ || elapsed < 600 ||
-            uint32_t{soundClockMilliseconds_ - beforeFinalService} >
-                uint32_t{afterFinalService - beforeFinalService} ||
+        if (!clockedSoundEnabled_ || elapsed < std::chrono::milliseconds{600} ||
+            serviced < beforeFinalService || serviced > afterFinalService ||
             state.renderedSamples != initialClock.renderedSamples + advancedSamples ||
             state.interrupts != initialClock.interrupts + scaledPit / threshold ||
             state.pitAccumulator != scaledPit % threshold || logicTick_ != 0 ||
             sound_.latch().active || sound_.speakerState().enabled || !audioOutput_.enabled() ||
             audioOutput_.queuedBytes() > 11024)
-            throw std::runtime_error("governed menu/pause loop did not service clocked sound: elapsed_ms=" +
-                std::to_string(elapsed) + " service_ms=" + std::to_string(soundClockMilliseconds_) +
-                " bracket_ms=" + std::to_string(beforeFinalService) + ":" + std::to_string(afterFinalService) +
+            throw std::runtime_error("governed menu/pause loop did not service clocked sound: elapsed_us=" +
+                std::to_string(elapsed.count()) + " service_us=" + std::to_string(serviced.count()) +
+                " bracket_us=" + std::to_string(beforeFinalService.count()) + ":" + std::to_string(afterFinalService.count()) +
                 " samples=" + std::to_string(state.renderedSamples) + " expected_samples=" +
                 std::to_string(initialClock.renderedSamples + advancedSamples) +
                 " interrupts=" + std::to_string(state.interrupts) + " expected_interrupts=" +
@@ -10198,7 +10209,7 @@ public:
         std::cout << "clocked_sound_live=ok state=" << (paused ? "pause" : "menu")
                   << " independent_clock=1 gameplay_ticks=0 sweep_stopped=1 bounded_queue=1"
                   << " frame_inspection=1 native_timing_claim=0 audio=dummy"
-                  << " deadline_service=1 elapsed_ms=" << elapsed
+                  << " deadline_service=1 elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
                   << " advanced_samples=" << advancedSamples
                   << " advanced_interrupts=" << state.interrupts - initialClock.interrupts
                   << " stalled_deadline=" << stalled << '\n';
@@ -15072,7 +15083,7 @@ public:
         load();
         initSdl();
         replayClockEnabled_ = true;
-        replayMilliseconds_ = kMainMenuFadeDurationMs;
+        replayTime_ = std::chrono::milliseconds{kMainMenuFadeDurationMs};
         resetLevel(0);
         levelFlow_.setInteractiveEnabled(true);
         bool running = true;
@@ -21879,7 +21890,7 @@ public:
         levelFlow_.restoreIntro({});
         ui_.setMenu(false);
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 1000;
+        replayTime_ = std::chrono::milliseconds{1000};
         replayPresentationOffset_ = 0;
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
@@ -21908,7 +21919,7 @@ public:
             throw std::runtime_error("completion gate fixture has no spawner");
         spawnerStates_[0].cooldown = 1;
         pumpSoundLatch();
-        replayMilliseconds_ = 1100;
+        replayTime_ = std::chrono::milliseconds{1100};
         (void)prepareRenderState();
         const auto frozen = level1TraceState();
         const auto tiles = level_.tiles;
@@ -21930,7 +21941,7 @@ public:
         if (award == segments.end())
             throw std::runtime_error("completion gate fixture has no result award");
         const auto before = score_;
-        replayMilliseconds_ = levelFlow_.outro().startedAt + award->start + 15;
+        replayTime_ = std::chrono::milliseconds{levelFlow_.outro().startedAt + award->start + 15};
         updateWithControls(movement, 1.0f / 60.0f);
         const uint32_t resultAward = static_cast<uint32_t>(levelFlow_.outro().destBonus + levelFlow_.outro().bombBonus[0]);
         if (score_ != before + resultAward || presentation_.hudScores()[0].value != score_ ||
@@ -28037,12 +28048,12 @@ public:
         writeArgbPpm(joinPath(outDir, "menu.ppm"), fb_, kScreenW, kScreenH);
         const uint32_t menuSeed = randomSeed_;
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 0;
+        replayTime_ = std::chrono::milliseconds{0};
         bool running = true;
         onKey(SDLK_1, running);
         dumpMapMemory("map-intro.bin");
         const uint32_t introSeed = randomSeed_;
-        replayMilliseconds_ = 4000;
+        replayTime_ = std::chrono::milliseconds{4000};
         draw();
         writeArgbPpm(joinPath(outDir, "intro.ppm"), fb_, kScreenW, kScreenH);
         onKey(SDLK_RETURN, running);
@@ -28085,7 +28096,7 @@ public:
             writeArgbPpm(joinPath(outDir, label + ".ppm"), fb_, kScreenW, kScreenH);
         };
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 4000;
+        replayTime_ = std::chrono::milliseconds{4000};
         bool running = true;
         for (int cycle = 1; cycle <= 2; ++cycle) {
             if (score_ != 0 || score2_ != 0 || ui_.snapshot().menu || levelFlow_.intro().active)
@@ -28113,7 +28124,7 @@ public:
             onKey(SDLK_1, running);
             if (ui_.snapshot().menu || !levelFlow_.intro().active || levelIndex_ != 0)
                 throw std::runtime_error("new game after abort did not enter level-1 intro");
-            replayMilliseconds_ += 4000;
+            replayTime_ += std::chrono::milliseconds{4000};
             capture("intro-" + std::to_string(cycle + 1));
             onKey(SDLK_RETURN, running);
             if (levelFlow_.intro().active) throw std::runtime_error("reload intro was not acknowledged");
@@ -28189,7 +28200,7 @@ public:
         ui_.setMenu(true);
         levelFlow_.setInteractiveEnabled(true);
         replayClockEnabled_ = true;
-        replayMilliseconds_ = 0;
+        replayTime_ = std::chrono::milliseconds{0};
         bool running = true;
         auto dirtyPalette = [&] {
             Palette dirty{};
@@ -28261,7 +28272,7 @@ public:
         if (!levelFlow_.intro().active) {
             throw std::runtime_error("level intro did not keep waiting for a key");
         }
-        replayMilliseconds_ = levelFlow_.intro().startedAt + duration;
+        replayTime_ = std::chrono::milliseconds{levelFlow_.intro().startedAt + duration};
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
         if (levelFlow_.intro().active) throw std::runtime_error("level intro acknowledgement failed");
@@ -28839,8 +28850,18 @@ public:
     }
 
 private:
+    uint32_t replayMilliseconds() const {
+        return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(replayTime_).count());
+    }
+
+    std::chrono::microseconds soundTime() const {
+        if (replayClockEnabled_) return replayTime_ + std::chrono::milliseconds{replayPresentationOffset_};
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch());
+    }
+
     uint32_t presentationMilliseconds() const {
-        return replayClockEnabled_ ? replayMilliseconds_ + replayPresentationOffset_ : SDL_GetTicks();
+        return replayClockEnabled_ ? replayMilliseconds() + replayPresentationOffset_ : SDL_GetTicks();
     }
 
     std::string level1TraceState() const {
@@ -28965,7 +28986,7 @@ private:
     }
 
     bool replayClockEnabled_ = false;
-    uint32_t replayMilliseconds_ = 0;
+    std::chrono::microseconds replayTime_{};
     uint32_t replayPresentationOffset_ = 0;
     const uint8_t* replayKeyboard_ = nullptr;
     lezac::app::SdlRuntime sdl_;
@@ -29108,8 +29129,7 @@ private:
     GameSession gameplay_{gameplayServices()};
     mutable lezac::diagnostics::GameplayReplay gameplayReplay_{gameplayServices()};
     decltype(gameplayReplay_.fixture().clockedSoundEnabled_)& clockedSoundEnabled_ = gameplayReplay_.fixture().clockedSoundEnabled_;
-    decltype(gameplayReplay_.fixture().soundClockMilliseconds_)& soundClockMilliseconds_ = gameplayReplay_.fixture().soundClockMilliseconds_;
-    decltype(gameplayReplay_.fixture().soundSampleRemainder_)& soundSampleRemainder_ = gameplayReplay_.fixture().soundSampleRemainder_;
+    decltype(gameplayReplay_.fixture().soundTimeline_)& soundTimeline_ = gameplayReplay_.fixture().soundTimeline_;
     decltype(gameplayReplay_.fixture().level_)& level_ = gameplayReplay_.fixture().level_;
     decltype(gameplayReplay_.fixture().levelIndex_)& levelIndex_ = gameplayReplay_.fixture().levelIndex_;
     decltype(gameplayReplay_.fixture().playerCount_)& playerCount_ = gameplayReplay_.fixture().playerCount_;

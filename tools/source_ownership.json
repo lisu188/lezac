@@ -105,6 +105,7 @@
         "src/app/app.cpp",
         "src/diagnostics/corpse_storage_fixture.hpp",
         "src/diagnostics/fatal_entry_fixture.hpp",
+        "src/sound/playback_timeline.hpp",
         "src/sound/sdl_audio_output.cpp",
         "src/sound/sdl_audio_output.hpp",
         "src/sound/sound_engine.cpp",

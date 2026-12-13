@@ -2,6 +2,7 @@
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "gameplay/damage_lane_memory.hpp"
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <set>
@@ -37,6 +38,10 @@ struct Host {
     int width = 320;
     int configuredPlayers = 0;
     uint32_t milliseconds = 1000;
+    std::chrono::microseconds subMillisecond{};
+    std::chrono::microseconds soundTime() const {
+        return std::chrono::milliseconds{milliseconds} + subMillisecond;
+    }
     std::vector<std::string> phases;
     FragmentObserver fragments;
     std::function<void()> present;
@@ -61,7 +66,8 @@ struct Host {
 
     GameplayServices services() {
         return {assets, sound, audio, presentation, ui, records, flow, endPattern, canvas, renderer,
-                viewport, width, configuredPlayers, fragments, [this] { return milliseconds; }, [] {},
+                viewport, width, configuredPlayers, fragments, [this] { return milliseconds; },
+                [this] { return soundTime(); }, [] {},
                 present, presentPalette, resultReel, resultTyping, actorPass, bombExpiry,
                 animation, death, health, reentry, damageLane};
     }
@@ -302,6 +308,48 @@ void checkFlamePlanes(const resources::AssetCatalog& assets) {
     require(input.eof() && cases.size() == 32 && !differences, "original flame pass differs");
 }
 
+void compareSoundTimeline(const resources::AssetCatalog& assets, const char* path, int count) {
+    Host host(assets);
+    host.milliseconds = 0;
+    GameSession game(host.services());
+    game.startClockedSound();
+    std::ifstream input(path);
+    int requests = 0;
+    int accepted = 0;
+    for (int i = 0; i < count; ++i) {
+        uint32_t us, cursor, selector, interrupts, priority, offset, accumulator, gate, period;
+        bool allow, active;
+        if (!(input >> us >> cursor >> selector >> interrupts >> allow >> active >> priority
+                    >> offset >> accumulator >> gate >> period)) {
+            throw std::runtime_error(std::string("missing original sound observation in ") + path);
+        }
+        const std::chrono::microseconds now{us};
+        require(now >= host.soundTime() && cursor <= 65535 && selector <= 255,
+                "invalid original sound input");
+        host.milliseconds = us / 1000;
+        host.subMillisecond = now % std::chrono::milliseconds{1};
+        // Selector zero marks a frame observation, never a request in these runs.
+        bool granted = false;
+        if (selector == 0) {
+            require(cursor == 0, "unexpected cursor at frame observation");
+            game.serviceSoundClock();
+        } else {
+            ++requests;
+            granted = game.requestSoundCursor(static_cast<uint16_t>(cursor), static_cast<uint8_t>(selector));
+            if (granted) ++accepted;
+        }
+        const auto latch = host.sound.latch();
+        const auto irq = host.sound.interruptState();
+        if (host.sound.clockState().interrupts != interrupts || granted != allow ||
+            latch.active != active || latch.currentSelector != priority || latch.latchedOffset != offset ||
+            irq.accumulator != accumulator || irq.gateTick != gate || irq.periodTicks != period) {
+            throw std::runtime_error(std::string(path) + ": sound state differs at " + std::to_string(us) + " us");
+        }
+    }
+    input >> std::ws;
+    require(input.eof() && requests == 175 && accepted == 84, "original sound coverage differs");
+}
+
 void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, int players) {
     Host liveHost(assets), replayHost(assets);
     GameSession live(liveHost.services());
@@ -443,6 +491,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");
+    compareSoundTimeline(assets, "tests/fixtures/sound_timeline/video.txt", 189);
+    compareSoundTimeline(assets, "tests/fixtures/sound_timeline/timing.txt", 196);
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);

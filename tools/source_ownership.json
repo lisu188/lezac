@@ -183,6 +183,7 @@
         "src/gameplay/explosion_profile.hpp",
         "src/gameplay/frame_controls.hpp",
         "src/gameplay/falling_fragment.hpp",
+        "src/gameplay/flame_contact.hpp",
         "src/gameplay/flame_pattern.hpp",
         "src/gameplay/jolly_cloud_rain.hpp",
         "src/gameplay/monster_damage.hpp",

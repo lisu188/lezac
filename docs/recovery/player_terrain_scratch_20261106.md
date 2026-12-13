@@ -104,13 +104,44 @@ assertion failed; it did not pass the delivery gate. That failed comparison
 and adapter are retained. Correcting the binding selected the new captures,
 and independent proof pins their executable and storage hashes explicitly.
 
+## Physical Lookup Follow-Up
+
+The original three windows above were rechecked against their SHA-256 values.
+The new controls also execute `655B..6585` (exclusive end, SHA-256
+`d1368cbdccc37090886ecfb2b12b4f2909ff73f4caacb1fc2da125393bfdf9b5`)
+with a zero object-plane base offset, width 60 and signed X/Y words at
+`BP-44/-46`. The resulting `BP-42` is used at `6F90`. These are **two
+seeded windows**, not continuous execution through the intervening gameplay.
+The pin-checked Unicorn runs agree with separately seeded footprint runs
+on the result, cursor, velocity pair, delta, body-damage unit and health.
+
+A miss with a nonempty bank preserves the footprint cursor. It does not
+suppress the reads at `2093 + 11 * cursor + 4/5` and `78D5 + cursor`.
+For example, at footprint 61 with a flame at 121, the sole live cell 12
+does not match. Retained bytes -7, 9 and mass 65 give impulses -56, 72
+and damage 8, wrapping health 7 to 255. An empty bank can instead find
+the cell at `2093`, `2088`, `207D` or the query's own `2072`. The
+respective cursors are 0, 65535, 65534 and 65533. Cursor 65535 reads the
+just-written unit 2 at `208C` as its horizontal velocity byte. A last cell
+of zero still bypasses lookup even when the footprint wrapped.
+
+The actual App now runs the twelve original vectors in
+`debugPlayerTerrainScratch` for both players after the existing 8,242 cases.
+The old implementation failed the new check. The new cases exercise retained
+flame and debris bytes, negative coordinates, a right-edge crossing and
+16-bit wrapping. Both native builds retain the original 140,122-byte
+output unchanged; the 24 additional checks are assertions, not appended
+records. The original memory and registers are private. The port uses the
+existing map and damage storage models, not a fully synchronized DOS data
+segment; arbitrary aliases beyond those modeled are not established.
+
 ## Remaining Scope
 
 This recovers owners of three represented shared fields. It does not create
 a unified DS address space or claim all physical scratch globals are owned.
-Unmatched flame glyphs without a corresponding record, out-of-bounds and
-segment-wrapped map accesses and full active two-player physical state require
-further original-backed work. Player 1's separate raw record is subsequently
+The additional cases above cover specific misses and wrapped addresses, not
+every possible map or data-segment alias or full two-player physical state.
+Player 1's separate raw record is subsequently
 covered in `player_record_ownership_20261106.md`. Link row 0's
 subsequent ownership work is documented separately; full-frame stability,
 whole campaign and level-7 boss completion,

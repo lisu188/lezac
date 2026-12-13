@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameplay/actor_models.hpp"
+#include "gameplay/flame_contact.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -88,22 +89,8 @@ struct BossFlameContact {
         return static_cast<int8_t>(amount) > 0;
     }
 
-    // 3A56 starts at (count-1)*11. With zero records the first probe
-    // is DS:2093, not an empty range. DX keeps the high multiplication
-    // word across the backwards search and the final unsigned DIV.
     constexpr uint16_t owner(uint16_t count, uint16_t prior, const auto& read) const {
-        if (!lastCell) return prior;
-        const auto product = uint32_t{static_cast<uint16_t>(count - 1)} * 11u;
-        auto offset = static_cast<uint16_t>(product);
-        for (;;) {
-            const auto address = static_cast<uint16_t>(0x209e + offset);
-            const auto cell = address == 0x2072 ? *lastCell :
-                static_cast<uint16_t>(read(address) | (uint16_t{read(static_cast<uint16_t>(address + 1))} << 8));
-            if (cell == *lastCell)
-                return static_cast<uint16_t>(((product & 0xffff0000u) | offset) / 11u + 1u);
-            if (offset < 11) return prior;
-            offset = static_cast<uint16_t>(offset - 11);
-        }
+        return lastCell ? flameOwner(*lastCell, count, prior, read) : prior;
     }
 
     constexpr void apply(ActiveMonster& head, uint8_t mass) noexcept {

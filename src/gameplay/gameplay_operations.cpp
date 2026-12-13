@@ -1,4 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
+#include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
 namespace lezac::gameplay::detail {
@@ -955,42 +956,38 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
     }
 
 void GameplayOperations::applyPlayerTerrainDamage(Player& player, int& energy) {
-        // 1000:6F90..7011 scans TL, TR, BR, BL before integration. Only
-        // the last flame cell supplies impulse, using its highest pool slot.
-        const int x = (static_cast<int>(player.x) + 4) >> 3;
-        const int y = static_cast<int>(player.y) >> 3;
-        const std::array<std::array<int, 2>, 4> cells{{{x,y}, {x+1,y}, {x+1,y+1}, {x,y+1}}};
-        // 6F98..56C2 passes cutoff 2, then clears the shared query outputs.
-        sound_.writeSharedCursor(static_cast<uint16_t>(y * level_.width + x));
-        actorSlots_.setSharedResult(2);
-        monsterTileDamageDelta_ = 0;
-        actorSlots_.setSharedResult(0);
-        int damage = 0, flameCell = 0;
-        for (size_t i = 0; i < cells.size(); ++i) {
-            const auto& cell = cells[i];
-            const int glyph = tileAt(cell[0], cell[1]);
-            if (glyph == 0x75) {
-                damage += 2;
-                flameCell = cell[1] * level_.width + cell[0];
-                actorSlots_.setSharedResult(static_cast<uint16_t>(flameCell));
-            } else if (i < 2 && glyph >= 1 && glyph <= 0x4c) {
-                damage += 2;
-            }
-            monsterTileDamageDelta_ = static_cast<int8_t>(-damage);
+        const auto hit = PlayerTerrainContact::scan(
+            static_cast<uint16_t>(static_cast<int>(player.x)), static_cast<uint16_t>(static_cast<int>(player.y)),
+            static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
+                return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
+            });
+        actorSlots_.setSharedResult(hit.lastCell);
+        sound_.writeSharedCursor(hit.footprint);
+        damageLaneData_[0x208c] = 2;
+        damageLaneData_[0x661e] = static_cast<uint8_t>(hit.delta);
+        monsterTileDamageDelta_ = hit.delta;
+        if (hit.lastCell != 0) {
+            auto memory = damageLaneMemory();
+            const auto read = [&](uint16_t address) {
+                if (address == 0x2072 || address == 0x2073) return laneWordByte(hit.lastCell, address - 0x2072);
+                return memory.read(address);
+            };
+            const auto owner = flameOwner(hit.lastCell, static_cast<uint16_t>(flameRecords_.size()),
+                                          hit.footprint, read);
+            sound_.writeSharedCursor(owner);
+            // 6FB3 consumes the cursor even on a miss, including inactive
+            // slots and wrapped offsets before the first live record.
+            const auto record = static_cast<uint16_t>(0x2093 + 11 * owner);
+            const auto impulse = [&](int offset) {
+                return static_cast<int16_t>(damageLaneSignedByte(read(static_cast<uint16_t>(record + offset))) * 8);
+            };
+            player.vx8 = impulse(4);
+            player.vy8 = impulse(5);
+            const auto mass = read(static_cast<uint16_t>(0x78d5 + owner));
+            monsterTileDamageDelta_ = static_cast<int8_t>(hit.delta - mass / 10);
+            damageLaneData_[0x661e] = static_cast<uint8_t>(monsterTileDamageDelta_);
         }
-        if (flameCell != 0) {
-            const auto ray = std::find_if(flameRecords_.rbegin(), flameRecords_.rend(),
-                [flameCell](const FlameRecord& item) { return item.cell == flameCell; });
-            if (ray != flameRecords_.rend()) {
-                // 3A56 searches backward and replaces the cell cursor with a one-based slot.
-                sound_.writeSharedCursor(static_cast<uint16_t>(std::distance(ray, flameRecords_.rend())));
-                player.vx8 = static_cast<int16_t>(ray->vx * 8);
-                player.vy8 = static_cast<int16_t>(ray->vy * 8);
-                if (ray->mass > 1) damage += ray->mass / 10;
-                monsterTileDamageDelta_ = static_cast<int8_t>(-damage);
-            }
-        }
-        energy = static_cast<uint8_t>(energy - damage);
+        energy = static_cast<uint8_t>(energy + monsterTileDamageDelta_);
         if (const auto index = ownedPlayerIndex(player))
             writePlayerHealth(static_cast<uint8_t>(*index + 1), energy);
     }

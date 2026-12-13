@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/scaled_sine.hpp"
+#include "gameplay/actor_models.hpp"
 
 #include <bit>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace lezac::gameplay::detail {
@@ -52,5 +54,36 @@ struct BossMotionLink {
         }
     }
 };
+
+// 1000:6367..63BE reads up to three consecutive one-based serials. Only
+// values strictly above 128 reverse a spring; 128 itself is a forward index.
+constexpr void applyBossMotionLinks(ActiveMonster& actor, std::span<const BossMotionLink> links) noexcept {
+    for (const uint8_t serial : {actor.linkA, actor.linkB, actor.linkC}) {
+        if (serial == 0) break;
+        const bool mirrored = serial > 0x80;
+        const unsigned index = mirrored ? serial - 0x80u : serial;
+        if (index > links.size()) continue;
+        const auto& link = links[index - 1];
+        if (link.mode == 0xff) {
+            // 1000:5967..5995 replaces the pixel words and velocities only.
+            actor.x = link.outX;
+            actor.y = link.outY;
+            actor.vx8 = actor.vy8 = 0;
+            continue;
+        }
+
+        const auto spring = [mirrored, resistance = link.mode](int16_t speed, int16_t impulse) {
+            // The add wraps before the signed WORD absolute-value comparison.
+            // At -32768 the absolute value is still negative, so JLE is taken.
+            const auto sum = static_cast<int16_t>(speed + (mirrored ? -impulse : impulse));
+            if (sum == std::numeric_limits<int16_t>::min()) return sum;
+            if (sum > resistance) return static_cast<int16_t>(sum - resistance);
+            if (sum < -resistance) return static_cast<int16_t>(sum + resistance);
+            return sum;
+        };
+        actor.vx8 = spring(actor.vx8, link.outX);
+        actor.vy8 = spring(actor.vy8, link.outY);
+    }
+}
 
 } // namespace lezac::gameplay::detail

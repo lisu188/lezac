@@ -956,7 +956,7 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
         tryActivePlayerFireAt(player, x, y, spriteBase == 19 ? 2 : 1);
         // 1000:6D98/6DAB use these locals after ground snap/drop, not the
         // still-unmodified visual position. The four-cell scan stays cached.
-        collectObjectiveTiles(player, spriteBase == 19 ? 2 : 1, x, y);
+        collectObjectiveTiles(terrain.origin, spriteBase == 19 ? 2 : 1, x, y);
         applyPendingBonus(player, spriteBase == 19 ? energy2_ : energy_,
                           spriteBase == 19 ? bombInventory2_ : bombInventory_,
                           spriteBase == 19 ? 2 : 1);
@@ -1291,7 +1291,10 @@ void GameplayOperations::updateTransientActors() {
     }
 
 void GameplayOperations::collectObjectiveTiles(const Player& player, uint8_t playerIndex) {
-        collectObjectiveTiles(player, playerIndex, static_cast<int>(player.x), static_cast<int>(player.y));
+        const int x = static_cast<int>(player.x), y = static_cast<int>(player.y);
+        const auto origin = ActorTerrainWindow::originAt(static_cast<uint16_t>(x),
+            static_cast<uint16_t>(y), static_cast<uint16_t>(level_.width));
+        collectObjectiveTiles(origin, playerIndex, x, y);
     }
 
 void GameplayOperations::initializePickupTailAnimation() {
@@ -1316,42 +1319,39 @@ void GameplayOperations::initializePickupTailAnimation() {
         }
     }
 
-void GameplayOperations::collectObjectiveTiles(const Player& player, uint8_t playerIndex, int originX, int originY) {
-        // 1000:6CB8..6DAA visits the cached actor interior clockwise. Scores
-        // are DS:0002..0019, file 0xB192; consume/seeder are 5AFD / 370E.
-        constexpr std::array<int, 12> scores{
-            50, 100, 200, 250, 500, 800, 1000, 1500, 2000, 3000, 5000, 1000};
-        constexpr std::array<uint8_t, 12> pickupSprites{80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 86};
-        const int x0 = (static_cast<int>(player.x) + 4) >> 3;
-        const int y0 = static_cast<int>(player.y) >> 3;
-        int score = 0;
-        bool high = false;
-        for (const auto& cell : std::array<std::array<int, 2>, 4>{{
-                 {{x0, y0}}, {{x0 + 1, y0}}, {{x0 + 1, y0 + 1}}, {{x0, y0 + 1}}}}) {
-            const int x = cell[0], y = cell[1];
-            const uint8_t tile = static_cast<uint8_t>(tileAt(x, y));
-            if (!isBombObjectTile(tile)) continue;
-            if (tile == 0x72) applyTileTrigger(wordAt(x, y));
-            if (!consumeBombObjectTile(x, y)) continue;
-            queueTileDamage(x, y - 1, 0, 0, true);
-            if (tile == level_.objectiveTile) ++collected_;
-            score += scores[tile - 0x67];
-            high = high || isHighBombObjectSoundTile(tile);
+void GameplayOperations::collectObjectiveTiles(uint16_t origin, uint8_t playerIndex, int originX, int originY) {
+        const auto stride = static_cast<uint16_t>(level_.width);
+        const auto cells = ActorTerrainWindow::interior(origin, stride);
+        sound_.writeSharedCursor(0);
+        damageLaneData_[0x79ab] = 0;
+        for (size_t i = 0; i < cells.size(); ++i) {
+            const auto cell = cells[i];
+            const int dx = i == 0 || i == 3 ? -2 : 10;
+            const int dy = i < 2 ? -2 : 10;
+            damageLaneData_[0x78d2] = static_cast<uint8_t>(dx);
+            damageLaneData_[0x78d4] = static_cast<uint8_t>(dy);
+            // 6D29..6D4D: a trigger can rewrite this glyph or a later one.
+            if (mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer) == 0x72)
+                applyTileTrigger(mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer));
+            const auto result = consumeActorObject(cell);
+            if (result.seedAbove)
+                queuePhysicalTileDamage(static_cast<uint16_t>(cell - stride), 0, 0, true);
+            if (result.scratch == level_.objectiveTile)
+                collected_ = static_cast<uint16_t>(collected_ + 1);
+            if (!result.consumed) continue;
+            if (isHighBombObjectSoundTile(result.scratch)) damageLaneData_[0x79ab] = 1;
             if (pickupActorCount() < 14) {
                 // 1000:6D88..6DFA draws even if the shared allocator is full.
                 const auto vy8 = static_cast<int16_t>(-40 - randomRangeValue(0, 200));
-                spawnTransientActor(originX + (x == x0 ? -2 : 10),
-                    originY + (y == y0 ? -2 : 10), {.y = vy8},
-                    pickupSprites[tile - 0x67], 0x0a, 12);
+                spawnTransientActor(originX + dx, originY + dy, {.y = vy8},
+                    static_cast<uint8_t>(result.sprite), 0x0a, 12);
                 initializePickupTailAnimation();
             }
         }
-        if (score != 0) {
+        // DS:2074 holds the score until the final sound request replaces it.
+        if (const auto score = sound_.requestCursor(); score != 0) {
             addScore(playerIndex, score);
-            // The low pickup pair is also the already captured objective
-            // hook (cursor 0, priority 3). Retain its diagnostic funnel;
-            // mixed/high pickups select the original high-object branch.
-            if (high) requestBombObjectScoreSound(true);
+            if (damageLaneData_[0x79ab] != 0) requestBombObjectScoreSound(true);
             else playCompatibilitySound(kObjectivePickupCompatibilityHookSlot);
         }
     }
@@ -1403,21 +1403,24 @@ bool GameplayOperations::applyTileTrigger(uint16_t key) {
         const uint16_t sharedCursor = sound_.requestCursor();
         requestTileTriggerSound();
         sound_.writeSharedCursor(sharedCursor);
+        // 5792..57B0 retains the last matching 14-byte record, not all matches.
+        const auto last = std::find_if(level_.tileTriggers.rbegin(), level_.tileTriggers.rend(),
+            [key](const auto& rule) { return rule.triggerKey == key; });
+        if (last == level_.tileTriggers.rend()) return false;
         bool changed = false;
-        for (const TileTriggerRule& rule : level_.tileTriggers) {
-            if (rule.triggerKey != key) continue;
-            size_t count = std::min(level_.tiles.size(), level_.wordLayer.size());
-            for (size_t i = 0; i < count; ++i) {
-                uint16_t word = static_cast<uint16_t>(level_.wordLayer[i] & 0x7fffu);
-                if (word < rule.wordRangeFirst || word > rule.wordRangeLast) continue;
-                for (size_t slot = 0; slot < rule.from.size(); ++slot) {
-                    uint8_t from = rule.from[slot];
-                    if (from != 0 && level_.tiles[i] == from) {
-                        uint8_t to = rule.to[slot];
-                        accountTileRewrite(level_.tiles[i], to);
-                        level_.tiles[i] = to;
-                        changed = true;
-                    }
+        // The Pascal loop is inclusive: 1..DS:78BA. The last byte can be
+        // decoder tail or heap state, and each slot reads the previous write.
+        for (size_t i = 1; i <= level_.tiles.size(); ++i) {
+            const auto cell = static_cast<uint16_t>(i);
+            const auto word = mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer) & 0x7fffu;
+            if (word < last->wordRangeFirst || word > last->wordRangeLast) continue;
+            for (size_t slot = 0; slot < last->from.size(); ++slot) {
+                const auto from = last->from[slot];
+                if (from != 0 && mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer) == from) {
+                    const auto to = last->to[slot];
+                    accountTileRewrite(from, to);
+                    mapPlaneMemory_.writeObject(cell, to, level_.tiles, level_.wordLayer);
+                    changed = true;
                 }
             }
         }
@@ -1884,29 +1887,35 @@ void GameplayOperations::applyGroundMonsterGravity(ActiveMonster& monster) {
         }
     }
 
+ActorObjectConsumption GameplayOperations::consumeActorObject(uint16_t cell) {
+        const auto width = static_cast<uint16_t>(level_.width);
+        damageLaneData_[0xc1e8] = static_cast<uint8_t>(cell);
+        damageLaneData_[0xc1e9] = static_cast<uint8_t>(cell >> 8);
+        const auto above = static_cast<uint16_t>(cell - width);
+        const auto result = lezac::gameplay::queryActorObjectConsumption(
+            mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer),
+            mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer),
+            mapPlaneMemory_.readWord(above, level_.tiles, level_.wordLayer));
+        corpseRewardRoll_ = result.scratch;
+        actorSlots_.setSharedResult(result.sprite);
+        monsterTileDamageDelta_ = result.seedAbove ? 1 : 0;
+        damageLaneData_[0x661e] = static_cast<uint8_t>(monsterTileDamageDelta_);
+        sound_.writeSharedCursor(static_cast<uint16_t>(sound_.requestCursor() + result.score));
+        if (result.consumed) {
+            // 5B68..5B7F: only clear unflagged words, before the glyph write.
+            if (result.word == 0) mapPlaneMemory_.writeWord(cell, 0, level_.tiles, level_.wordLayer);
+            mapPlaneMemory_.writeObject(cell, result.glyph, level_.tiles, level_.wordLayer);
+        }
+        return result;
+    }
+
 void GameplayOperations::consumeMonsterObjectTiles(uint16_t footprint) {
         const auto width = static_cast<uint16_t>(level_.width);
         const auto first = static_cast<uint16_t>(footprint + width);
         const auto second = static_cast<uint16_t>(first + width + 1);
         sound_.writeSharedCursor(0);
         const auto consume = [&](uint16_t cell) {
-            damageLaneData_[0xc1e8] = static_cast<uint8_t>(cell);
-            damageLaneData_[0xc1e9] = static_cast<uint8_t>(cell >> 8);
-            const auto above = static_cast<uint16_t>(cell - width);
-            const auto result = lezac::gameplay::queryMonsterObjectConsumption(
-                mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer),
-                mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer),
-                mapPlaneMemory_.readWord(above, level_.tiles, level_.wordLayer));
-            corpseRewardRoll_ = result.scratch;
-            actorSlots_.setSharedResult(result.sprite);
-            monsterTileDamageDelta_ = result.seedAbove ? 1 : 0;
-            damageLaneData_[0x661e] = static_cast<uint8_t>(monsterTileDamageDelta_);
-            sound_.writeSharedCursor(static_cast<uint16_t>(sound_.requestCursor() + result.score));
-            if (result.consumed) {
-                // 5B68..5B7F: only clear unflagged words, before the glyph write.
-                if (result.word == 0) mapPlaneMemory_.writeWord(cell, 0, level_.tiles, level_.wordLayer);
-                mapPlaneMemory_.writeObject(cell, result.glyph, level_.tiles, level_.wordLayer);
-            }
+            const auto result = consumeActorObject(cell);
             sound_.writeSharedCursor(static_cast<uint16_t>(sound_.requestCursor() + result.sprite));
             return result.seedAbove;
         };

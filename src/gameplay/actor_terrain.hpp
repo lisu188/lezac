@@ -25,6 +25,13 @@ struct ActorTerrainWindow {
         return window;
     }
 
+    // 6CB8 and 56B6 both visit the four interior offsets clockwise.
+    static constexpr std::array<uint16_t, 4> interior(uint16_t origin, uint16_t stride) noexcept {
+        const auto top = static_cast<uint16_t>(origin + stride + 1);
+        const auto bottom = static_cast<uint16_t>(top + stride);
+        return {top, static_cast<uint16_t>(top + 1), static_cast<uint16_t>(bottom + 1), bottom};
+    }
+
     static constexpr bool solid(uint8_t tile) noexcept { return tile >= 1 && tile <= 0x4c; }
     static constexpr bool supports(uint8_t tile) noexcept { return tile >= 1 && tile <= 0x52; }
 
@@ -56,10 +63,8 @@ struct TerrainDamage {
     int8_t delta = 0;
 
     static constexpr TerrainDamage scan(uint16_t origin, uint16_t stride, Subject subject, const auto& object) {
-        TerrainDamage hit{static_cast<uint16_t>(origin + stride + 1)};
-        const auto top = hit.footprint;
-        const auto bottom = static_cast<uint16_t>(top + stride);
-        const std::array cells{top, static_cast<uint16_t>(top + 1), static_cast<uint16_t>(bottom + 1), bottom};
+        const auto cells = ActorTerrainWindow::interior(origin, stride);
+        TerrainDamage hit{cells.front()};
         for (unsigned i = 0; i < cells.size(); ++i) {
             const auto glyph = object(cells[i]);
             if (glyph == 0x75) {

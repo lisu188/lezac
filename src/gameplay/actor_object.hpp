@@ -5,7 +5,7 @@
 
 namespace lezac::gameplay {
 
-struct MonsterObjectConsumption {
+struct ActorObjectConsumption {
     uint8_t glyph;
     uint16_t word;
     uint8_t scratch = 0;
@@ -16,8 +16,8 @@ struct MonsterObjectConsumption {
 };
 
 // 1000:5AFD resets all three outputs even when the glyph is not consumable.
-inline MonsterObjectConsumption queryMonsterObjectConsumption(uint8_t glyph, uint16_t word, uint16_t above) {
-    MonsterObjectConsumption result{glyph, word};
+inline constexpr ActorObjectConsumption queryActorObjectConsumption(uint8_t glyph, uint16_t word, uint16_t above) {
+    ActorObjectConsumption result{glyph, word};
     if (glyph <= 0x66 || glyph >= 0x73) return result;
     constexpr std::array<uint16_t, 12> scores{{50, 100, 200, 250, 500, 800, 1000, 1500, 2000, 3000, 5000, 1000}};
     constexpr std::array<uint16_t, 12> sprites{{80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 86}};

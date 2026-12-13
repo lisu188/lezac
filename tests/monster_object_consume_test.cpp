@@ -1,5 +1,5 @@
 #include "gameplay/actor_terrain.hpp"
-#include "gameplay/monster_damage.hpp"
+#include "gameplay/actor_object.hpp"
 
 #include <cstdint>
 #include <fstream>
@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
         const auto word = [&](size_t at) { return static_cast<uint16_t>(raw.at(at) | (uint16_t(raw.at(at + 1)) << 8)); };
         for (size_t index = 0; index < 6400; ++index) {
             const size_t at = 12 + index * 18;
-            const auto result = lezac::gameplay::queryMonsterObjectConsumption(raw[at], word(at + 1), word(at + 3));
+            const auto result = lezac::gameplay::queryActorObjectConsumption(raw[at], word(at + 1), word(at + 3));
             const auto cursor = static_cast<uint16_t>(word(at + 5) + result.score);
             if (result.glyph != raw[at + 7] || result.word != word(at + 8) || word(at + 3) != word(at + 10) ||
                 result.scratch != raw[at + 12] || result.sprite != word(at + 13) || cursor != word(at + 15) ||

@@ -267,7 +267,8 @@ protected:
     void updateTransientActors();
     void collectObjectiveTiles(const Player& player, uint8_t playerIndex);
     void initializePickupTailAnimation();
-    void collectObjectiveTiles(const Player& player, uint8_t playerIndex, int originX, int originY);
+    void collectObjectiveTiles(uint16_t origin, uint8_t playerIndex, int originX, int originY);
+    ActorObjectConsumption consumeActorObject(uint16_t cell);
     bool activatePortal(int& x, int& y, bool down);
     bool travelFromTile(int& x, int& y, const ActorTerrainWindow& terrain);
     void updatePortalsAndTriggers(Player& player, int& portalCooldown,

@@ -115,7 +115,7 @@ def source_contract(app, cmake, workflow):
             'monster.animTick = monster.animDelay = monster.animMode = 0;', 'monster.animStep = 1;')),
         (collect, ('if (pickupActorCount() < 14) {',
             'const auto vy8 = static_cast<int16_t>(-40 - randomRangeValue(0, 200));',
-            'pickupSprites[tile - 0x67], 0x0a, 12);\n                initializePickupTailAnimation();')),
+            'static_cast<uint8_t>(result.sprite), 0x0a, 12);\n                initializePickupTailAnimation();')),
         (probe, ('category < 5', 'randomSeed_ = seed;', 'collectObjectiveTiles(player_, 1);',
             'const auto entries = sharedActorEntries();', 'output.put(static_cast<char>(pickupActorCount()));',
             'output.put(static_cast<char>(randomSeed_ >> shift));', 'const auto packed = actual.packed();',

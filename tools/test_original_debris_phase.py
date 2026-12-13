@@ -87,10 +87,17 @@ class DebrisPhaseTests(unittest.TestCase):
     def test_source_order_and_consumer_mutations(self):
         source = gameplay_source_text(checker.ROOT)
         checker.contract(source)
+        first, last = checker.function_ranges(source, ['updateWithControls'])['updateWithControls']
+        frame = '\n'.join(source.splitlines()[first - 1:last])
+        self.assertEqual(frame.count('++logicTick_;'), 1)
+        self.assertEqual(frame.count('updateFlashes();'), 1)
         changes = (('updateWithControls(FrameControls{}, 0.0f);', 'updateDebrisRecords();'),
-            ('++logicTick_;\n        prepareHudObjectives();', 'prepareHudObjectives();'),
-            ('updateFlashes();\n        updateCameraShake();', 'updateFlashes(); ++logicTick_;\n        updateCameraShake();'),
-            ('if (debrisClockPhase) appendWord(result, static_cast<uint16_t>(logicTick_));', ''))
+            (frame, frame.replace('++logicTick_;', '')),
+            (frame, frame.replace('updateFlashes();', 'updateFlashes(); ++logicTick_;')),
+            ('if (debrisClockPhase) appendWord(result, static_cast<uint16_t>(logicTick_));', ''),
+            (checker.dispatch.DECODE, 'const DebrisRecord value{};'),
+            (checker.dispatch.ENCODE, 'appendDebrisRecordBytes(result, debrisQueue_.front());'),
+            (checker.dispatch.ENCODE, checker.dispatch.ENCODE * 2))
         for before, after in changes:
             with self.subTest(before=before), self.assertRaises(ValueError):
                 self.assertIn(before, source)

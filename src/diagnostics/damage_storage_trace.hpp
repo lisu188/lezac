@@ -29,7 +29,7 @@ inline std::string damageStorageHex(
         }
     };
     append(flames, 199, 11, gameplay::flameLaneByte);
-    append(debris, 1402, 11, gameplay::debrisLaneByte);
+    append(debris, 1402, gameplay::DebrisRecord::byteCount, gameplay::debrisLaneByte);
     append(collapse, 250, 15, gameplay::collapseLaneByte);
     append(flames, 199, 1, [](const auto& ray, size_t) { return ray.mass; });
     return level1::quote(level1::hexBytes(bytes));

@@ -19799,17 +19799,7 @@ public:
                 nextCollapseFragmentWord_ = le16(parameters, 16);
             }
             for (size_t record = 0; record < (fractureStorage ? physicalDebrisRecords : debrisCount); ++record) {
-                const auto raw = take(11);
-                DebrisRecord value;
-                value.tileIndex = le16(raw, 0);
-                value.flaggedWord = le16(raw, 2);
-                value.velocityX = static_cast<int8_t>(raw[4]);
-                value.velocityY = static_cast<int8_t>(raw[5]);
-                value.subX = static_cast<int8_t>(raw[6]);
-                value.subY = static_cast<int8_t>(raw[7]);
-                value.restTicks = raw[8];
-                value.lookup = raw[9];
-                value.aux = raw[10];
+                const auto value = DebrisRecord::fromPacked(take(DebrisRecord::byteCount));
                 if (record < debrisCount) debrisQueue_.push_back(value);
                 else debrisQueue_.retainedSlot(record) = value;
             }
@@ -19944,12 +19934,7 @@ public:
                 result.insert(result.end(), level_.tiles.begin(), level_.tiles.end());
                 for (uint16_t word : level_.wordLayer) appendWord(result, word);
                 for (size_t slot = 0; slot < (fractureStorage ? physicalDebrisRecords : debrisQueue_.size()); ++slot) {
-                    const auto& record = debrisQueue_.retainedSlot(slot);
-                    appendWord(result, static_cast<uint16_t>(record.tileIndex));
-                    appendWord(result, record.flaggedWord);
-                    result.insert(result.end(), {static_cast<uint8_t>(record.velocityX),
-                        static_cast<uint8_t>(record.velocityY), static_cast<uint8_t>(record.subX),
-                        static_cast<uint8_t>(record.subY), record.restTicks, record.lookup, record.aux});
+                    appendDebrisRecordBytes(result, debrisQueue_.retainedSlot(slot));
                 }
                 for (size_t slot = 0; slot < (physicalStorage ? physicalCollapseRecords : collapseQueue_.size()); ++slot) {
                     const auto& record = collapseQueue_.retainedSlot(slot);
@@ -20089,17 +20074,9 @@ public:
             debrisQueue_.clear();
             collapseQueue_.clear();
             for (size_t i = 0; i < debrisCount; ++i) {
-                DebrisRecord record;
-                record.tileIndex = readWord();
-                record.flaggedWord = readWord();
-                record.velocityX = static_cast<int8_t>(readByte());
-                record.velocityY = static_cast<int8_t>(readByte());
-                record.subX = static_cast<int8_t>(readByte());
-                record.subY = static_cast<int8_t>(readByte());
-                record.restTicks = readByte();
-                record.lookup = readByte();
-                record.aux = readByte();
-                debrisQueue_.push_back(record);
+                DebrisRecord::Bytes raw{};
+                for (auto& byte : raw) byte = readByte();
+                debrisQueue_.push_back(DebrisRecord::fromPacked(raw));
             }
             for (size_t i = 0; i < collapseCount; ++i) {
                 CollapseRecord record;
@@ -20137,15 +20114,7 @@ public:
             writeWord(static_cast<uint16_t>(debrisQueue_.size()));
             writeWord(static_cast<uint16_t>(collapseQueue_.size()));
             for (const auto& record : debrisQueue_) {
-                writeWord(static_cast<uint16_t>(record.tileIndex));
-                writeWord(record.flaggedWord);
-                writeByte(static_cast<uint8_t>(record.velocityX));
-                writeByte(static_cast<uint8_t>(record.velocityY));
-                writeByte(static_cast<uint8_t>(record.subX));
-                writeByte(static_cast<uint8_t>(record.subY));
-                writeByte(record.restTicks);
-                writeByte(record.lookup);
-                writeByte(record.aux);
+                for (const auto byte : record.packed()) writeByte(byte);
             }
             for (const auto& record : collapseQueue_) {
                 writeWord(record.startOffsetBytes);
@@ -20196,18 +20165,7 @@ public:
             return result;
         };
         auto decodeDebris = [&](const std::string& hex) {
-            const auto raw = bytes(hex, 11);
-            DebrisRecord record;
-            record.tileIndex = le16(raw, 0);
-            record.flaggedWord = le16(raw, 2);
-            record.velocityX = static_cast<int8_t>(raw[4]);
-            record.velocityY = static_cast<int8_t>(raw[5]);
-            record.subX = static_cast<int8_t>(raw[6]);
-            record.subY = static_cast<int8_t>(raw[7]);
-            record.restTicks = raw[8];
-            record.lookup = raw[9];
-            record.aux = raw[10];
-            return record;
+            return DebrisRecord::fromPacked(bytes(hex, DebrisRecord::byteCount));
         };
         bool header = false;
         std::set<std::string> cases;
@@ -20321,11 +20279,7 @@ public:
             for (size_t i = 0; i < expected.size(); ++i) {
                 const auto reference = decodeDebris(expected[i]);
                 const auto& actual = debrisQueue_[i];
-                require(actual.tileIndex == reference.tileIndex && actual.flaggedWord == reference.flaggedWord &&
-                            actual.velocityX == reference.velocityX && actual.velocityY == reference.velocityY &&
-                            actual.subX == reference.subX && actual.subY == reference.subY &&
-                            actual.restTicks == reference.restTicks && actual.lookup == reference.lookup &&
-                            actual.aux == reference.aux,
+                require(actual == reference,
                         "11-byte debris record mismatch at slot " + std::to_string(i + 200));
                 ++comparedRecords;
             }
@@ -27007,16 +26961,10 @@ public:
         output.write(multiCell ? "LZMO0001" : "LZSO0001", 8);
         for (uint32_t value : {static_cast<uint32_t>(cases), 5972u})
             for (int shift = 0; shift < 32; shift += 8) output.put(static_cast<char>(value >> shift));
-        std::vector<uint8_t> debrisSalt(11), collapseSalt(15);
+        std::vector<uint8_t> debrisSalt(DebrisRecord::byteCount), collapseSalt(15);
         for (size_t i = 0; i < debrisSalt.size(); ++i) debrisSalt[i] = static_cast<uint8_t>(17 + i * 13);
         for (size_t i = 0; i < collapseSalt.size(); ++i) collapseSalt[i] = static_cast<uint8_t>(31 + i * 19);
-        DebrisRecord dormantDebris;
-        dormantDebris.tileIndex = le16(debrisSalt, 0); dormantDebris.flaggedWord = le16(debrisSalt, 2);
-        dormantDebris.velocityX = static_cast<int8_t>(debrisSalt[4]);
-        dormantDebris.velocityY = static_cast<int8_t>(debrisSalt[5]);
-        dormantDebris.subX = static_cast<int8_t>(debrisSalt[6]);
-        dormantDebris.subY = static_cast<int8_t>(debrisSalt[7]);
-        dormantDebris.restTicks = debrisSalt[8]; dormantDebris.lookup = debrisSalt[9]; dormantDebris.aux = debrisSalt[10];
+        const auto dormantDebris = DebrisRecord::fromPacked(debrisSalt);
         CollapseRecord dormantCollapse;
         dormantCollapse.startOffsetBytes = le16(collapseSalt, 0);
         dormantCollapse.endOffsetBytes = le16(collapseSalt, 2);

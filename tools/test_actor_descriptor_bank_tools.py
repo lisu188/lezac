@@ -18,11 +18,14 @@ class DescriptorBankToolsTest(unittest.TestCase):
         new_start, new_end, changed = generator.function(mutant)
         self.assertEqual(source[:old_start], mutant[:new_start])
         self.assertEqual(source[old_end:], mutant[new_end:])
+        self.assertIn('const auto& bank = actorSpriteBank();', body)
         self.assertEqual(changed, body.replace(generator.SELECTION, '        const auto& bank = sprites_;\n'))
         with self.assertRaises(ValueError):
             generator.generate(mutant)
         with self.assertRaises(ValueError):
             generator.generate(source.replace(generator.SELECTION, '', 1))
+        with self.assertRaises(ValueError):
+            generator.generate(source.replace(generator.SELECTION, generator.SELECTION * 2, 1))
 
     def test_expected_failure_and_attempt_retention(self):
         result = subprocess.CompletedProcess([], 1, b'', checker.FAILURE)

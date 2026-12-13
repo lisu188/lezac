@@ -415,12 +415,8 @@ using lezac::gameplay::CollapseRecord;
 using lezac::gameplay::FlameRecord;
 
 inline void appendDebrisRecordBytes(std::vector<uint8_t>& bytes, const DebrisRecord& record) {
-    const auto word = [&](uint16_t value) {
-        bytes.push_back(static_cast<uint8_t>(value)); bytes.push_back(static_cast<uint8_t>(value >> 8));
-    };
-    word(static_cast<uint16_t>(record.tileIndex)); word(record.flaggedWord);
-    bytes.insert(bytes.end(), {static_cast<uint8_t>(record.velocityX), static_cast<uint8_t>(record.velocityY),
-        static_cast<uint8_t>(record.subX), static_cast<uint8_t>(record.subY), record.restTicks, record.lookup, record.aux});
+    const auto raw = record.packed();
+    bytes.insert(bytes.end(), raw.begin(), raw.end());
 }
 
 inline void appendCollapseRecordBytes(std::vector<uint8_t>& bytes, const CollapseRecord& record) {

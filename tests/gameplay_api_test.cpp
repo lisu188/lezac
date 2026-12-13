@@ -369,6 +369,60 @@ struct FlameDigest {
     }
 };
 
+void checkFractureMotion(const resources::AssetCatalog& assets) {
+    // DS:2090..2093, DS:78D2..78D5 and DS:208C at the returns from
+    // 1000:45FA (flames/fragments) and 1000:5102 (collapsing sections).
+    using Bytes = std::array<uint8_t, 9>;
+    struct Case { const char* name; int support; Bytes expected; };
+    constexpr Case cases[] = {
+        {"flame", 0, {0xf1, 0xff, 0xcc, 0xdd, 0x4f, 0x33, 0xb1, 0xcd, 0x25}},
+        {"fragment", 0, {15, 0, 0xcc, 0xdd, 0x80, 0xff, 5, 0, 0x25}},
+        {"fall", 0, {32, 0, 16, 0, 3, 0x56, 0xfc, 0x57, 1}},
+        {"supported", 152, {32, 0, 16, 0, 3, 0x56, 0xfc, 0x57, 0}},
+        {"left", 154, {0xfe, 0xff, 0xff, 0xff, 3, 0x56, 0xfc, 0x57, 0}},
+        {"right", 152, {2, 0, 1, 0, 3, 0x56, 0xfc, 0x57, 0}},
+    };
+    for (const auto& test : cases) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        auto& level = state.level_;
+        level.width = level.height = 16;
+        level.tiles.assign(256, 0);
+        level.wordLayer.assign(256, 0);
+        state.mapPlaneMemory_.restoreSeparatedPlanesForFixture();
+        auto& ds = state.damageLaneData_;
+        constexpr std::array offsets{0x2090, 0x2091, 0x2092, 0x2093, 0x78d2, 0x78d3, 0x78d4, 0x78d5, 0x208c};
+        constexpr Bytes before{0xaa, 0xbb, 0xcc, 0xdd, 0x42, 0x56, 0x43, 0x57, 0x25};
+        for (size_t i = 0; i < offsets.size(); ++i) ds[offsets[i]] = before[i];
+
+        const std::string_view name = test.name;
+        if (name == "flame") {
+            state.flameRecords_.push_back({136, 79, -79, 100, -100, 4, 0x75, 5, 0, 0x1234});
+            replay.updateFlameRecords();
+            require(state.flameRecords_.size() == 1 && state.flameRecords_.front().cell == 121, "flame diagonal movement");
+        } else if (name == "fragment") {
+            state.debrisQueue_.push_back({136, 0xc001, -128, 1, -1, 127, 0, 0x60, 0});
+            replay.updateDebrisRecords();
+            require(state.debrisQueue_.size() == 1 && state.debrisQueue_.front().tileIndex == 151, "fragment diagonal movement");
+        } else {
+            const uint16_t last = (name == "left" || name == "right") ? 138 : 136;
+            for (int i = 136; i <= last; ++i) {
+                level.tiles[i] = 0x50;
+                level.wordLayer[i] = 0x8001;
+            }
+            if (test.support) level.tiles[test.support] = 1;
+            state.collapseQueue_.push_back({.startOffsetBytes = 272,
+                .endOffsetBytes = static_cast<uint16_t>(last * 2), .word = 1, .flaggedWord = 0x8001,
+                .forwardPhase = 3, .reversePhase = 0xfc, .argMagnitude = 7, .affectedBytes = 4});
+            replay.updateCollapseRecords();
+        }
+        for (size_t i = 0; i < offsets.size(); ++i)
+            if (ds[offsets[i]] != test.expected[i])
+                throw std::runtime_error(std::string("fracture motion scratch differs: ") + test.name);
+    }
+}
+
 void checkFlamePlanes(const resources::AssetCatalog& assets) {
     std::ifstream input("tests/gameplay/flame_planes_original.txt");
     require(input.good(), "missing original flame plane cases");
@@ -1020,6 +1074,11 @@ int main(int argc, char** argv) {
     }
     if (argc == 3 && std::string_view(argv[1]) == "--record-prompt") {
         checkRecordPrompt(assets, argv[2]);
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--fracture-motion") {
+        checkFractureMotion(assets);
+        std::cout << "fracture_motion=ok cases=6 natural_gameplay=0\n";
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--flame-planes") {

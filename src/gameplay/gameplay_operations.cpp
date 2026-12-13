@@ -5,6 +5,42 @@
 namespace lezac::gameplay::detail {
 namespace {
 
+// The integrator and collapse scans share DS:2090, but only the scans
+// also leave a separate object-plane displacement at DS:2092.
+class FractureMotion {
+    std::array<uint8_t, 65536>& data_;
+
+    void storeOffset(size_t address, int value) const {
+        const auto word = static_cast<uint16_t>(value);
+        data_[address] = static_cast<uint8_t>(word);
+        data_[address + 1] = static_cast<uint8_t>(word >> 8);
+    }
+
+public:
+    explicit FractureMotion(std::array<uint8_t, 65536>& data) : data_(data) {}
+
+    // 3EEB/3F13 and 51D6/52AA: ADD followed by JNO, then SUB 80h.
+    static constexpr int advanceAxis(int velocity, auto& fraction) {
+        const int sum = fraction + velocity;
+        const int step = (sum > 127) - (sum < -128);
+        fraction = static_cast<int8_t>(sum - 128 * step);
+        return step;
+    }
+
+    int advance(int vx, int& subX, int vy, int& subY, int width) const {
+        const int dx = advanceAxis(vx, subX);
+        const int dy = advanceAxis(vy, subY);
+        const int cells = dx + dy * width;
+        storeOffset(0x2090, cells);
+        return cells;
+    }
+
+    void beginScan(int cells) const {
+        storeOffset(0x2092, cells);
+        storeOffset(0x2090, cells * 2);
+    }
+};
+
 void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
     game.damageLaneData_[0x2082] = slot;
     game.damageLaneData_[0x2083] = 0;
@@ -2688,23 +2724,14 @@ void GameplayOperations::updateFlameRecords() {
         auto mapWord = [&](uint16_t cell) {
             return mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer);
         };
+        const FractureMotion motion(damageLaneData_);
         // Descending live slots. New chain-reaction records wait until next pass.
         for (size_t slot = flameRecords_.size(); slot > 0; --slot) {
             const size_t index = slot - 1;
             const FlameRecord ray = flameRecords_[index];
             int vx = ray.vx, subX = ray.subX, vy = ray.vy, subY = ray.subY;
             auto memory = damageLaneMemory({&vx, &subX, &vy, &subY});
-            int delta = 0;
-            auto integrate = [&](int velocity, int& fraction, int step) {
-                int sum = fraction + velocity;
-                if (sum > 127 || sum < -128) {
-                    sum += sum > 127 ? -128 : 128;
-                    delta += velocity < 0 ? -step : step;
-                }
-                fraction = sum;
-            };
-            integrate(vx, subX, 1);
-            integrate(vy, subY, level_.width);
+            const int delta = motion.advance(vx, subX, vy, subY, level_.width);
             if (delta != 0) {
                 const auto target = static_cast<uint16_t>(ray.cell + delta);
                 const uint8_t code = object(target);
@@ -3320,6 +3347,7 @@ void GameplayOperations::updateDebrisRecords() {
             mapPlaneMemory_.writeWord(index, value, level_.tiles, level_.wordLayer);
         };
 
+        const FractureMotion motion(damageLaneData_);
         // Ascending slot order with the bound re-read live every iteration
         // (4947 re-reads DS:207E): a record seeded mid-pass by a cascade IS
         // updated later in this same tick (CONFIRMED by the L2 capture,
@@ -3330,7 +3358,7 @@ void GameplayOperations::updateDebrisRecords() {
             const int slot = static_cast<int>(kDebrisRecordIndexBase) + 1 +
                              static_cast<int>(i);
             // Lane load 4950..49A1 (DS:78D2/78D3/78D4/78D5).
-            int pos = debrisQueue_[i].tileIndex;
+            const int pos = debrisQueue_[i].tileIndex;
             int vx = debrisQueue_[i].velocityX;
             int vy = debrisQueue_[i].velocityY;
             int subX = debrisQueue_[i].subX;
@@ -3380,25 +3408,7 @@ void GameplayOperations::updateDebrisRecords() {
                 continue;
             }
 
-            // Integrator 3EDA (called at 4A81): per axis, a signed 8-bit
-            // sub-accumulator gains v; on signed overflow it loses 0x80 and
-            // the move delta gains one tile in v's direction. x axis first,
-            // then y; both can step in the same tick (diagonal move).
-            int delta = 0;
-            auto integrateAxis = [&](int v, int& sub, int unitMagnitude) {
-                const int unit = v < 0 ? -unitMagnitude : unitMagnitude;  // 3EE4/3F0B
-                int sum = sub + v;                                        // 3EEB/3F11
-                if (sum > 127) {          // 3EED/3F13 jno (signed overflow)
-                    sum -= 128;           // 3EEF/3F15 sub 0x80
-                    delta += unit;        // 3EF2/3F18
-                } else if (sum < -128) {
-                    sum += 128;
-                    delta += unit;
-                }
-                sub = sum;
-            };
-            integrateAxis(vx, subX, 1);
-            integrateAxis(vy, subY, width);
+            const int delta = motion.advance(vx, subX, vy, subY, width);
             bool resting = delta == 0;  // 4A84..4A8B
 
             // Support / gravity / friction / landing shatter 4A93..4B32,
@@ -3466,7 +3476,6 @@ void GameplayOperations::updateDebrisRecords() {
                             debrisQueue_[i].aux |= 0x80;
                         }
                     }
-                    pos = dest;
                 } else {
                     // Blocked move 4C20..4CAC.
                     resting = true;  // 4C20
@@ -3509,7 +3518,10 @@ void GameplayOperations::updateDebrisRecords() {
             // The original leaves stale tail bytes; they do not stay live.
             if (resting) ++debrisQueue_[i].restTicks;
             if (debrisQueue_[i].restTicks == kDebrisRestRetireTicks) {
-                setWordCell(pos, static_cast<uint16_t>(wordCellAt(pos) & ~kDamagedWordBit));
+                // 4D09/4D1F reload the cell: a wrapped impact write can
+                // replace either byte of this same slot before retirement.
+                const int cell = debrisQueue_[i].tileIndex;
+                setWordCell(cell, static_cast<uint16_t>(wordCellAt(cell) & ~kDamagedWordBit));
                 debrisQueue_.erase(debrisQueue_.begin() + static_cast<std::ptrdiff_t>(i));
                 continue;
             }
@@ -3560,19 +3572,28 @@ void GameplayOperations::updateCollapseRecords() {
         auto setMapTile = [&](int cell, uint8_t value) {
             mapPlaneMemory_.writeObject(cell, value, level_.tiles, level_.wordLayer);
         };
+        const FractureMotion motion(damageLaneData_);
         // 1000:5102 visits the records newest-first. Cascades appended during
         // this pass start moving on the following tick.
         for (size_t remaining = collapseQueue_.size(); remaining > 0; --remaining) {
             const size_t slot = remaining - 1;
-            CollapseRecord record = collapseQueue_[slot];
+            // Contacts can write through the current slot, and seeding can
+            // reallocate the queue. Keep only the original motion inputs local.
+            const auto live = [&]() -> CollapseRecord& { return collapseQueue_[slot]; };
+            const auto record = live();
+            auto subX = record.subX;
+            auto subY = record.subY;
             lezac::gameplay::CollapseRectangle rectangle(record.startOffsetBytes, record.endOffsetBytes,
                                                         static_cast<uint16_t>(width));
             const auto& first = rectangle.first;
             const auto& last = rectangle.last;
             int vx = static_cast<int8_t>(record.forwardPhase);
             int vy = static_cast<int8_t>(record.reversePhase);
-            const int incomingX = vx, incomingY = vy;
-            bool moved = false;
+            // 5178/517E preserve the incoming velocities for the fracture pass.
+            damageLaneData_[0x78d2] = record.forwardPhase;
+            damageLaneData_[0x78d4] = record.reversePhase;
+            auto& moved = damageLaneData_[0x208c];
+            moved = 0;
             auto cells = [&] {
                 std::vector<int> result;
                 rectangle.visit(0, [&](uint16_t cell) {
@@ -3581,6 +3602,7 @@ void GameplayOperations::updateCollapseRecords() {
                 return result;
             };
             auto scan = [&](int delta, bool collectContacts = false) {
+                motion.beginScan(delta);
                 Scan result;
                 // 4D3C/4E48 own the scratch phase also read by damage helpers.
                 damageLaneData_[0x661e] = 0;
@@ -3608,8 +3630,8 @@ void GameplayOperations::updateCollapseRecords() {
                 }
             };
             auto move = [&](int delta) {
+                moved = 0;
                 Scan result = scan(delta, true);
-                moved = false;
                 if (result.blocked) return result;
                 rectangle.visit(delta, [&](uint16_t cell) {
                     const uint16_t word = mapWord(cell);
@@ -3622,33 +3644,25 @@ void GameplayOperations::updateCollapseRecords() {
                     setMapTile(target, tile);
                 });
                 rectangle.translate(delta);
-                moved = true;
+                moved = 1;
                 return result;
             };
             auto blend = [&](const Scan& result, int& velocity, bool reverse) {
-                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse, static_cast<uint16_t>(remaining));
+                blendCollapseContacts(result.contacts, velocity, live().affectedBytes, reverse, static_cast<uint16_t>(remaining));
             };
-            auto integrate = [](int velocity, int8_t& fraction) {
-                int sum = fraction + velocity;
-                const bool overflow = sum > 127 || sum < -128;
-                if (sum > 127) sum -= 128;
-                else if (sum < -128) sum += 128;
-                fraction = static_cast<int8_t>(sum);
-                return overflow ? (velocity < 0 ? -1 : 1) : 0;
-            };
-            const int dx = integrate(vx, record.subX);
+            const int dx = FractureMotion::advanceAxis(vx, subX);
             if (dx != 0) {
-                if ((record.flags & 0x80) == 0) seedAbove();
-                else record.flags &= 0x7f;
+                if ((live().flags & 0x80) == 0) seedAbove();
+                else live().flags &= 0x7f;
                 const auto result = move(dx);
                 if (!result.contacts.empty()) blend(result, vx, false);
             }
-            const int dy = integrate(vy, record.subY);
+            const int dy = FractureMotion::advanceAxis(vy, subY);
             if (dy != 0) {
-                if (dy > 0 && (record.flags & 0x80) == 0) {
-                    record.flags |= 0x80;
+                if (dy > 0 && (live().flags & 0x80) == 0) {
+                    live().flags |= 0x80;
                     seedAbove();
-                } else if (dy < 0) record.flags &= 0x7f;
+                } else if (dy < 0) live().flags &= 0x7f;
                 const auto result = move(dy * width);
                 if (result.blocked && vy > 0) {
                     vy = 0;
@@ -3660,35 +3674,33 @@ void GameplayOperations::updateCollapseRecords() {
             const auto support = scan(width);
             if (!support.blocked) {
                 if (vy < 123) vy += 4;
-                moved = true;
-                record.flags &= 0xfc;
+                moved = 1;
+                live().flags &= 0xfc;
             } else {
                 const int left = first % width, right = rectangle.topRight % width;
                 const int halfWidth = static_cast<uint16_t>(right - left) >> 1;
                 const int centerLeft = static_cast<uint16_t>(left + halfWidth);
                 const int centerRight = static_cast<uint16_t>(right - halfWidth);
                 if (std::abs(vy) < 10 && std::abs(vx) < 30) {
-                    if (support.firstColumn > centerLeft && (record.flags & 2) == 0) {
-                        if (!scan(-1).blocked) { vx = -15; record.flags |= 1; }
-                        else record.flags &= 0xfc;
-                    } else if (support.lastColumn < centerRight && (record.flags & 1) == 0) {
-                        if (!scan(1).blocked) { vx = 15; record.flags |= 2; }
-                        else record.flags &= 0xfc;
+                    if (support.firstColumn > centerLeft && (live().flags & 2) == 0) {
+                        if (!scan(-1).blocked) { vx = -15; live().flags |= 1; }
+                        else live().flags &= 0xfc;
+                    } else if (support.lastColumn < centerRight && (live().flags & 1) == 0) {
+                        if (!scan(1).blocked) { vx = 15; live().flags |= 2; }
+                        else live().flags &= 0xfc;
                     }
-                    if (support.firstColumn <= centerLeft && support.lastColumn >= centerRight) record.flags &= 0xfc;
+                    if (support.firstColumn <= centerLeft && support.lastColumn >= centerRight) live().flags &= 0xfc;
                 }
                 if (vx > 0) --vx;
                 else if (vx < 0) ++vx;
             }
-            if (moved) record.restTicks = 0;
-            ++record.restTicks;
-            // The original commits these bytes before fracture, but not the motion fields.
-            collapseQueue_[slot].flags = record.flags;
-            collapseQueue_[slot].restTicks = record.restTicks;
+            // 551C..5530 use the timer in the bank, including impact writes.
+            if (moved == 1) live().restTicks = 0;
+            ++live().restTicks;
             const int magnitude = std::abs(vx) + std::abs(vy);
             sound_.writeSharedCursor(static_cast<uint16_t>(magnitude));  // 1000:555A
             const auto magnitudeDelta = lezac::gameplay::collapseMagnitudeDelta(
-                record.argMagnitude, static_cast<uint16_t>(magnitude));
+                live().argMagnitude, static_cast<uint16_t>(magnitude));
             actorSlots_.setSharedResult(magnitudeDelta);  // 1000:556E
             const bool fracture = magnitudeDelta > 63;
             if (fracture) {
@@ -3700,8 +3712,10 @@ void GameplayOperations::updateCollapseRecords() {
                     setMapTile(cell, static_cast<uint8_t>(0x47 + (logicTick_ & 2)));
                     sound_.writeSharedCursor(static_cast<uint16_t>(cell));  // 1000:501F
                     ++nextCollapseFragmentWord_;
-                    const auto x = static_cast<uint8_t>(incomingX + randomRangeValue(0, 20) - 10);
-                    const auto y = static_cast<uint8_t>(incomingY - randomRangeValue(0, 40));
+                    const auto x = static_cast<uint8_t>(damageLaneSignedByte(damageLaneData_[0x78d2]) +
+                                                        randomRangeValue(0, 20) - 10);
+                    const auto y = static_cast<uint8_t>(damageLaneSignedByte(damageLaneData_[0x78d4]) -
+                                                        randomRangeValue(0, 40));
                     queuePhysicalTileDamage(static_cast<uint16_t>(cell), x, y, true);
                 }
                 // 1000:558C selects a cell backward from the bottom-right.
@@ -3711,17 +3725,19 @@ void GameplayOperations::updateCollapseRecords() {
                                     {}, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));
             }
             if (!fracture) {
-                // 1000:5602..5651 commits normal motion before the timer-95 removal.
-                record.startOffsetBytes = static_cast<uint16_t>(first * 2);
-                record.endOffsetBytes = static_cast<uint16_t>(last * 2);
-                record.x = first % width;
-                record.y = first / width;
-                record.forwardPhase = static_cast<uint8_t>(vx);
-                record.reversePhase = static_cast<uint8_t>(vy);
-                record.argMagnitude = static_cast<uint16_t>(magnitude);
-                collapseQueue_[slot] = record;
+                // 5602..5651 leaves the live group key, flags, timer and mass intact.
+                auto& output = live();
+                output.startOffsetBytes = static_cast<uint16_t>(first * 2);
+                output.endOffsetBytes = static_cast<uint16_t>(last * 2);
+                output.x = first % width;
+                output.y = first / width;
+                output.forwardPhase = static_cast<uint8_t>(vx);
+                output.reversePhase = static_cast<uint8_t>(vy);
+                output.subX = subX;
+                output.subY = subY;
+                output.argMagnitude = static_cast<uint16_t>(magnitude);
             }
-            if (fracture || record.restTicks == 95) {
+            if (fracture || live().restTicks == 95) {
                 collapseQueue_.erase(collapseQueue_.begin() + static_cast<std::ptrdiff_t>(slot));
                 // Fracture leaves top-right in cells; timer retirement doubles it at 5660.
                 lezac::gameplay::visitCollapseRemovalWords(static_cast<uint16_t>(first * 2u),

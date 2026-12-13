@@ -7,6 +7,7 @@ import unittest
 import campaign_actor_backing as backing
 from level1_fidelity import EvidenceError, fnv1a64, read_route, sha256
 import natural_level6_terrain as terrain
+from natural_route_window import check_raster_work
 
 
 class TerrainTests(unittest.TestCase):
@@ -14,6 +15,17 @@ class TerrainTests(unittest.TestCase):
     def setUpClass(cls):
         cls.ref = terrain.entry.original()
         cls.rows, cls.actors = terrain.original(cls.ref)
+
+    def test_campaign_raster_work(self):
+        work = dict(dispatches=252263, words=49312, credits=301263)
+        check_raster_work(work, terrain.FIRST)
+        invalid = [None, [], {}, dict(work, extra=0)]
+        for field in work:
+            invalid.append({k: v for k, v in work.items() if k != field})
+            invalid.extend({**work, field: bad} for bad in (True, '1', 1.0, -1, 0, 2**32))
+        for bad in invalid:
+            with self.subTest(work=bad), self.assertRaises(EvidenceError):
+                check_raster_work(bad, terrain.FIRST)
 
     def test_route_continuity_and_phase_coverage(self):
         self.assertEqual(sha256(terrain.ROUTE), terrain.ROUTE_SHA)

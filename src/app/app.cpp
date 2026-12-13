@@ -26182,6 +26182,71 @@ public:
         for (uint8_t marker : {uint8_t{1}, uint8_t{2}}) run(marker, 0x75, 1, 255, 0);
         require(cases == 8242 && healthBoundaries == cases && bytes.size() == 8 + cases * 17,
             "terrain scratch coverage changed");
+        // Original 6F90..7015 outputs, width 60. A negative probe is a
+        // nonempty miss. Empty searches stop at 2093, 2088, 207D or 2072.
+        struct Case {
+            int x, y;
+            uint16_t footprint, cell;
+            int probe;
+            uint16_t cursor;
+            int vx, vy, delta, health;
+        };
+        constexpr Case controls[] = {
+            {4, 8, 61, 121, 0, 0, -1024, 1016, -3, 4},
+            {4, 8, 61, 121, 1, 65535, 16, -32, -4, 3},
+            {4, 6800, 51001, 51001, 2, 65534, 0, -120, -5, 2},
+            {4, 8, 61, 121, 3, 65533, 0, 0, -27, 236},
+            {4, 8, 61, 121, -1, 61, -56, 72, -8, 255},
+            {156, 24, 200, 201, -1, 200, -56, 72, -8, 255},
+            {116, 8736, 65535, 0, -1, 65535, 4660, -292, -2, 5},
+            {116, 8736, 65535, 60, -1, 65535, 16, 72, -8, 255},
+            {468, 0, 59, 60, -1, 59, -56, 72, -8, 255},
+            {-12, 0, 8191, 8251, -1, 8191, -56, 72, -8, 255},
+            {-4, 0, 0, 1, -1, 0, -56, 72, -8, 255},
+            {4, -8, 32709, 32769, -1, 32709, -56, 72, -8, 255},
+        };
+        require(level_.width == 60, "terrain lookup controls require the original stride");
+        debrisQueue_.clear();
+        collapseQueue_.clear();
+        for (const auto& c : controls) {
+            for (const int offset : {0, 1, 61, 60})
+                mapPlaneMemory_.writeObject(c.footprint + offset, 0, level_.tiles, level_.wordLayer);
+            mapPlaneMemory_.writeObject(c.cell, 0x75, level_.tiles, level_.wordLayer);
+            flameRecords_.clear();
+            if (c.probe < 0) {
+                FlameRecord unrelated;
+                unrelated.cell = 12;
+                flameRecords_.push_back(unrelated);
+            }
+            auto memory = damageLaneMemory();
+            lezac::gameplay::writeDamageLaneWord(memory, 0x2093, c.probe == 0 ? c.cell : 0);
+            lezac::gameplay::writeDamageLaneWord(memory, 0x2088, c.probe == 1 ? c.cell : 0);
+            // The high byte is the live debris bound (199).
+            memory.write(0x207d, c.probe == 2 ? static_cast<uint8_t>(c.cell) : 0);
+            memory.write(0x2097, 128); memory.write(0x2098, 127);
+            memory.write(0x208d, 0xfc); memory.write(0x2082, 0xf1);
+            memory.write(0x78d2, 250); memory.write(0x78d3, 39);
+            memory.write(0x78d4, 20); memory.write(0x78d5, 19);
+            if (c.probe < 0) {
+                const auto record = static_cast<uint16_t>(0x2093 + 11 * c.footprint);
+                memory.write(static_cast<uint16_t>(record + 4), 249);
+                memory.write(static_cast<uint16_t>(record + 5), 9);
+                memory.write(static_cast<uint16_t>(0x78d5 + c.footprint), 65);
+            }
+            for (uint8_t marker : {uint8_t{1}, uint8_t{2}}) {
+                auto& player = marker == 1 ? player_ : player2_;
+                auto& energy = marker == 1 ? energy_ : energy2_;
+                player.x = static_cast<float>(c.x); player.y = static_cast<float>(c.y);
+                player.vx8 = 0x1234; player.vy8 = -292; energy = 7;
+                const auto requests = sound_.requestAttemptCount();
+                applyPlayerTerrainDamage(player, energy);
+                require(actorSlots_.state().success == c.cell && sound_.requestCursor() == c.cursor &&
+                    player.vx8 == c.vx && player.vy8 == c.vy && energy == c.health &&
+                    monsterTileDamageDelta_ == c.delta, "terrain lookup differs from original");
+                require(memory.read(0x661e) == static_cast<uint8_t>(c.delta) && memory.read(0x208c) == 2 &&
+                    requests == sound_.requestAttemptCount(), "terrain lookup changed scratch or requested sound");
+            }
+        }
         sound_.setRequestAttemptCounting(false);
         if (!outputPath.empty()) {
             std::ofstream output(outputPath, std::ios::binary);
@@ -26190,7 +26255,7 @@ public:
         }
         require(legacyActorAdoptions_ == 0 && legacyActorRetirements_ == 0, "terrain scratch used legacy projection");
         std::cout << "player_terrain_scratch=ok cases=8242 glyph_masks=8192 mass_cases=48 zero_cell=2"
-                  << " health_boundaries=8242 legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0\n";
+                  << " health_boundaries=8242 legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0 physical_lookups=24\n";
     }
 
     void debugHotDogByteHealth() {

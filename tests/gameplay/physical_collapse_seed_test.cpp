@@ -55,16 +55,21 @@ int main() {
             require(pair.firstOffsetBytes == 65534 && pair.lastOffsetBytes == 0);
             require(read(32767) == 0x8000 && read(0) == 0x8000);
         }
-        std::vector<uint16_t> logical(1980);
+        std::vector<uint16_t> logical(1980, 0x1234);
+        logical[120] = 0;  // Bounded: removing the logical empty-cell filter would mark this word.
         require(lezac::gameplay::seedCollapseWordGroup(logical, 60, 2013).cells.empty());
         require(lezac::gameplay::seedCollapseWordGroup(logical, 60, 120).cells.empty());
+        require(logical[120] == 0);
         const auto noWrite = [](uint16_t, uint16_t) { throw std::runtime_error("unbounded seed wrote a word"); };
         for (auto width : {1, 60, 64}) {
             const auto emptyPlane = [](uint16_t) -> uint16_t { return 0; };
             require(lezac::gameplay::seedCollapseWordGroupPhysical(width, 120, emptyPlane, noWrite).cells.empty());
         }
-        // Right edge 0x7ffe admits every signed even DI. No partial marking.
-        const auto lastColumn = [](uint16_t cell) -> uint16_t { return cell == 16383 ? 0 : 1; };
+        // Row 1 ends at 0x7ffe and admits every signed even DI. Row 2
+        // ends at 0x8076 so the vertical step itself would terminate.
+        const auto lastColumn = [](uint16_t cell) -> uint16_t {
+            return cell == 16383 || cell == 16443 ? 0 : 1;
+        };
         require(lezac::gameplay::seedCollapseWordGroupPhysical(60, 16383, lastColumn, noWrite).cells.empty());
         // With a stride of 120, 0x7ff8 is the greatest signed offset
         // reachable in its row cycle, even though no DI reaches 0x7ffe.

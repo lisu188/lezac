@@ -224,6 +224,11 @@ if(BUILD_TESTING)
     target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
+    add_test(NAME level_loading_parity COMMAND lezac_gameplay_api_test --level-loading)
+    set_tests_properties(level_loading_parity PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "level_loading=ok levels=7 loads=18 frames=144 natural_route=0")
     add_test(NAME hud_palette_tail_original COMMAND lezac_gameplay_api_test --hud-palette-tail)
     set_tests_properties(hud_palette_tail_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
@@ -899,6 +904,13 @@ if(BUILD_TESTING)
     set_tests_properties(resource_catalog PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION "^resource_catalog=ok formats=2 levels=7 sprite_banks=3 immutable_runtime_copies=3")
+
+    add_executable(lezac_level_bank_test tests/resources/level_bank_test.cpp)
+    target_link_libraries(lezac_level_bank_test PRIVATE lezac_resources)
+    add_test(NAME level_bank_roundtrip COMMAND lezac_level_bank_test)
+    set_tests_properties(level_bank_roundtrip PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        PASS_REGULAR_EXPRESSION "level_bank_roundtrip=ok levels=7 planes=14 bytes=41047")
 
     add_executable(lezac_resource_domain_codecs_test tests/resources/resource_domain_codecs_test.cpp)
     target_link_libraries(lezac_resource_domain_codecs_test PRIVATE lezac_resources)

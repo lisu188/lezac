@@ -6,6 +6,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -86,7 +87,56 @@ void stream() {
         throw std::runtime_error("invalid shared damage stream end");
 }
 
+void checkDebrisLayout() {
+    // Level 6 DS:4427, slot 828. Original presentation and post-update at tick 21005.
+    constexpr DebrisRecord::Bytes dormant{0, 0x0d, 1, 0x92, 1, 2, 0x72, 0, 0, 0, 0};
+    constexpr DebrisRecord::Bytes first{0x2d, 0x1d, 0x55, 0xc1, 3, 0xe5, 3, 0xe5, 1, 0x47, 0};
+    constexpr auto fragment = DebrisRecord::fromPacked(first);
+    static_assert(fragment == DebrisRecord{7469, 0xc155, 3, -27, 3, -27, 1, 0x47, 0});
+    static_assert(fragment.packed() == first);
+
+    State state;
+    constexpr size_t index = 828 - 200;
+    constexpr uint16_t address = 0x4427;
+    auto& slot = state.debris.retainedSlot(index);
+    slot = DebrisRecord::fromPacked(dormant);
+    for (size_t i = 0; i < dormant.size(); ++i)
+        require(state.memory.read(static_cast<uint16_t>(address + i)) == dormant[i]);
+    require(state.debris.empty());
+    for (size_t i = 0; i < first.size(); ++i) {
+        auto expected = first;
+        for (unsigned value = 0; value < 256; ++value) {
+            slot = fragment;
+            expected[i] = static_cast<uint8_t>(value);
+            state.memory.write(static_cast<uint16_t>(address + i), expected[i]);
+            require(slot.packed() == expected && DebrisRecord::fromPacked(expected) == slot);
+        }
+    }
+    require(state.debris.empty() && state.debris.retainedSize() == index + 1);
+    // A non-cell byte write must not narrow the seeder's full logical index.
+    slot.tileIndex = 65536;
+    state.memory.write(address + 10, 0x80);
+    require(slot.tileIndex == 65536 && slot.aux == 0x80 && slot.packed()[1] == 0);
+
+    try {
+        (void)slot.byteAt(11);
+        throw std::runtime_error("read past debris record");
+    } catch (const std::out_of_range&) {}
+    try {
+        writeDebrisLaneByte(slot, 11, 0x11);
+        throw std::runtime_error("write past debris record");
+    } catch (const std::out_of_range&) {}
+    require(slot.aux == 0x80);
+    for (size_t size : {0u, 10u, 12u}) {
+        try {
+            (void)DebrisRecord::fromPacked(std::vector<uint8_t>(size));
+            throw std::runtime_error("accepted wrong debris record length");
+        } catch (const std::invalid_argument&) {}
+    }
+}
+
 void unit() {
+    checkDebrisLayout();
     State state;
     auto& memory = state.memory;
     const auto initial = initialDamageLaneData();
@@ -187,7 +237,7 @@ void unit() {
     const auto failed = blendDamageLaneValue(memory, 207, 1, false,
         [](uint16_t) { return DamageLaneSeed::Failed; });
     require(!failed);
-    std::cout << "damage_lane_memory_unit=ok typed_banks=3 shared_cursor=1 low_data_history=1 caller_alias=1 stack_value=1\n";
+    std::cout << "damage_lane_memory_unit=ok typed_banks=3 shared_cursor=1 low_data_history=1 caller_alias=1 stack_value=1 debris_byte_cases=2816\n";
 }
 }
 

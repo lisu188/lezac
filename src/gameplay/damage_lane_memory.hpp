@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 namespace lezac::gameplay {
 
@@ -19,18 +20,8 @@ inline uint16_t replaceLaneWordByte(uint16_t word, size_t offset, uint8_t byte) 
     return static_cast<uint16_t>((word & ~(0xffu << shift)) | (static_cast<unsigned>(byte) << shift));
 }
 
-inline uint8_t debrisLaneByte(const DebrisRecord& record, size_t offset) {
-    if (offset < 2) return laneWordByte(static_cast<uint16_t>(record.tileIndex), offset);
-    if (offset < 4) return laneWordByte(record.flaggedWord, offset - 2);
-    switch (offset) {
-    case 4: return static_cast<uint8_t>(record.velocityX);
-    case 5: return static_cast<uint8_t>(record.velocityY);
-    case 6: return static_cast<uint8_t>(record.subX);
-    case 7: return static_cast<uint8_t>(record.subY);
-    case 8: return record.restTicks;
-    case 9: return record.lookup;
-    default: return record.aux;
-    }
+inline constexpr uint8_t debrisLaneByte(const DebrisRecord& record, size_t offset) {
+    return record.byteAt(offset);
 }
 
 inline void writeDebrisLaneByte(DebrisRecord& record, size_t offset, uint8_t byte) {
@@ -44,7 +35,8 @@ inline void writeDebrisLaneByte(DebrisRecord& record, size_t offset, uint8_t byt
     case 7: record.subY = static_cast<int8_t>(damageLaneSignedByte(byte)); break;
     case 8: record.restTicks = byte; break;
     case 9: record.lookup = byte; break;
-    default: record.aux = byte; break;
+    case 10: record.aux = byte; break;
+    default: throw std::out_of_range("invalid debris byte offset");
     }
 }
 
@@ -155,7 +147,7 @@ public:
         }
         if (address >= 0x292b && address < 0x6569) {
             const size_t offset = address - 0x292b;
-            return debrisLaneByte(debris_.retainedSlot(offset / 11), offset % 11);
+            return debris_.retainedSlot(offset / DebrisRecord::byteCount).byteAt(offset % DebrisRecord::byteCount);
         }
         if (address >= 0x6620 && address < 0x74d5) {
             const size_t offset = address - 0x6620;
@@ -183,7 +175,8 @@ public:
             writeFlameLaneByte(flames_.retainedSlot(offset / 11), offset % 11, byte);
         } else if (address >= 0x292b && address < 0x6569) {
             const size_t offset = address - 0x292b;
-            writeDebrisLaneByte(debris_.retainedSlot(offset / 11), offset % 11, byte);
+            writeDebrisLaneByte(debris_.retainedSlot(offset / DebrisRecord::byteCount),
+                                offset % DebrisRecord::byteCount, byte);
         } else if (address >= 0x6620 && address < 0x74d5) {
             const size_t offset = address - 0x6620;
             writeCollapseLaneByte(collapse_.retainedSlot(offset / 15), offset % 15, byte);

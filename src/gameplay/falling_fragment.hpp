@@ -2,9 +2,12 @@
 
 #include "core/random.hpp"
 #include "resources/levels.hpp"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace lezac::gameplay {
@@ -29,6 +32,44 @@ struct DebrisRecord {
     uint8_t aux = 0;           // +A u8: bit 7 = cascade spawned by this move
 
     bool operator==(const DebrisRecord&) const = default;
+
+    static constexpr size_t byteCount = 11;
+    using Bytes = std::array<uint8_t, byteCount>;
+
+    // Only the stored cell is a word. The physical seeder may hold a wider index.
+    [[nodiscard]] constexpr uint8_t byteAt(size_t offset) const {
+        switch (offset) {
+        case 0: return static_cast<uint8_t>(tileIndex);
+        case 1: return static_cast<uint8_t>(static_cast<uint16_t>(tileIndex) >> 8);
+        case 2: return static_cast<uint8_t>(flaggedWord);
+        case 3: return static_cast<uint8_t>(flaggedWord >> 8);
+        case 4: return static_cast<uint8_t>(velocityX);
+        case 5: return static_cast<uint8_t>(velocityY);
+        case 6: return static_cast<uint8_t>(subX);
+        case 7: return static_cast<uint8_t>(subY);
+        case 8: return restTicks;
+        case 9: return lookup;
+        case 10: return aux;
+        default: throw std::out_of_range("invalid debris byte offset");
+        }
+    }
+
+    [[nodiscard]] constexpr Bytes packed() const {
+        Bytes bytes{};
+        for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = byteAt(i);
+        return bytes;
+    }
+
+    [[nodiscard]] static constexpr DebrisRecord fromPacked(std::span<const uint8_t> bytes) {
+        if (bytes.size() != byteCount) throw std::invalid_argument("invalid debris record size");
+        return {
+            .tileIndex = bytes[0] | (bytes[1] << 8),
+            .flaggedWord = static_cast<uint16_t>(bytes[2] | (bytes[3] << 8)),
+            .velocityX = static_cast<int8_t>(bytes[4]), .velocityY = static_cast<int8_t>(bytes[5]),
+            .subX = static_cast<int8_t>(bytes[6]), .subY = static_cast<int8_t>(bytes[7]),
+            .restTicks = bytes[8], .lookup = bytes[9], .aux = bytes[10],
+        };
+    }
 
     [[nodiscard]] constexpr bool startsShattering() const {
         return flaggedWord > kDebrisFragileWordFloor && lookup <= 0x66;

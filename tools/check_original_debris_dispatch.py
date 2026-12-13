@@ -5,7 +5,8 @@ import sys
 import check_original_debris_update as legacy
 from source_guardrails import function_ranges, source_files
 
-ORIGINAL_CONTRACT = legacy.contract
+DECODE = 'const auto value = DebrisRecord::fromPacked(take(DebrisRecord::byteCount));'
+ENCODE = 'appendDebrisRecordBytes(result, debrisQueue_.retainedSlot(slot));'
 PHYSICS = ('                if (physicsDispatch) {\n'
     '                    if (!debrisQueue_.empty()) updateDebrisRecords();\n'
     '                    if (!collapseQueue_.empty()) updateCollapseRecords();\n'
@@ -15,10 +16,15 @@ PHYSICS = ('                if (physicsDispatch) {\n'
 def contract(source):
     first, last = function_ranges(source, ['debugOriginalDebrisUpdate'])['debugOriginalDebrisUpdate']
     body = '\n'.join(source.splitlines()[first - 1:last])
-    if body.count(PHYSICS) != 1 or legacy.compact(body).count(legacy.compact(PHYSICS)) != 1:
+    statements = legacy.compact(body)
+    if body.count(PHYSICS) != 1 or statements.count(legacy.compact(PHYSICS)) != 1:
         raise ValueError('coupled physics diagnostic consumer differs')
-    normalized = body.replace(PHYSICS, '                if (physicsDispatch) {}')
-    ORIGINAL_CONTRACT(source.replace(body, normalized))
+    # The original checker is pinned by the collapse actor capture. The second
+    # update call now belongs to PHYSICS; only collapse still emits its word inline.
+    for statement in (*legacy.CONTRACT, DECODE, ENCODE):
+        expected = 2 if statement == 'updateDebrisRecords();' else 1
+        if statements.count(legacy.compact(statement)) != expected:
+            raise ValueError('production debris update consumer differs: ' + statement)
 
 
 def self_check():

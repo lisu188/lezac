@@ -147,7 +147,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, Campaign };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign };
 
 class App {
     GameplayServices gameplayServices() {
@@ -156,7 +156,7 @@ class App {
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
-                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_};
+                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, &debugForwardDebrisObserver_};
     }
     template<class Function>
     decltype(auto) withGameplay(Function&& function) {
@@ -289,6 +289,11 @@ public:
                 {"inactive_tails_included", "true"}, {"visual_guard_included", "true"},
                 {"route_fnv1a64", trace::quote(trace::fingerprint(readFile(routePath)))}}) << '\n';
         }
+        std::ofstream forwardWrites;
+        if (detail == ReplayDetail::ForwardDebris) {
+            forwardWrites.open(joinPath(outDir, "forward-debris.jsonl"));
+            forwardWrites.exceptions(std::ios::failbit | std::ios::badbit);
+        }
         std::ofstream results;
         std::ofstream typing;
         uint32_t resultSamples = 0;
@@ -410,6 +415,14 @@ public:
             draw();
             checkpoint("initial", true);
             debugActorPassObserver_ = [&] { checkpoint("after_nonplayers", false); };
+            if (detail == ReplayDetail::ForwardDebris) {
+                debugForwardDebrisObserver_ = [&](const lezac::gameplay::ForwardDebrisWrite& event) {
+                    forwardWrites << trace::numbers({tick, event.collapseCaller, event.source, event.count,
+                        event.ordinal, event.cell, event.inputWord, event.lastLive, event.tag, event.address,
+                        event.before, event.incoming, event.ownWeight, event.numerator, event.divisor,
+                        event.after}) << '\n';
+                };
+            }
             const std::map<std::string, SDL_Keycode> keycodes{{"1", SDLK_1}, {"2", SDLK_2},
                 {"return", SDLK_RETURN}, {"escape", SDLK_ESCAPE}, {"l", SDLK_l}, {"s", SDLK_s},
                 {"e", SDLK_e}, {"r", SDLK_r}, {"p", SDLK_p}, {"z", SDLK_z}, {"x", SDLK_x},
@@ -464,6 +477,7 @@ public:
             }
             output << trace::object(footer) << '\n';
             output.flush();
+            if (forwardWrites.is_open()) forwardWrites.close();
             if (captureOwnedActors) {
                 ownedActors << trace::object({{"kind", trace::quote("complete")},
                     {"retained_checkpoints", std::to_string(retainedCheckpoints)},
@@ -484,6 +498,7 @@ public:
             debugResultTypingObserver_ = {};
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
+            debugForwardDebrisObserver_ = {};
             replayKeyboard_ = nullptr;
             clockedSoundEnabled_ = false;
             replayClockEnabled_ = false;
@@ -493,6 +508,7 @@ public:
         }
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
+        debugForwardDebrisObserver_ = {};
         debugResultReelObserver_ = {};
         replayKeyboard_ = nullptr;
         clockedSoundEnabled_ = false;
@@ -7026,8 +7042,7 @@ public:
         }};
         // Historical original-evidence follow-ups. Functional recovery gaps
         // are additionally tracked in RECOVERY_STATUS.md.
-        static const std::array<const char*, 4> kOpenOriginalEvidenceItems{{
-            "natural_forward_debris_writeback_3d2d",
+        static const std::array<const char*, 3> kOpenOriginalEvidenceItems{{
             "exact_explosion_sprite_playback",
             "actor_update_original_contact_semantics",
             "behavior4_motion_runtime_fixture",
@@ -28896,6 +28911,7 @@ private:
     std::function<void(uint8_t)> debugDeathGateObserver_;
     std::function<void(uint8_t, uint8_t)> debugPlayerHealthWriteObserver_;
     std::function<void(const char*)> debugReentryBoundaryObserver_;
+    lezac::gameplay::ForwardDebrisObserver debugForwardDebrisObserver_;
 
 
 
@@ -30147,6 +30163,12 @@ void initSdl() {
 int lezac::app::runApplication(int argc, char** argv) {
     try {
         App app;
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-forward-debris") {
+            if (argc != 5 || std::string_view(argv[4]) != "--original-intro-wait")
+                throw std::runtime_error("usage: --replay-forward-debris ROUTE OUTPUT_DIR --original-intro-wait");
+            app.debugLevel1Replay(argv[2], argv[3], true, false, false, 0, ReplayDetail::ForwardDebris);
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
             if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||

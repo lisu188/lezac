@@ -20,6 +20,7 @@ FIXTURE = ROOT / 'tests/fixtures/natural_level2'
 FRAMES, FIRST_TICK = 500, 743
 REFERENCE_SHA256 = 'c8bc377adb3dc8942273566874b9b6cbacd5b75b7c076c142dacdee54c0b8bf3'
 ROUTE_SHA256 = '53b82b21f7357d0eb5a46d457e1de30687b7572e12328659e2295a3404220d1e'
+FORWARD_SHA256 = '421f399696e8da728afc3392ad146ff8d83966ad62d6f494f07aa1ed5ad58c98'
 SCHEMA = 'lezac-natural-level2-tables-v1'
 PRODUCER = ROOT / 'docs/recovery/evidence/natural_level2_20261005'
 PRODUCER_SHA256 = '788ad44a1a4592a3c0bb79fde0f4a6c20399b97e85bf3785c66b73b7640d51cd'
@@ -220,6 +221,34 @@ def fixture(root=FIXTURE):
     return rows
 
 
+def forward_writes(path):
+    """Read ordered stores, keeping the route prefix separate from the observed extension."""
+    require(path.stat().st_size <= 1024 * 1024, 'oversized forward write trace')
+    rows = []
+    previous = 0
+    for line in path.read_text(encoding='ascii').splitlines():
+        event = fidelity.strict_json(line)
+        require(type(event) is list and len(event) == 16 and all(type(value) is int for value in event),
+                'invalid forward write fields')
+        tick = event[0]
+        require(previous <= tick < FIRST_TICK + FRAMES and tick > 0, 'forward write tick outside route order')
+        previous = tick
+        if tick >= FIRST_TICK:
+            rows.append(event)
+    return rows
+
+
+def compare_forward_writes(cpp, root=FIXTURE):
+    source = fidelity.safe_file(root, 'forward-debris.jsonl')
+    require(fidelity.sha256(source) == FORWARD_SHA256, 'original forward writes changed')
+    expected = forward_writes(source)
+    observed = forward_writes(fidelity.safe_file(cpp, 'forward-debris.jsonl'))
+    require(len(expected) == len(observed) == 49, 'incomplete or extra forward writes')
+    for index, (native, actual) in enumerate(zip(expected, observed)):
+        require(native == actual, f'forward write {index} differs: expected {native}, got {actual}')
+    return len(expected)
+
+
 def compare(cpp, root=FIXTURE):
     rows = fixture(root)
     manifest = fidelity.load_manifest(cpp)
@@ -244,6 +273,7 @@ def compare(cpp, root=FIXTURE):
         for key, table in (('debris_records', 'debris'), ('collapse_records', 'collapse'), ('monster_states', 'monsters')):
             totals[key] += len(expected['tables'][table])
     return {'status': 'match', 'frames': FRAMES, 'boundaries': 2 * FRAMES, 'pixels': 64000 * FRAMES,
+            'forward_debris_writes': compare_forward_writes(cpp, root),
             **totals, 'level_completed': False, 'all_actor_fields_compared': False, 'original_fidelity_claim': False}
 
 
@@ -359,7 +389,8 @@ def main():
             require(args.exe and args.out, 'executable and new output required')
             fixture()
             args.cpp = args.out / ('run-' + uuid.uuid4().hex)
-            fidelity.record(args.exe, ROOT, FIXTURE / 'route.txt', args.cpp, original_intro_wait=True)
+            fidelity.record(args.exe, ROOT, FIXTURE / 'route.txt', args.cpp,
+                            original_intro_wait=True, forward_debris=True)
         require(args.cpp, 'C++ bundle required')
         print(original.json_bytes(compare(args.cpp.resolve())).decode(), flush=True)
 

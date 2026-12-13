@@ -1,6 +1,8 @@
 # Port Completion Status
 
-Last reviewed: 2026-10-08
+Current evidence inventory: 23 implemented subsystems, three remaining
+original-evidence items. Earlier dated notes retain their historical counts.
+See [natural forward writeback](natural_forward_writeback.md).
 
 The [2026-10-17 keyboard IRQ1 runtime](keyboard_irq_20261017.md) recovers the
 original held-control interrupt and pinned BIOS translation with two natural
@@ -688,8 +690,11 @@ views. This removes the missing controlled full-health defeat evidence, but
 does not establish natural campaign/level completion, ordinary starting
 reserves, physical keyboard input or actual VGA/HUD fidelity.
 
-- `natural_forward_debris_writeback_3d2d` — natural forward debris writeback
-  at `1000:3D2D`. **Now OBSERVED; the blend formula remains open.**
+Resolved: `natural_forward_debris_writeback_3d2d`. The
+  [complete natural-route comparison](natural_forward_writeback.md)
+  matches all 49 forward stores, including their signed inputs and live
+  targets, over the retained 500-frame Level 2 route. The historical
+  observations below explain why a new instruction trace was necessary.
   This item was recorded as blocked because `3D2D` is an intra-frame staging
   write that tick-locked sampling cannot see. That reasoning was incomplete:
   `3D2D` writes `debris[0x0B*(tag-0x4E20) + 4] = result`, the STRUCK record's
@@ -718,9 +723,8 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   newest-record matching, bounce-before-blend order and same-tick seeding.
   The production mover implements that bounded path. The historical trace's
   `port_models_blend=0` header is preserved as capture-time metadata; its
-  diagnostic now reports the current implementation separately. The open
-  item remains pending a complete natural-route comparison, not a missing
-  single-target arithmetic implementation.
+  diagnostic now reports the current implementation separately.
+  Only the new instruction trace establishes the within-frame order.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
   playback semantics around `1000:3a56..4d3b`
 - `actor_update_original_contact_semantics` — original contact

@@ -1,12 +1,31 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 
 namespace lezac::gameplay {
 
 enum class DamageLaneSeed { Failed, Collapse, Debris };
+
+// One physical 3D2D store, not the net velocity change at the end of the frame.
+struct ForwardDebrisWrite {
+    bool collapseCaller;
+    uint16_t source, count, ordinal, cell, inputWord, lastLive, tag, address;
+    int before, incoming;
+    uint8_t ownWeight;
+    int64_t numerator;
+    uint16_t divisor;
+    int after;
+};
+using ForwardDebrisObserver = std::function<void(const ForwardDebrisWrite&)>;
+
+struct ForwardDebrisTrace {
+    const ForwardDebrisObserver* observer = nullptr;
+    uint16_t source = 0;
+    bool collapseCaller = false;
+};
 
 // Memory exposes byte reads/writes in the original 16-bit DS address space.
 template <typename Memory>
@@ -60,7 +79,7 @@ inline int damageLaneSignedByte(uint8_t byte) {
 // 1000:3BB2 / 3D46. Seeding must update the same memory view before returning.
 template <typename Memory, typename Seed>
 std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, uint8_t ownWeight,
-                                           bool reverse, Seed&& seed) {
+                                           bool reverse, Seed&& seed, ForwardDebrisTrace trace = {}) {
     uint16_t weight = ownWeight;
     uint32_t sum = static_cast<uint32_t>(damageLaneSignedByte(incoming) * ownWeight);
     const uint16_t contacts = damageLaneWord(memory, 0x2078);
@@ -104,15 +123,26 @@ std::optional<uint8_t> blendDamageLaneValue(Memory& memory, uint8_t incoming, ui
     const uint16_t targets = damageLaneWord(memory, 0x2078);
     for (uint32_t index = 1; index <= targets; ++index) {
         const uint16_t tag = damageLaneWord(memory, static_cast<uint16_t>(0x65d4 + 2 * index));
-        memory.write(damageLaneWriteAddress(tag, reverse), phase);
+        const auto address = damageLaneWriteAddress(tag, reverse);
+        const bool observe = !reverse && tag >= 0x4e20 && trace.observer && *trace.observer;
+        const int before = observe ? damageLaneSignedByte(memory.read(address)) : 0;
+        memory.write(address, phase);
+        if (observe) {
+            const auto cell = damageLaneWord(memory, static_cast<uint16_t>(0x6598 + 2 * index));
+            const auto word = damageLaneWord(memory, static_cast<uint16_t>(0x655c + 2 * index));
+            (*trace.observer)({trace.collapseCaller, trace.source, targets, static_cast<uint16_t>(index),
+                static_cast<uint16_t>(cell / 2), word, damageLaneWord(memory, 0x207e), tag, address,
+                before, damageLaneSignedByte(incoming), ownWeight, signedSum, weight,
+                damageLaneSignedByte(memory.read(address))});
+        }
     }
     return phase;
 }
 
 template <typename Memory, typename Seed>
 void blendDamageLaneBytes(Memory& memory, uint16_t caller, uint8_t ownWeight,
-                          bool reverse, Seed&& seed) {
-    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed);
+                          bool reverse, Seed&& seed, ForwardDebrisTrace trace = {}) {
+    const auto phase = blendDamageLaneValue(memory, memory.read(caller), ownWeight, reverse, seed, trace);
     if (phase) memory.write(caller, *phase);
 }
 

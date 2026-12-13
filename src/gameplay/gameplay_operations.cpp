@@ -3157,14 +3157,15 @@ lezac::gameplay::DamageLaneSeed GameplayOperations::seedDamageLaneContact(uint16
     }
 
 void GameplayOperations::blendDebrisImpactLane(int target, uint16_t word, int& vx, int& subX,
-                               int& vy, int& subY, bool reverse) {
+                               int& vy, int& subY, bool reverse, uint16_t sourceSlot) {
         writeContactWordGuardAlias(0, word);  // 1000:4C8C / 4C9F, before seeding
         auto memory = damageLaneMemory({&vx, &subX, &vy, &subY});
         lezac::gameplay::writeDamageLaneWord(memory, 0x2078, 1);
         lezac::gameplay::writeDamageLaneWord(memory, 0x659a, static_cast<uint16_t>(target * 2));
         uint8_t seededClass = 0;
         lezac::gameplay::blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,
-            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {services_.forwardDebrisObserver, sourceSlot, false});
     }
 
 void GameplayOperations::explode(const Bomb& bomb) {
@@ -3643,7 +3644,8 @@ void GameplayOperations::updateDebrisRecords() {
                     if (destWord == 0) {
                         vx = 0;  // 4CAE
                     } else {
-                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false);  // 4C96
+                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false,
+                                              static_cast<uint16_t>(slot));  // 4C96
                         // X may have seeded the target. The original forces
                         // its flag for the Y matcher at 4C99 before 4CA9.
                         blendDebrisImpactLane(
@@ -3674,7 +3676,7 @@ void GameplayOperations::updateDebrisRecords() {
     }
 
 void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>& contacts, int& velocity,
-                               uint8_t ownWeight, bool reverse) {
+                               uint8_t ownWeight, bool reverse, uint16_t sourceSlot) {
         auto memory = damageLaneMemory();
         lezac::gameplay::writeDamageLaneWord(memory, 0x2078, static_cast<uint16_t>(contacts.size()));
         for (size_t index = 0; index < contacts.size(); ++index) {
@@ -3686,7 +3688,8 @@ void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>&
         // The helper's SS seed-class local survives every contact in this call.
         uint8_t seededClass = 0;
         const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),
-            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {services_.forwardDebrisObserver, sourceSlot, true});
         if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);
     }
 
@@ -3777,7 +3780,8 @@ void GameplayOperations::updateCollapseRecords() {
                 return result;
             };
             auto blend = [&](const Scan& result, int& velocity, bool reverse) {
-                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse);
+                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse,
+                                      static_cast<uint16_t>(slot + 1));
             };
             auto integrate = [](int velocity, int8_t& fraction) {
                 int sum = fraction + velocity;

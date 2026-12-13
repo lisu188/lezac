@@ -21,6 +21,11 @@ words, AI words, animation and HP, not every actor field or descriptor.
 - Observations: 6,050 debris records, 4,151 collapse records, 1,339 monster states.
 - Audio driver: `dummy` for the original, C++ port and children.
 
+The [forward write comparison](../../../docs/recovery/natural_forward_writeback.md)
+adds `forward-debris.jsonl` with 49 ordered original writes (SHA-256
+`421f399696e8da728afc3392ad146ff8d83966ad62d6f494f07aa1ed5ad58c98`).
+It leaves the route and original boundary file unchanged.
+
 Run the portable regression from the repository asset directory:
 
 ```sh

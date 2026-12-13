@@ -134,6 +134,7 @@ struct PatternDigest {
 
 // tools/audit_hud_palette_tail.py runs the original from 1000:806A to 81F6.
 // Groups: no rain, blocked, falling, full debris queue, flagged, collapse.
+// Then zero: isolated, against a 128-cell group at slot 250, and over capacity.
 void checkHudPaletteTail(const resources::AssetCatalog& assets, const char* path) {
     // 7F34..8049 visits slot 2 even when its actor is disabled. A frame
     // without fades must retain that word, not the last slot of a past fade.
@@ -155,10 +156,11 @@ void checkHudPaletteTail(const resources::AssetCatalog& assets, const char* path
                 data[0x2082] == 2 && data[0x2083] == 0, "inactive palette lost player loop cursor");
     }
 
-    constexpr uint16_t markers[]{0x4001, 0x4001, 0x4000, 0x7fff, 0x8001, 0x3fff};
+    constexpr uint16_t markers[]{0x4001, 0x4001, 0x4000, 0x7fff, 0x8001, 0x3fff, 0, 0, 0};
     constexpr uint64_t expected[]{
         0x085846a4cb328da6ull, 0xb728aa88ef308813ull, 0x4027326e114f28bdull,
         0x829ae588833d7e89ull, 0x92d26a1c6752f0a5ull, 0xe3843dd5a4396499ull,
+        0x5318340b3924932dull, 0xfe2079b6cb357c1eull, 0x8eaa6b34c52cb035ull,
     };
     static_assert(std::size(expected) == std::size(markers));
     std::vector<uint8_t> bytes;
@@ -182,7 +184,7 @@ void checkHudPaletteTail(const resources::AssetCatalog& assets, const char* path
             state.cameraShakeOffset_ = 8;
             state.cameraShakeTicks_ = std::array<uint16_t, 3>{0, 1, 7}[i % 3];
             state.debrisQueue_.setLiveSize(mode == 3 ? 1401 : 0);
-            state.collapseQueue_.clear();
+            state.collapseQueue_.setLiveSize(mode == 8 ? 250 : mode == 7 ? 249 : 0);
             state.damageLaneData_[0x2082] = 0x5a;
             state.damageLaneData_[0x2083] = 0xa5;
             state.damageLaneData_[0x208c] = 2;
@@ -191,6 +193,17 @@ void checkHudPaletteTail(const resources::AssetCatalog& assets, const char* path
             state.bonusRainTicks_ = static_cast<uint8_t>(mode == 0 ? 0 : 1 + i % 46);
             level.tiles.assign(1980, mode == 1 ? 77 : 0);
             level.wordLayer.assign(1980, 0x1234);
+            const size_t slotIndex = mode >= 7 ? 249 : 0;
+            if (mode >= 6) {
+                state.tileSeederResult_ = 0xab;
+                auto& slot = state.collapseQueue_.retainedSlot(slotIndex);
+                for (size_t j = 0; j < 15; ++j) writeCollapseLaneByte(slot, j, 0x3c);
+                state.mapPlaneMemory_.writeWord(32767, 0x1234, level.tiles, level.wordLayer);
+                if (mode >= 7) {
+                    for (int row = 1; row <= 8; ++row)
+                        std::fill_n(level.wordLayer.begin() + 60 * row + 7, 16, 0);
+                }
+            }
             rendering::PresentationSnapshot entry{};
             entry.redPhase = 20;
             entry.hudPaletteQueue.count = static_cast<uint8_t>(std::min(slots, 2));
@@ -219,18 +232,17 @@ void checkHudPaletteTail(const resources::AssetCatalog& assets, const char* path
             for (size_t cell = 60; cell < 120; ++cell) byte(level.tiles[cell]);
             for (size_t cell = 60; cell < 120; ++cell) word(level.wordLayer[cell]);
             for (auto rgb : out.palette) { byte(rgb.r); byte(rgb.g); byte(rgb.b); }
+            if (mode >= 6) {
+                byte(state.tileSeederResult_);
+                const auto& slot = state.collapseQueue_.retainedSlot(slotIndex);
+                for (size_t j = 0; j < 15; ++j) byte(collapseLaneByte(slot, j));
+                for (auto v : level.wordLayer) word(v);
+                word(state.mapPlaneMemory_.readWord(32767, level.tiles, level.wordLayer));
+            }
         }
         if (digest.value != expected[mode])
             throw std::runtime_error("HUD palette tail differs in group " + std::to_string(mode));
     }
-    // At marker wrap, only check the class byte: the physical seeder treats
-    // word zero as empty, outside the six nonzero geometry projections above.
-    state.nextCollapseFragmentWord_ = 0;
-    state.bonusRainTicks_ = 1;
-    state.corpseRewardRoll_ = 3;
-    level.tiles.assign(1980, 0);
-    replay.updateBonusRain();
-    require(state.corpseRewardRoll_ == 0, "wrapped rain marker retained the glyph");
 
     if (path) {
         std::ofstream output(path, std::ios::binary);
@@ -949,7 +961,7 @@ int main(int argc, char** argv) {
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--hud-palette-tail") {
         checkHudPaletteTail(assets, argc == 3 ? argv[2] : nullptr);
-        std::cout << "hud_palette_tail=ok cases=1536 natural_gameplay=0\n";
+        std::cout << "hud_palette_tail=ok cases=2304 natural_gameplay=0\n";
         return 0;
     }
     if (argc == 3 && std::string_view(argv[1]) == "--end-text") {

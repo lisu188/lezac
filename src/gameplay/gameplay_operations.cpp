@@ -2861,7 +2861,7 @@ void GameplayOperations::queueTileDamage(int tx, int ty, uint8_t forwardPhase , 
                          bool preserveCollapseGlyphs , uint8_t* seededClass ) {
         if (tx < 0 || ty < 0 || tx >= level_.width || ty >= level_.height) return;
         const size_t start = static_cast<size_t>(ty) * level_.width + tx;
-        if (start >= level_.wordLayer.size()) return;
+        if (start >= level_.wordLayer.size() || level_.wordLayer[start] == 0) return;
         queuePhysicalTileDamage(static_cast<uint16_t>(start), forwardPhase,
                                 reversePhase, preserveCollapseGlyphs, seededClass);
     }
@@ -2871,7 +2871,9 @@ void GameplayOperations::queuePhysicalTileDamage(uint16_t cell, uint8_t forwardP
         if (level_.width <= 0) return;
         const uint16_t start = static_cast<uint16_t>(static_cast<uint16_t>(cell * 2u) >> 1);
         const uint16_t word = mapPlaneMemory_.readWord(start, level_.tiles, level_.wordLayer);
-        if (word == 0 || (word & kDamagedWordBit) != 0) return;
+        // 1000:3738 rejects only already-flagged words. A fragment marker
+        // can wrap through zero and still reach the low-word branch at 37FE.
+        if ((word & kDamagedWordBit) != 0) return;
         if (seededClass) *seededClass = static_cast<uint8_t>(word >= kDeferredThreshold);
 
         if (word >= kDeferredThreshold) {
@@ -3294,8 +3296,7 @@ void GameplayOperations::updateBonusRain() {
         randomSeed_ = random.seed();
         if (cell) {
             // 1000:3F5F..3F9C passes the glyph byte itself to the seeder by reference.
-            // The port skips empty words; a wrapped zero marker still returns class 0.
-            corpseRewardRoll_ = level_.wordLayer.at(*cell) == 0 ? 0 : level_.tiles.at(*cell);
+            corpseRewardRoll_ = level_.tiles.at(*cell);
             queuePhysicalTileDamage(static_cast<uint16_t>(*cell), 0, 0, true, &corpseRewardRoll_);
         }
     }

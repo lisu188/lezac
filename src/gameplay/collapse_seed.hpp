@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <vector>
 
 namespace lezac::gameplay {
@@ -19,8 +20,10 @@ template<class ReadWord, class WriteWord>
 inline CollapseSeedGeometry seedCollapseWordGroupForKey(int width, uint16_t seed, uint16_t key,
                                                         ReadWord readWord, WriteWord writeWord) {
     CollapseSeedGeometry result;
-    if (width <= 0 || key == 0 || key >= 0x4000) return result;
-    const uint16_t stride = static_cast<uint16_t>(2 * width);
+    if (width <= 0 || key >= 0x4000) return result;
+    constexpr unsigned wordCount = 1u << 15;
+    const auto stride = static_cast<uint16_t>(2u * static_cast<unsigned>(width));
+    const auto rowPeriod = wordCount / std::gcd(wordCount, static_cast<unsigned>(width));
     uint16_t topLeft = static_cast<uint16_t>(2 * seed - stride - 2);
     uint16_t topRight = static_cast<uint16_t>(2 * seed - stride);
     uint16_t bottomLeft = static_cast<uint16_t>(2 * seed - 2);
@@ -37,6 +40,9 @@ inline CollapseSeedGeometry seedCollapseWordGroupForKey(int width, uint16_t seed
         return false;
     };
     for (;;) {
+        // A zero marker can meet zero-filled padding. Once a border has
+        // repeated every address on its axis, there is no enclosing rectangle.
+        if (columns > wordCount + 1 || rows > rowPeriod + 1) return {};
         const bool up = edgeMatches(topLeft, 2, columns);
         const bool left = edgeMatches(topLeft, stride, rows);
         const bool right = edgeMatches(topRight, stride, rows);
@@ -67,7 +73,17 @@ inline CollapseSeedGeometry seedCollapseWordGroupForKey(int width, uint16_t seed
     result.lastOffsetBytes = static_cast<uint16_t>(bottomRight - stride - 2);
     uint16_t first = result.firstOffsetBytes;
     uint16_t last = static_cast<uint16_t>(topRight + stride - 2);
+    // 3A1F and 3A36 compare signed offsets. A right edge of 0x7ffe
+    // accepts every even DI, and the row step can cycle as well. Validate
+    // both loops before marking even the first word.
+    unsigned scanRows = 0;
+    uint16_t right = last;
     do {
+        if (right == 0x7ffe || scanRows == rowPeriod) return {};
+        ++scanRows;
+        right = static_cast<uint16_t>(right + stride);
+    } while (static_cast<int16_t>(right) <= static_cast<int16_t>(result.lastOffsetBytes));
+    for (unsigned row = 0; row < scanRows; ++row) {
         uint16_t offset = first;
         do {
             if (wordAt(offset) == key) {
@@ -79,7 +95,7 @@ inline CollapseSeedGeometry seedCollapseWordGroupForKey(int width, uint16_t seed
         } while (static_cast<int16_t>(offset) <= static_cast<int16_t>(last));
         first = static_cast<uint16_t>(first + stride);
         last = static_cast<uint16_t>(last + stride);
-    } while (static_cast<int16_t>(last) <= static_cast<int16_t>(result.lastOffsetBytes));
+    }
     return result;
 }
 }  // namespace detail
@@ -94,7 +110,7 @@ inline CollapseSeedGeometry seedCollapseWordGroupPhysical(int width, uint16_t se
 
 inline CollapseSeedGeometry seedCollapseWordGroup(std::vector<uint16_t>& words,
                                                    int width, std::size_t seed) {
-    if (width <= 0 || seed >= words.size()) return {};
+    if (width <= 0 || seed >= words.size() || words[seed] == 0) return {};
     // The logical API reads its key before the original 16-bit geometry wraps.
     return detail::seedCollapseWordGroupForKey(width, static_cast<uint16_t>(seed), words[seed],
         [&](uint16_t cell) -> uint16_t { return cell < words.size() ? words[cell] : 0; },

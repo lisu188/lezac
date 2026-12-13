@@ -210,7 +210,7 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         nearLatchCallCount(0x1857) != 1 ||
         priorityAt(0x1a4a) != kRecordNameCommitSoundPriority ||
         nearLatchCallCount(0x1a44) != 1 ||
-        priorityAt(0x2089) != kRecordsPageSoundPriority ||
+        priorityAt(0x2089) != kMenuChoiceSoundPriority ||
         nearLatchCallCount(0x2083) != 1 ||
         priorityAt(0x2c0a) != kLevelIntroSoundPriority ||
         nearLatchCallCount(0x2c04) != 1 ||
@@ -307,8 +307,8 @@ void SoundDiagnostics::debugStaticSoundRequests() {
               << hex4(kRecordNameCommitSoundCursor)
               << "/p" << static_cast<int>(kRecordNameCommitSoundPriority)
               << " records_page=" << hex4(0x2083) << ':'
-              << hex4(kRecordsPageSoundCursor)
-              << "/p" << static_cast<int>(kRecordsPageSoundPriority)
+              << hex4(kMenuChoiceSoundCursor)
+              << "/p" << static_cast<int>(kMenuChoiceSoundPriority)
               << " level_intro=" << hex4(0x2c04) << ':' << hex4(kLevelIntroSoundCursor)
               << "/p" << static_cast<int>(kLevelIntroSoundPriority)
               << " collapse_fracture=" << hex4(0x557b) << ':' << hex4(kCollapseFractureSoundCursor)

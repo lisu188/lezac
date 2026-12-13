@@ -154,7 +154,7 @@ public:
     using GameplayOperations::requestPortalTeleportSound;
     using GameplayOperations::requestRecordNameCommitSound;
     using GameplayOperations::requestRecordNamePromptSound;
-    using GameplayOperations::requestRecordsPageSound;
+    using GameplayOperations::requestMenuChoiceSound;
     using GameplayOperations::requestSoundCursor;
     using GameplayOperations::requestSoundOffset;
     using GameplayOperations::requestTileTriggerSound;

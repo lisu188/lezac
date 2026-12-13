@@ -44,7 +44,7 @@ int main() {
                                 require(level == 0, "immediate menu choice loaded another level");
                                 calls.push_back(4);
                             };
-                            actions.recordsPageSound = [] { throw std::runtime_error("acknowledgement reopened records"); };
+                            actions.menuChoiceSound = [&] { calls.push_back(0); };
                             actions.prepareRecordsPage = [] { throw std::runtime_error("acknowledgement regenerated records"); };
                             controller.onKey(acknowledgement, running, 3, 2, records, actions, now);
                             const auto progress = controller.mainMenuProgress(now);
@@ -57,7 +57,7 @@ int main() {
                             const bool settled = progress.waitingForKey && progress.fade == 63 &&
                                                  progress.steps == mainMenuStepCount(italian);
                             const bool started = running && !controller.snapshot().menu &&
-                                                 calls == std::vector<int>{players, 3, 4};
+                                                 calls == std::vector<int>{0, players, 3, 4};
                             if (!settled || !started) {
                                 std::cerr << "records_return_probe acknowledgement_settled=" << settled
                                           << " immediate_game_started=" << started << '\n';
@@ -75,10 +75,12 @@ int main() {
             controller.restoreSnapshot(state);
             RecordStore records;
             UiActions actions;
+            int choices = 0;
+            actions.menuChoiceSound = [&] { ++choices; };
             bool running = true;
             controller.onKey(Key::Return, running, 0, 1, records, actions, 100);
             controller.onKey(Key::L, running, 0, 1, records, actions, 100);
-            require(running && controller.snapshot().menu && controller.snapshot().page == MenuPage::Main &&
+            require(choices == 1 && running && controller.snapshot().menu && controller.snapshot().page == MenuPage::Main &&
                     controller.snapshot().italian != italian && !controller.mainMenuProgress(100).waitingForKey,
                     "language change lost its existing title restart");
         }

@@ -34,7 +34,12 @@ void checkMainMenuChoices() {
                 actions.prepareNewGame = [&](int value) { players = value; ++callbacks; };
                 actions.beginLevel = [&](int) { ++callbacks; };
                 actions.clearScores = [&] { ++callbacks; };
-                actions.recordsPageSound = [&] { ++callbacks; };
+                actions.menuChoiceSound = [&] {
+                    const auto state = ui.snapshot();
+                    require(state.menu && state.page == MenuPage::Main && state.italian == italian,
+                            "choice sound followed the menu action");
+                    ++callbacks;
+                };
                 UiState initial;
                 initial.italian = italian;
                 initial.showBackground = background;
@@ -70,7 +75,7 @@ void checkMainMenuChoices() {
                     players = 0;
                     const int count = callbacks;
                     ui.onKey(key, running, 0, 1, records, actions, now);
-                    require(!ui.snapshot().menu && players == (key == Key::Two ? 2 : 1) && callbacks == count + 3,
+                    require(!ui.snapshot().menu && players == (key == Key::Two ? 2 : 1) && callbacks == count + 4,
                             "fresh 1/2 selection failed after ignored keys");
                 }
                 for (const auto key : {Key::I, Key::Z, Key::R, Key::L, Key::Escape}) {
@@ -83,7 +88,8 @@ void checkMainMenuChoices() {
                     require(ui.snapshot().menu && ui.snapshot().page == page &&
                             running == (key != Key::Escape) &&
                             ui.snapshot().italian == (key == Key::L ? !italian : italian) &&
-                            ui.snapshot().showBackground == background && callbacks == count + (key == Key::R ? 1 : 0),
+                            ui.snapshot().showBackground == background &&
+                            callbacks == count + (key == Key::Escape ? 0 : 1),
                             "accepted ready-menu command changed behavior");
                 }
             }
@@ -128,7 +134,7 @@ void checkMainMenuCharacters() {
                 app::InputMapper::mainMenuKey(SDLK_3, modifiers) == Key::Z,
                 "CRT extended-byte menu aliases changed");
     }
-    for (uint16_t modifiers : {KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_CAPS})
+    for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_CAPS})
         require(app::InputMapper::mainMenuKey(SDLK_ESCAPE, modifiers) == Key::Escape,
                 "unmodified/shift/control Escape translation");
     require(app::InputMapper::mainMenuKey(SDLK_ESCAPE, KMOD_ALT) == Key::Unknown &&
@@ -159,7 +165,7 @@ void checkBufferedMenuInput() {
                 "valid Control character was mistaken for no input");
     }
     for (auto code : {SDLK_F11, SDLK_F12})
-        for (uint16_t modifiers : {KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_ALT}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_ALT}) {
             app::InputMapper input;
             require(!input.bufferedMenuKeyDown(code, modifiers), "enhanced function key reached legacy CRT");
         }
@@ -182,7 +188,7 @@ void checkBufferedMenuInput() {
             require(filtered.bufferedMenuKeyDown(code, modifiers).has_value() == (code == SDLK_KP_ENTER),
                     "Control keypad filtering lost the Enter exception");
         }
-        for (uint16_t modifiers : {KMOD_NONE, KMOD_SHIFT, KMOD_NUM}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_NUM}) {
             app::InputMapper ordinary;
             require(ordinary.bufferedMenuKeyDown(code, modifiers).has_value(),
                     "unmodified keypad character was filtered");
@@ -258,6 +264,8 @@ int main(int argc, char** argv) {
         int games = 0;
         bool running = true;
         UiActions actions;
+        int choices = 0;
+        actions.menuChoiceSound = [&] { ++choices; };
         actions.clearScores = [] {};
         actions.prepareNewGame = [&](int) { ++games; };
         actions.beginLevel = [](int) {};
@@ -273,19 +281,19 @@ int main(int argc, char** argv) {
         require(!ui.mainMenuProgress(done - 1).waitingForKey && ui.mainMenuProgress(done).waitingForKey,
                 "final text delay boundary");
         ui.onKey(Key::One, running, 0, 1, records, actions, 100);
-        require(games == 0 && ui.snapshot().menu && ui.mainMenuProgress(165).steps == 0, "fade key leaked");
+        require(choices == 0 && games == 0 && ui.snapshot().menu && ui.mainMenuProgress(165).steps == 0, "fade key leaked");
         require(ui.mainMenuProgress(166).fade == 63 && ui.mainMenuProgress(187).steps == 0,
                 "skipped fade must retain final delay");
         require(ui.mainMenuProgress(188).steps == 1, "queued fade skip boundary");
         ui.onKey(Key::One, running, 0, 1, records, actions, 200);
-        require(games == 0 && ui.snapshot().menu && ui.mainMenuProgress(200).waitingForKey, "typing key leaked");
+        require(choices == 0 && games == 0 && ui.snapshot().menu && ui.mainMenuProgress(200).waitingForKey, "typing key leaked");
         ui.onKey(Key::L, running, 0, 1, records, actions, 201);
-        require(!ui.snapshot().italian && ui.mainMenuProgress(201).fade == 0, "language redraw");
+        require(choices == 1 && !ui.snapshot().italian && ui.mainMenuProgress(201).fade == 0, "language redraw");
         ui.onKey(Key::Escape, running, 0, 1, records, actions, 300);
         ui.onKey(Key::Escape, running, 0, 1, records, actions, 322);
-        require(running && ui.mainMenuProgress(322).waitingForKey, "skip Escape exited menu");
+        require(choices == 1 && running && ui.mainMenuProgress(322).waitingForKey, "skip Escape exited menu");
         ui.onKey(Key::One, running, 0, 1, records, actions, 323);
-        require(games == 1 && !ui.snapshot().menu, "fresh selection failed");
+        require(choices == 2 && games == 1 && !ui.snapshot().menu, "fresh selection failed");
         ui.onKey(Key::Escape, running, 0, 1, records, actions, 400);
         require(ui.snapshot().menu && ui.snapshot().page == MenuPage::GameOver,
                 "game Escape skipped Game Over");
@@ -297,7 +305,7 @@ int main(int argc, char** argv) {
         require(ui.mainMenuProgress(1).fade == 1, "menu clock rollover");
         ui.beginMainMenu(0);
         ui.onKey(Key::Escape, running, 0, 1, records, actions, kMainMenuFadeDurationMs + 155 * kMainMenuCharacterDelayMs);
-        require(!running, "settled Escape did not exit");
+        require(choices == 2 && !running, "settled Escape did not exit");
 
         if (argc == 2) {
             const std::filesystem::path output = argv[1];

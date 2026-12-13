@@ -36,6 +36,7 @@ int main() {
                                 bool running = true;
                                 std::vector<int> calls;
                                 UiActions actions;
+                                actions.menuChoiceSound = [&] { calls.push_back(0); };
                                 actions.resetAfterEndRun = [&] { calls.push_back(1); };
                                 actions.clearScores = [&] { calls.push_back(2); };
                                 actions.prepareNewGame = [&](int count) { calls.push_back(10 + count); };
@@ -58,7 +59,7 @@ int main() {
                                 const bool settled = progress.waitingForKey && progress.fade == 63 &&
                                                      progress.steps == mainMenuStepCount(italian);
                                 const bool started = running && !controller.snapshot().menu &&
-                                    calls == std::vector<int>{1, 2, 10 + players, 2, 3};
+                                    calls == std::vector<int>{1, 2, 0, 10 + players, 2, 3};
                                 if (!settled || !started) {
                                     std::cerr << "end_run_return_probe settled=" << settled
                                               << " immediate_game_started=" << started << '\n';
@@ -78,13 +79,15 @@ int main() {
                 RecordStore records;
                 records.replaceRecords(std::vector<resources::Record>(7, resources::makeRecord(100, 1, "old")));
                 UiActions actions;
+                int choices = 0;
+                actions.menuChoiceSound = [&] { ++choices; };
                 actions.resetAfterEndRun = [] {};
                 actions.clearScores = [] {};
                 bool running = true;
                 controller.beginEndRun(reason, 0, 1, 0, 0, records, actions);
                 controller.onKey(Key::Return, running, 0, 1, records, actions, 100);
                 controller.onKey(Key::L, running, 0, 1, records, actions, 100);
-                require(running && controller.snapshot().menu && controller.snapshot().italian != italian &&
+                require(choices == 1 && running && controller.snapshot().menu && controller.snapshot().italian != italian &&
                         !controller.mainMenuProgress(100).waitingForKey,
                         "end-run return disabled the existing language-triggered title fade");
             }

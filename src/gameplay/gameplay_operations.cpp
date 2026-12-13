@@ -276,7 +276,7 @@ UiActions GameplayOperations::uiActions() {
             },
             [this] { requestRecordNamePromptSound(); },
             [this] { requestRecordNameCommitSound(); },
-            [this] { requestRecordsPageSound(); },
+            [this] { requestMenuChoiceSound(); },
             [this](int player) {
                 fireLatches_.forPlayer(player) = true;
             },
@@ -2927,8 +2927,8 @@ bool GameplayOperations::requestRecordNameCommitSound() {
                                   kRecordNameCommitSoundPriority);
     }
 
-bool GameplayOperations::requestRecordsPageSound() {
-        return requestSoundCursor(kRecordsPageSoundCursor, kRecordsPageSoundPriority);
+bool GameplayOperations::requestMenuChoiceSound() {
+        return requestSoundCursor(kMenuChoiceSoundCursor, kMenuChoiceSoundPriority);
     }
 
 bool GameplayOperations::requestWeaponSwitchSound() {

@@ -58,14 +58,15 @@ void checkInput() {
         bool running = true;
         int entries = 0, sounds = 0, draws = 0;
         UiActions actions;
-        actions.recordsPageSound = [&] {
-            require(controller.snapshot().page == MenuPage::Records && entries == 0,
-                    "records sound callback order changed");
+        actions.menuChoiceSound = [&] {
+            require(controller.snapshot().page == MenuPage::Main && entries == 0,
+                    "choice cue must precede records entry");
             ++sounds;
         };
         actions.prepareRecordsPage = [&] {
             ++entries;
-            require(controller.snapshot().page == MenuPage::Records, "background prepared before entry");
+            require(controller.snapshot().page == MenuPage::Records && sounds == 1,
+                    "background prepared before choice sound or records entry");
             LevelFlow::makeLevelIntroPattern([&](int low, int) { ++draws; return low; });
         };
         actions.prepareNewGame = [](int) { throw std::runtime_error("records key started a game"); };

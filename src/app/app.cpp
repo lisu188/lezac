@@ -10557,7 +10557,20 @@ public:
             const auto at=static_cast<uint16_t>((head->y/8+y)*level_.width+head->x/8+x);
             mapPlaneMemory_.writeObject(at,0x75,level_.tiles,level_.wordLayer);
         }
-        unsigned damageCalls=0;
+        // With no live flames the 3A56 search can hit its own DS:2072
+        // cell word. Make the three earlier probes miss, then check that
+        // the resulting cursor FFFD reads the mass from DS:78D2.
+        if (!flameRecords_.empty()) throw std::runtime_error("boss probe needs an empty flame queue");
+        for (const auto address : {0x2093, 0x2088, 0x207d}) damageLaneData_[address] = 0xff;
+        const auto priorMass = damageLaneData_[0x78d2];
+        damageLaneData_[0x78d2] = 3;
+        const auto initialHp = head->bossHpByte;
+        damageBossHeadFromFlames(*head);
+        if (sound_.requestCursor() != 0xfffd || damageLaneData_[0x661e] != 24 ||
+            head->bossHpByte != static_cast<uint8_t>(initialHp - 24))
+            throw std::runtime_error("boss zero-count flame attribution differs");
+        damageLaneData_[0x78d2] = priorMass;
+        unsigned damageCalls=1;
         while (!head->bossDebris && damageCalls<512) {
             damageBossHeadFromFlames(*head); ++damageCalls;
             const auto& raw=actorSlots_.actor(head->actorOrder);
@@ -29953,11 +29966,7 @@ void initSdl() {
 
     void updateBossHead(ActiveMonster& monster) { return gameplayReplay_.updateBossHead(monster); }
 
-    // Original head damage scan (1000:5EF4): every frame, flame tiles (0x75)
-    // in every second column of the head's tile box each add one damage
-    // point, doubled when the last cell's highest flame-slot mass exceeds 1; overkill
-    // beyond the HP byte costs a life (with byte-wrap HP refill), and a lives
-    // underflow triggers the death chain (1000:5F5F..5FB3).
+    // Uses the same physical cell, mass lane and cursor as the live head.
     void damageBossHeadFromFlames(ActiveMonster& monster) { return gameplayReplay_.damageBossHeadFromFlames(monster); }
 
     // Original 1000:5BCC: convert linked segments and the head into kind-14

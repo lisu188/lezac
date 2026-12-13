@@ -175,6 +175,58 @@ does not override the positive sentinel. In a separate original 6053 to
 73E5 probe, tick 29 with seed zero, no blocking edges and states (2, 0)
 produced X = 6000 and horizontal velocity +606.
 
-These comparisons do not establish parity for arbitrary stale stack data,
-flame attribution, or all possible routes. The natural Level 7 comparison
-remains a separate full-frame test.
+These comparisons do not establish parity for arbitrary stale stack data
+or all possible routes. The natural Level 7 comparison remains a separate
+full-frame test.
+
+## Head damage
+
+The head treats actor byte 36 as unsigned HP and byte 2 as lives. At
+`1000:5EF4..5FB3`, sample columns 0, 2, ... of each row of the same tile
+box as the edge scan. Each object byte 117 increments the **byte** at
+DS:661E and stores its cell in DS:2072. Zero is a valid cell. A wrapped or
+negative count skips the hit; the cell write still happened.
+
+For a positive signed count, `1000:3A56` searches the 11-byte flame records
+backwards. A match updates DS:2074 with a one-based slot. A miss retains
+the previous cursor. Read the mass byte at DS:78D5 plus that cursor, with
+word wrap, and double the damage byte when mass exceeds one. Compare the
+sign-extended result with unsigned HP using strict greater-than before
+decrementing lives. Subtract the damage byte from HP modulo 256. At 5FB3
+the lives check also runs without a hit: FF triggers the conversion at
+5BCC, replacing byte 2 with timer 60.
+
+### Empty list
+
+There is no zero-count guard. The original decrements the word count
+before multiplying by 11, producing DX:BX = 000A:FFF5. It subtracts 11
+from BX per miss but retains DX for the unsigned division. The fourth
+probe reads the cell just stored by the scan, so the search cannot pass
+it. All addresses below are hexadecimal, relative to DS.
+
+| First matching address | Cursor | Mass address |
+| --- | --- | --- |
+| 2093 | 0000 | 78D5 |
+| 2088 | FFFF | 78D4 |
+| 207D | FFFE | 78D3 |
+| 2072 | FFFD | 78D2 |
+
+Eight controlled executions of the original 6053..73E5 path placed cell
+648 at each address with mass 1 or 3. Starting at 255 HP with one flame
+tile gave 254 or 253 HP respectively. This is a byte-addressed lookup,
+not a negative array index.
+
+### Checks
+
+Run `ctest --test-dir build -R '^(actor_contact_unit|actor_contact_original|boss_physical_ownership|natural_campaign_clear_cpp)$' --output-on-failure`.
+The [gameplay test](../../tests/core/actor_contact_test.cpp) checks the
+damage counter, last hit cell when written, HP, life or conversion timer,
+and resulting cursor across the 2405 direct head calls. There are 443
+boxes with flame tiles and 48 empty-list lookups. The App diagnostic
+forces the first three probes to miss and checks doubled damage via 78D2.
+
+In the private [natural campaign](natural_campaign_clear.md) recording,
+1428 head updates include 123 damaging ticks, 14 with doubled damage.
+All 123 last cells have a matching live slot. The final hit at tick 23547
+deals two points with one remaining. This route does not exercise empty
+lists on a hit, oversized synthetic boxes, or every possible DS alias.

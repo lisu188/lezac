@@ -17,6 +17,8 @@ DOS_RGB_SHA = 'c325bbdf0c821fc2efc93dabe3573a51832d4074fc095577e9f2db14f78c5264'
 DOS_STATE_SHA = '020b98d7e9182b9dd9ca7f25eab860c981c691fe2415629e604e2acdc30efd7a'
 DOS_BACKING_SHA = '27666ba461ac22083a6a8ec66e87fb5ea3d608a0c6a173b5b900df81c5dbe63a'
 DOS_DAMAGE_SHA = 'b6b5817838d11db9bebd0c657fb7a4a4c84e291f7848dca10a09dec5469992fa'
+# Derived from original pre-update object planes, not a sampled mid-frame DS word.
+DOS_HIT_CELLS_SHA = 'a23b1b5b62b80e8055a41d05b28a74c262714b1d39d0a8f585db199ba00aff4c'
 DOS_CLOCK = 18237
 # C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
@@ -149,11 +151,23 @@ def check_case(case):
     result_pixels = hashlib.sha256()
     gameplay = hashlib.sha256()
     storage = hashlib.sha256()
+    hit_cells = hashlib.sha256()
+    hp_before = last_cell = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
         check_live_segments(row, raw)
+        if tick <= DEFEAT:
+            # Final DS:2072 is reused by later calls. Observe the App at
+            # the nonplayer handoff, selecting hits by the two DOS-backed
+            # HP samples (actor slot two, byte 36), including the fatal hit.
+            if phase == 'present':
+                hp_before = raw[2 * 38 + 36]
+            elif phase == 'after_nonplayers':
+                last_cell = raw[-2:]
+            elif phase == 'post_update' and raw[2 * 38 + 36] != hp_before:
+                hit_cells.update(tick.to_bytes(2, 'little') + last_cell)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
             projection = dict(campaign.projection(state), level=state['level'],
@@ -174,6 +188,7 @@ def check_case(case):
     require(pixels.hexdigest() == DOS_RGB_SHA, 'Level 7 gameplay pixels differ from DOS')
     require(gameplay.hexdigest() == DOS_STATE_SHA, 'Level 7 gameplay or map differs from DOS')
     require(storage.hexdigest() == DOS_BACKING_SHA, 'Level 7 physical actor records differ from DOS')
+    require(hit_cells.hexdigest() == DOS_HIT_CELLS_SHA, 'Level 7 boss hit cells differ from DOS planes')
     require(result_pixels.hexdigest() == CPP_RESULTS_SHA, 'C++ final score frames changed')
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)

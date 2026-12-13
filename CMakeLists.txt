@@ -6818,6 +6818,20 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION "^original_collapse_contract=ok source_mutants=8 initializer_mutants=8 compiled_cpp=0")
 
+    add_test(NAME fragment_retirement_original
+        COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_fragment_retirement.py
+                --exe $<TARGET_FILE:lezac_cpp>)
+    set_tests_properties(fragment_retirement_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        TIMEOUT 90
+        PASS_REGULAR_EXPRESSION "^fragment_retirement=ok fragments=32 collapses=36 bytes=206401 original_cpu=0 natural_gameplay=0")
+
+    add_test(NAME fracture_motion_scratch COMMAND lezac_gameplay_api_test --fracture-motion)
+    set_tests_properties(fracture_motion_scratch PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "^fracture_motion=ok cases=6 natural_gameplay=0")
+
     add_test(NAME original_debris_update
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_original_debris_dispatch.py
                 --exe $<TARGET_FILE:lezac_cpp>)

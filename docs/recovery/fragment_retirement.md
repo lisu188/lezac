@@ -1,0 +1,56 @@
+# Live fragment and collapse retirement
+
+The damage helpers use a 16-bit address, not a checked record index. If a
+flagged target has no matching live record, the original lookup can retain
+the word as the cursor. A later impact write can therefore change the
+record being processed. These are seeded boundary cases, not a claim that
+the shipped campaign naturally reaches every alias.
+
+## Fragment pass
+
+At 1000:4C96 and 4CA9, the two impact helpers can overwrite the cell in
+the current eleven-byte record. At 4D09 and 4D1F, the retirement path
+reads the cell again, doubles it in a word register, and clears bit 15
+in that map word. It does not use the position saved before the impact.
+
+For slot 200 at cell 392, the Y write for 94B9h goes to DS:292B, changing
+the cell to 448. The X write for ABFFh goes to DS:292C, changing the
+cell to 136 in the rightward case. The leftward case produces 8188h,
+which addresses word-plane cell 392 after doubling. The regression also
+tests slots 201, 255 and 1600, a non-aliasing control, a shifted successor
+where capacity permits, and rest counts 98 and 99.
+
+## Collapse pass
+
+At 1000:5102, the group key, bounds, velocities and fractions are saved
+for the step. The flags, rest timer, prior magnitude and mass remain live
+through contact writes at 5292 and 53BE. For instance, a vertical impact
+on 82FFh writes zero to DS:662D. The increment at 5530 now produces 1
+rather than 95, preventing premature removal. Normal writeback at
+5602..5651 replaces motion, bounds and magnitude, not all fifteen bytes.
+
+The common signed-byte step at 3EDA is also inlined at 51D6 and 52AA.
+Flames and fragments leave a cell delta in DS:2090. Collapse scans save
+the cell delta at DS:2092 and double DS:2090 for the word plane. The
+six scratch checks compare the bytes at 2090..2093, 78D2..78D5 and 208C
+after diagonal motion, free fall, support, and left/right checks.
+
+## Replay
+
+Run from the repository root with silent SDL and a built C++ application:
+
+```sh
+python3 -B tools/check_fragment_retirement.py --original
+python3 -S -B tools/check_fragment_retirement.py --exe build/lezac_cpp
+ctest --test-dir build -R '^(fragment_retirement_original|fracture_motion_scratch)$' --output-on-failure
+```
+
+Only the first command requires Unicorn 2.1.4 and the supplied executable.
+It reuses the pinned MZ loader, runs unmodified instructions and checks
+the far memory image of the code and the return boundary. Both modes pin
+the input and output SHA-256 separately for the 32 fragment and 36 collapse
+cases. The 206,401 output bytes include the logical object and word planes,
+live records, counts, random state and, for collapse, the destruction and
+next-fragment counters. They do not include inactive slots, the whole data
+segment, sound or rendered frames. The original C++ build differed in 12
+fragment and 11 collapse cases.

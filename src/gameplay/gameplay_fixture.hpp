@@ -38,7 +38,6 @@ struct GameplayFixture {
     lezac::gameplay::MonsterSpawnerStorage spawnerStorage_;
     std::vector<ActiveMonster> monsters_;
     std::vector<BossMotionLink> bossLinks_;
-    std::array<float, 128> bossSinTable_{};
     bool bossPresent_ = false;
     bool bossDefeated_ = false;
     std::vector<BonusDrop> bonusDrops_;
@@ -127,7 +126,6 @@ struct GameplayView {
     const decltype(GameplayFixture::spawnerStorage_)& spawnerStorage_;
     const decltype(GameplayFixture::monsters_)& monsters_;
     const decltype(GameplayFixture::bossLinks_)& bossLinks_;
-    const decltype(GameplayFixture::bossSinTable_)& bossSinTable_;
     const decltype(GameplayFixture::bossPresent_)& bossPresent_;
     const decltype(GameplayFixture::bossDefeated_)& bossDefeated_;
     const decltype(GameplayFixture::bonusDrops_)& bonusDrops_;

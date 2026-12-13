@@ -617,8 +617,10 @@ real port divergences: a fabricated `0x07ff` gravity clamp (the original
 reaches `0x0a40`), gravity applied unconditionally instead of only when the
 bottom edge flag is clear, the head being run through the generic actor
 pushout (double-reflecting it and zeroing an 8.8 fraction the original keeps),
-and a spurious 1 px horizontal wobble on the mode-`0xff` links, whose rule is
-vertical-only with truncation toward zero. It further settles the `DS:0x79EA`
+and a spurious 1 px horizontal wobble on the mode-`0xff` links. The shipped
+X radius is 1, so its [quarter-cycle term](gran_resource_layout.md#motion-links)
+truncates to zero at all 128 phases; the original also supports larger radii.
+The capture further settles the `DS:0x79EA`
 question: the motion-link table is one-based, so slot 0's bytes are the lives
 and energy scalars, not a link record — there is no collision. Pinned by
 `tests/fixtures/boss_lockstep_original_level7.txt` and the

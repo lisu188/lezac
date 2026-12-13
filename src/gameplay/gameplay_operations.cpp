@@ -1633,29 +1633,10 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
             });
         nextActorOrder_ += recordCount;
 
-        for (size_t i = 0; i < bossSinTable_.size(); ++i) {
-            // The original fills a 128-entry Real48 table with Sin(i*6.28/128).
-            bossSinTable_[i] = std::sin(static_cast<float>(i) * 6.28f / 128.0f);
-        }
-
         bossLinks_.clear();
         for (size_t i = 0; i < extraCount; ++i) {
-            const uint8_t* extra = actorSlots_.state().links[linkBase+i+1].data();
-            BossMotionLink link;
-            link.targetVisual = extra[0];
-            link.selfVisual = extra[1];
-            link.gain = extra[2];
-            link.mode = extra[3];
-            link.radiusX = extra[4];
-            link.radiusY = extra[5];
-            link.phase = extra[6];
-            link.offX = static_cast<int16_t>(extra[7] | (extra[8] << 8));
-            link.offY = static_cast<int16_t>(extra[9] | (extra[10] << 8));
-            // The loader copies the complete link before the first actor pass.
-            link.outX = static_cast<int16_t>(extra[11] | (extra[12] << 8));
-            link.outY = static_cast<int16_t>(extra[13] | (extra[14] << 8));
-            link.biasY = static_cast<int8_t>(extra[15]);
-            bossLinks_.push_back(link);
+            const auto& row = actorSlots_.state().links[linkBase + i + 1];
+            bossLinks_.push_back(BossMotionLink::fromPacked(row));
         }
 
         for (size_t i = 0; i < recordCount; ++i) {
@@ -1724,7 +1705,7 @@ ActiveMonster* GameplayOperations::findBossActorByVisual(uint8_t visual) {
     }
 
 void GameplayOperations::updateBossLinks() {
-        struct Position { int x, y; };
+        using Position = BossMotionLink::Position;
         const auto position = [this](uint8_t visual) -> std::optional<Position> {
             if (legacyActorSeedsEnabled_) {
                 const auto* actor = findBossActorByVisual(visual);
@@ -1746,34 +1727,7 @@ void GameplayOperations::updateBossLinks() {
                 link.targetVisual = row[0];
                 link.selfVisual = row[1];
             }
-            const auto target = position(link.targetVisual);
-            if (!target) continue;
-            if (link.mode != 0xff) {
-                const auto self = position(link.selfVisual);
-                if (!self) continue;
-                link.outX = static_cast<int16_t>(
-                    (target->x - self->x + link.offX) * link.gain);
-                link.outY = static_cast<int16_t>(
-                    (target->y - self->y + link.offY) * link.gain + link.biasY);
-            } else {
-                // Mode 0xff is a VERTICAL-only oscillation about the anchor,
-                // not a two-axis orbit. A live level-7 capture pins the rule
-                // over all 128 phases and all four orbit links, 774/774 ticks
-                // exact on both axes:
-                //   outX = anchor.x + offX                     (no x term)
-                //   outY = anchor.y + offY + trunc(sin[phase] * radiusY)
-                // radiusY is link byte +0x05; byte +0x04 is not an x radius,
-                // so the cosine term the port used to add was a spurious 1 px
-                // horizontal wobble. The scale is the shipped table's literal
-                // 6.28 (not 2*pi), and the product truncates toward zero --
-                // rounding to nearest is off by one on 21 of the 128 phases.
-                link.phase = static_cast<uint8_t>((link.phase + link.gain) & 0x7f);
-                const float sinValue = bossSinTable_[link.phase];
-                link.outX = static_cast<int16_t>(target->x + link.offX);
-                link.outY = static_cast<int16_t>(
-                    target->y + link.offY +
-                    static_cast<int>(sinValue * link.radiusY));
-            }
+            link.update(position);
             if (!legacyActorSeedsEnabled_)
                 actorSlots_.writeLinkMotion(index+1,link.phase,link.outX,link.outY);
         }

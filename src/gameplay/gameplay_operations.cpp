@@ -1501,39 +1501,13 @@ void GameplayOperations::initializeMonsterMotion(ActiveMonster& monster) {
         refreshMonsterAnimationProfile(monster);
     }
 
-std::array<int16_t,2> GameplayOperations::monsterTargetDelta(const ActiveMonster& monster) const {
-        // 1000:63F6..654E admits only original state 1, including pending
-        // death. Shipped thresholds are below the inactive X sentinel 6000;
-        // captured both-inactive states therefore take the random branch.
-        const Player* target = nullptr;
-        double distance = 0;
-        for (uint8_t marker : {uint8_t{1}, uint8_t{2}}) {
-            if (originalPlayerState(marker) != 1) continue;
-            const Player& candidate = marker == 1 ? player_ : player2_;
-            const double candidateDistance =
-                std::fabs(static_cast<int>(candidate.x) - monster.x) +
-                std::fabs(static_cast<int>(candidate.y) - monster.y);
-            if (!target || candidateDistance < distance) {
-                target = &candidate;
-                distance = candidateDistance;
-            }
-        }
-        const int dx = target ? static_cast<int>(target->x) - monster.x : 6000;
-        const int dy = target ? static_cast<int>(target->y) - monster.y : 0;
-        // Target selection retains the existing wide-distance owner; the
-        // recovered prefix consumes the selected signed component words.
-        return {std::bit_cast<int16_t>(static_cast<uint16_t>(dx)),
-                std::bit_cast<int16_t>(static_cast<uint16_t>(dy))};
-    }
-
-const Player& GameplayOperations::nearestPlayer(float x, float y) const {
-        if (playerCount_ <= 1 || player2Dead_) return player_;
-        if (playerDead_) return player2_;
-        float distance1 =
-            std::fabs(player_.x - x) + std::fabs(player_.y - y);
-        float distance2 =
-            std::fabs(player2_.x - x) + std::fabs(player2_.y - y);
-        return distance2 < distance1 ? player2_ : player_;
+ActorTargetDelta GameplayOperations::monsterTargetDelta(const ActiveMonster& monster) const {
+        const auto delta = [&](const Player& player, uint8_t marker) {
+            if (originalPlayerState(marker) != 1) return ActorTargetDelta{};
+            return ActorTargetDelta::between(static_cast<int>(player.x), static_cast<int>(player.y),
+                                             monster.x, monster.y);
+        };
+        return ActorTargetDelta::nearest(delta(player_, 1), delta(player2_, 2));
     }
 
 lezac::core::ActorMotionPrefixResult GameplayOperations::runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input) {
@@ -1587,7 +1561,7 @@ void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, float argum
         input.y=std::bit_cast<int16_t>(static_cast<uint16_t>(monster.y));
         input.vx8=monster.vx8;input.vy8=monster.vy8;
         const auto delta=monsterTargetDelta(monster);
-        input.dx=delta[0];input.dy=delta[1];
+        input.dx=delta.x;input.dy=delta.y;
         input.edges={static_cast<uint8_t>(monster.edges.top),static_cast<uint8_t>(monster.edges.bottom),
             static_cast<uint8_t>(monster.edges.left),static_cast<uint8_t>(monster.edges.right)};
         const int column=(monster.x+4)>>3,row=(monster.y>>3)+2;
@@ -1741,83 +1715,19 @@ bool GameplayOperations::isBossMotionBehavior(int behavior) {
         return behavior == 5 || behavior == 6;
     }
 
-bool GameplayOperations::bossScanTileSolid(int index, int upper) const {
-        if (index < 0 || static_cast<size_t>(index) >= level_.tiles.size()) {
-            return false;
-        }
-        int tile = level_.tiles[static_cast<size_t>(index)];
-        return tile >= 1 && tile <= upper;
-    }
-
-BossHeadEdges GameplayOperations::scanBossHeadEdges(const ActiveMonster& monster) const {
-        BossHeadEdges edges;
-        const int stride = level_.width;
-        const int width = monster.bossBoxW;
-        const int height = monster.bossBoxH;
-        const int base = (monster.y >> 3) * stride + (monster.x >> 3);
-        for (int i = 0; i < width; ++i) {
-            if (bossScanTileSolid(base - stride + i, 0x4c)) edges.top = true;
-            if (bossScanTileSolid(base + height * stride + i, 0x52)) {
-                edges.bottom = true;
-            }
-        }
-        for (int i = 0; i < height; ++i) {
-            if (bossScanTileSolid(base - 1 + i * stride, 0x4c)) edges.left = true;
-            if (bossScanTileSolid(base + width + i * stride, 0x4c)) {
-                edges.right = true;
-            }
-        }
-        return edges;
+BossHeadContact GameplayOperations::scanBossHeadEdges(const ActiveMonster& monster) const {
+        return BossHeadContact::scan(monster, static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
+            return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
+        });
     }
 
 void GameplayOperations::updateBossHead(ActiveMonster& monster) {
-        // 1000:5E59 divides the shared 16-bit DS:78C2 clock, including wrap.
-        monster.bossTick = static_cast<uint16_t>(logicTick_);
-        // The original scans all four edges up front and the later gravity,
-        // jump and reflection steps all read those flags, so scan first.
-        const BossHeadEdges edges = scanBossHeadEdges(monster);
-        // The actor-update caller computes both players' deltas and chooses the
-        // Manhattan-nearest one before entering behavior 6. The callee reads
-        // that selected X delta indirectly through caller local [BP-4].
-        if (monster.bossTick % 29 == 0) {
-            const int roarRoll = static_cast<int>(randomRangeValue(0, 100));
-            if (roarRoll > 0x46 && (monster.bossTick & 1) == 0) {
-                requestSoundCursor(kBossHeadRoarSoundCursor, kBossHeadRoarSoundPriority);
-            }
-            const int speed = 0x96 + static_cast<int>(randomRangeValue(0, 0x320));
-            const Player& target =
-                nearestPlayer(static_cast<float>(monster.x),
-                              static_cast<float>(monster.y));
-            monster.vx8 =
-                clampI16(target.x > static_cast<float>(monster.x)
-                             ? speed
-                             : -speed);
-            if (edges.bottom) {
-                monster.vy8 = clampI16(-(0x12c + static_cast<int>(randomRangeValue(0, 0x5dc))));
-            }
-        }
+        const auto contact = scanBossHeadEdges(monster);
+        contact.steer(monster, static_cast<uint16_t>(logicTick_), monsterTargetDelta(monster).x,
+            [this](uint16_t range) { return randomRangeValue(0, range); },
+            [this] { requestSoundCursor(kBossHeadRoarSoundCursor, kBossHeadRoarSoundPriority); });
         damageBossHeadFromFlames(monster);
-        // Gravity (file 0x673b..0x6742): `add WORD ss:[di-0xe],0x40` is guarded
-        // by `cmp BYTE ss:[di-0x21],0 / jne`, so it is applied ONLY when the
-        // bottom flag is clear, and there is no upper clamp anywhere in
-        // 1000:5CB0..604F. A live level-7 capture reaches vy 0x0a40, well past
-        // the 0x07ff the port used to clamp to.
-        if (!edges.bottom) {
-            monster.vy8 = clampI16(monster.vy8 + 0x40);
-        }
-        // Reflection (file 0x6743..0x67bf): a top edge with negative velocity,
-        // or a bottom edge with positive velocity, replaces the velocity with
-        // -(v/2) using `idiv` truncation toward zero; the left/right pair does
-        // the same for the horizontal velocity. The original does NOT reset the
-        // 8.8 sub-pixel fraction here, and does not push the head out of the
-        // tile -- the scan runs one tile outside the box, so the reversal
-        // happens before the head enters solid geometry.
-        if ((edges.top && monster.vy8 < 0) || (edges.bottom && monster.vy8 > 0)) {
-            monster.vy8 = static_cast<int16_t>(-(monster.vy8 / 2));
-        }
-        if ((edges.left && monster.vx8 < 0) || (edges.right && monster.vx8 > 0)) {
-            monster.vx8 = static_cast<int16_t>(-(monster.vx8 / 2));
-        }
+        contact.finish(monster);
     }
 
 void GameplayOperations::damageBossHeadFromFlames(ActiveMonster& monster) {

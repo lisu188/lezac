@@ -47,7 +47,6 @@ public:
     using GameplayOperations::bombHeightOffset;
     using GameplayOperations::bombTypeIndex;
     using GameplayOperations::bossDeathChain;
-    using GameplayOperations::bossScanTileSolid;
     using GameplayOperations::buildBackdropBuffer;
     using GameplayOperations::canReenterLevel;
     using GameplayOperations::cancelPendingRecord;
@@ -118,7 +117,6 @@ public:
     using GameplayOperations::monsterHotspotY;
     using GameplayOperations::monsterOverlapsExplosionTiles;
     using GameplayOperations::monsterTargetDelta;
-    using GameplayOperations::nearestPlayer;
     using GameplayOperations::onUiKey;
     using GameplayOperations::originalPlayerState;
     using GameplayOperations::ownedPlayerIndex;

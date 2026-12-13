@@ -3,6 +3,7 @@
 #include "rendering/game_renderer.hpp"
 #include "gameplay/actor_models.hpp"
 #include "gameplay/actor_slots.hpp"
+#include "gameplay/boss_head_contact.hpp"
 #include "gameplay/boss_motion_link.hpp"
 #include "gameplay/collapse_seed.hpp"
 #include "gameplay/falling_fragment.hpp"
@@ -502,14 +503,5 @@ inline void integrateAxis8_8(int& pos, uint8_t& frac, int16_t velocity) {
     pos = axis.position;
     frac = axis.fraction;
 }
-
-
-struct BossHeadEdges {
-        bool top = false;
-        bool bottom = false;
-        bool left = false;
-        bool right = false;
-
-};
 
 }

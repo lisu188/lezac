@@ -131,3 +131,50 @@ original velocity in 82 cases. Clearing fractions on orbit disagreed in
 are not claimed to occur on the [natural Level 7 route](natural_campaign_clear.md).
 The bounded gameplay lookup still skips references beyond its supplied
 link array; the comparison supplies all 128 addressable links.
+
+## Head contact and steering
+
+For the kind-30 head, actor bytes 14 and 15 are the width and height in
+tiles (5 by 4 in the shipped group), not link serials. The signed hotspot
+at byte 20 is subtracted from visual Y before measuring player deltas or
+scanning the box. [BossHeadContact](../../src/gameplay/boss_head_contact.hpp)
+keeps the perimeter flags through the damage call.
+
+- `1000:62DA..6350` and `6500..654E`: only player state 1 supplies a
+  position. Subtract each coordinate as a word. Take each absolute value
+  as a signed word (-32768 remains negative), then add in 32 bits. Player
+  one wins equal distances. The head reads only the resulting X delta at
+  BP-4. Inactive slots write X = 6000 but leave their Y locals untouched.
+- `1000:5CE5..5E59`: shift the two coordinate words right by three
+  logically and wrap the row-major offset to a word. Scan one cell outside
+  each edge. Tile values 1..76 block every edge; 77..82 block only below.
+- `1000:5E59..5EF4`: on each multiple of 29 of the shared word clock,
+  draw the roar roll even on odd ticks. Request cursor 105 at priority 4
+  only for a roll above 70 on an even tick. Draw speed 150..949, positive
+  only for X > 0. On the floor draw an upward speed of 300..1799.
+- `1000:5FC1..6050`: after damage, add 64 to vertical speed only off the
+  floor. Wrap **before** checking the direction against the four saved
+  edges. Reflect an incoming speed by negating its half truncated toward
+  zero. Thus 32704 under a ceiling becomes -32768 and then +16384.
+
+Run `ctest --test-dir build -R '^(actor_contact_(unit|original)|autoplayer_boss_level7_dummy|boss_lockstep_evidence)$' --output-on-failure`.
+The [production comparison](../../tests/core/actor_contact_test.cpp) rebuilds
+2405 successful direct boss contacts from the original 6053 inputs. It
+checks both selected deltas, tile origin, four edge flags, seed and roar
+request count before the first damage-counter store, and both velocities
+at the 73E5 handoff. Of those calls, 144 take the periodic branch and
+64 overflow the gravity addition. These are controlled inputs, not counts
+of events on the natural route.
+
+Another 1591 direct actors exercise the target calculation. X is checked
+in every case; Y is checked in the 1527 with an active player. When both
+are inactive the gameplay session has no raw stack and uses zero for Y.
+Only the instruction replay preserves those stack residues. The live boss
+autoplayer also checks that a waiting player's old position to the left
+does not override the positive sentinel. In a separate original 6053 to
+73E5 probe, tick 29 with seed zero, no blocking edges and states (2, 0)
+produced X = 6000 and horizontal velocity +606.
+
+These comparisons do not establish parity for arbitrary stale stack data,
+flame attribution, or all possible routes. The natural Level 7 comparison
+remains a separate full-frame test.

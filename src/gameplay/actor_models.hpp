@@ -248,6 +248,31 @@ inline constexpr std::array<int, 2> monsterAnimationSetRange(uint8_t selector) {
     }
 }
 
+// 1000:62DA..6350, 6500..654E. Inactive slots only overwrite X;
+// the high-level session has no caller stack and uses zero for unused Y.
+struct ActorTargetDelta {
+    int16_t x = 6000;
+    int16_t y = 0;
+
+    static constexpr ActorTargetDelta between(int px, int py, int ax, int ay) noexcept {
+        const auto difference = [](int player, int actor) {
+            return static_cast<int16_t>(static_cast<uint16_t>(player) - static_cast<uint16_t>(actor));
+        };
+        return {difference(px, ax), difference(py, ay)};
+    }
+
+    static constexpr ActorTargetDelta nearest(ActorTargetDelta first, ActorTargetDelta second) noexcept {
+        return second.distance() < first.distance() ? second : first;
+    }
+
+private:
+    constexpr int distance() const noexcept {
+        // ABS is a word (-32768 stays negative); only the sum is wide.
+        const auto magnitude = [](int16_t v) { return static_cast<int16_t>(v < 0 ? -v : v); };
+        return magnitude(x) + magnitude(y);
+    }
+};
+
 struct ActiveMonster {
     int x = 0;
     int y = 0;

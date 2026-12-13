@@ -277,8 +277,7 @@ protected:
     void refreshMonsterAnimationProfile(ActiveMonster& monster);
     void reselectWalkerFacing(ActiveMonster& monster);
     void initializeMonsterMotion(ActiveMonster& monster);
-    std::array<int16_t,2> monsterTargetDelta(const ActiveMonster& monster) const;
-    const Player& nearestPlayer(float x, float y) const;
+    ActorTargetDelta monsterTargetDelta(const ActiveMonster& monster) const;
     lezac::core::ActorMotionPrefixResult runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input);
     static void requireMotionTerrain(const lezac::core::ActorMotionPrefixResult& result);
     void updateMonsterMotion(ActiveMonster& monster, float argument1);
@@ -288,8 +287,7 @@ protected:
     void updateBossLinks();
     void applyBossSegmentLinks(ActiveMonster& monster);
     static bool isBossMotionBehavior(int behavior);
-    bool bossScanTileSolid(int index, int upper) const;
-    BossHeadEdges scanBossHeadEdges(const ActiveMonster& monster) const;
+    BossHeadContact scanBossHeadEdges(const ActiveMonster& monster) const;
     void updateBossHead(ActiveMonster& monster);
     void damageBossHeadFromFlames(ActiveMonster& monster);
     void bossDeathChain(ActiveMonster& head);

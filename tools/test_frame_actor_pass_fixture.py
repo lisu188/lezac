@@ -12,7 +12,7 @@ import check_frame_actor_pass_fixture as checker
 class FixtureTests(unittest.TestCase):
     def test_boss_instruction_catalog(self):
         links = (checker.ROOT / 'src/core/boss_links.hpp').read_text()
-        runtime = (checker.ROOT / 'src/core/frame_display.hpp').read_text()
+        runtime = (checker.ROOT / 'src/core/pascal_real48.hpp').read_text()
         guard = (checker.ROOT / 'src/core/frame_actor_pass.hpp').read_text()
 
         def labels(text):
@@ -23,7 +23,8 @@ class FixtureTests(unittest.TestCase):
             return numeric
 
         library, game = links.split('        if (r.cs==library()) {', 1)[1].split('        if (r.cs!=state_.gameSegment)', 1)
-        runtime = runtime.split('        if (r.cs != library())', 1)[1]
+        self.assertIn('default: PascalReal48(r, state_.gameSegment, bus).step();', library)
+        runtime = runtime.split('    void step() {', 1)[1]
         expected_game = labels(game)
         expected_library = labels(library) | labels(runtime) | {0xe2}
         self.assertEqual(len(expected_game), 196)

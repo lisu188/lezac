@@ -13,7 +13,7 @@ public:
     SoundLatch latch() const { return soundLatch_; }
     uint16_t requestCursor() const { return requestCursor_; }
     uint8_t requestSelector() const { return requestSelector_; }
-    // DS:2074 also holds the generic tile-damage footprint, without a request.
+    // DS:2074 also holds tile footprints, player health and objective counts.
     void writeSharedCursor(uint16_t cursor) { requestCursor_ = cursor; }
     void setRequestAttemptCounting(bool enabled) { countRequestAttempts_ = enabled; }
     uint64_t requestAttemptCount() const { return requestAttemptCount_; }

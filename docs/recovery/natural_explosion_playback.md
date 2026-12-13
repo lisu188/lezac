@@ -52,38 +52,63 @@ presentation and post-update. At each boundary it verifies:
   250 collapse slots and 199 mass bytes. This includes the inactive tails,
   the retained word at flame +2, and the guards at slots 199 and 1601.
   The comparison hashes the three live bound words at 2076, 207E, 2080,
-  then half-open DS ranges 209E:4428, 442E:6569, 6620:74C6 and 78D6:799D.
+  then half-open DS ranges 209E:6569, 6620:74C6 and 78D6:799D. That is
+  21,566 bytes per boundary, with no gaps inside the three banks.
   Unallocated C++ storage reads as zero without growing the queues.
 
 ## Six differing startup bytes
 
-The full raw banks are **not identical**. Each original observer launch already
-has `0d 01 92 01 02 72` at DS:4428..442D before gameplay, inside inactive
-debris slot 828. These are the only six nonzero bytes in the initial debris
-bank. The values are consistent with an interrupt return IP of 010D
-(immediately after the resident helper's INT 21h), resident CS of 0192 and
-flags 7202. This is a provenance clue, not an instruction-level write trace.
-The independent unpatched [startup capture](../../tests/fixtures/startup_map_original.json)
-has zeroes at those addresses. The live debris bound never exceeds 218
-during the comparison.
+The three earlier recordings and the two new ones use different DOS
+recorder placements. The three earlier launches already had
+`0d 01 92 01 02 72` at DS:4428..442D before gameplay, inside inactive
+debris slot 828. The live bound never exceeds 218 on this route. The C++
+storage has zeroes there. Neither the old nor the new recordings were
+edited, and no startup bytes were injected into gameplay.
 
-The DOS audit checks the startup bytes separately at every compared boundary,
-also hashing the **entire** DOS banks including those bytes. The C++ replay
-requires zeroes there and rejects a live bound reaching 828. No observer
-residue is copied into C++. The test reports six differing startup bytes per
-boundary; any new use of the slot requires fresh evidence.
+Menu-time controls located the recorder's INT 21h return frame. The old
+COM runs at 0192 with SP=FFFE; 0192:FFF8 and 0D4F:4428 are the same
+linear address. Adding a three-byte `mov sp,fffe` before the helper changed
+the saved IP from 010D to 0110. Setting SP=FFDE instead moved the frame
+to DS:4408. This left three older nonzero bytes at 442B..442D, so moving
+only SP did not give a clear bank. Increasing the resident allocation
+from 0100 to 0110 paragraphs moved the original six bytes to DS:4328.
+
+For the two new full captures **only** the high byte of the paragraph
+count in L1ORACLE.COM changed (file offset 7, 01 to 06). DOS now retains
+0600 paragraphs. Game CS:DS changed from 02AD:0D4F to 07AD:124F; the
+old stack address is below DS, and the initial debris bank is all zero.
+Both runs match C++ on all 21,566,000 damage and counter bytes and
+1,612,000 actor bytes. All 500 RGB presentations still match. The
+older recordings continue to differ at exactly six bytes per boundary.
+The regression guards slot 828 against both nonzero storage and live use.
+
+This is a recorder placement control, not a claim about arbitrary DOS
+startup memory. In a separate launch without the helper, 4428..442D
+were zero but 54DB..54DD were not. See the independent
+[startup capture](../../tests/fixtures/startup_map_original.json).
 
 ## Reproduction
 
-The [DOS-only audit](../../tools/audit_explosion_capture.py) accepts the
-three pinned private extension streams. Run `python3 -B tools/audit_explosion_capture.py CAPTURE`
-on each extracted original capture. The streams start with one 64 KiB image
-and contain 500 groups of pre, rendered and post images. The audit checks
-the route and handoff, the native sequence, DS consistency, mapped state,
-live tables and decoded RGB against the existing fixture before checking
-the raw hashes. No C++ output enters those hashes. The three DOS runs agree
-on all compared bytes, including the six-byte difference from C++. Whole RAM
-is neither published nor assumed identical between launches.
+Run `python3 -B tools/audit_explosion_capture.py CAPTURE` on each extracted
+private archive. The [DOS-only audit](../../tools/audit_explosion_capture.py)
+pairs the compressed DS stream with a SHA-256 over the concatenated
+binary SHA-256 digests of its companion files in the listed order.
+Each stream contains one 64 KiB image then 500 groups of pre, rendered
+and post images. The audit checks the retained producer, route, handoff,
+sequence, mapped state, live tables and decoded RGB against the existing
+fixture. It hashes the complete DOS banks and the complete counters-plus-banks
+stream separately for each placement. No C++ output enters those digests.
+
+For the new captures the retained Level 2 route explorer used the original
+DOSBox binary (SHA-256 `9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b`)
+and the one-byte recorder variant above (SHA-256
+`701714780be9d892b87fd889748dc04a308602fc727df8c81a43093376ca32d7`).
+The capture process supplied this COM instead of the default via
+`level1_original.resident_program` during launch and prefix validation.
+Both projected prefix hashes matched the existing Level 1 pin. The
+historical prefix validator itself is unchanged and rejects the variant
+outside that process. The audit pins the resulting prefix files directly.
+Full snapshots remain private.
 
 The broader `exact_explosion_sprite_playback` item remains open. This test
 does not establish the other bomb types, all simultaneous chain reactions,

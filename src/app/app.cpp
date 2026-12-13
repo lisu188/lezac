@@ -4309,15 +4309,22 @@ public:
                 "boss head did not target the player to its left");
         }
 
+        playerDead_ = true;
+        ActiveMonster waitingProbe = *head;
+        randomSeed_ = 0;
+        updateBossHead(waitingProbe);
+        if (waitingProbe.vx8 != 606) {
+            throw std::runtime_error("boss head targeted an inactive player's old position");
+        }
+        playerDead_ = false;
+
         playerCount_ = 2;
         player_.x = 110.0f;
         player_.y = 120.0f;
         player2_.x = 75.0f;
         player2_.y = 100.0f;
-        const Player& manhattanTarget =
-            nearestPlayer(static_cast<float>(head->x),
-                          static_cast<float>(head->y));
-        if (&manhattanTarget != &player2_) {
+        const auto manhattanTarget = monsterTargetDelta(*head);
+        if (manhattanTarget.x != -25 || manhattanTarget.y != 0) {
             throw std::runtime_error(
                 "boss head target selection was not Manhattan-nearest");
         }
@@ -29899,9 +29906,7 @@ void initSdl() {
 
     void initializeMonsterMotion(ActiveMonster& monster) { return gameplayReplay_.initializeMonsterMotion(monster); }
 
-    std::array<int16_t,2> monsterTargetDelta(const ActiveMonster& monster) const { return gameplayReplay_.monsterTargetDelta(monster); }
-
-    const Player& nearestPlayer(float x, float y) const { return gameplayReplay_.nearestPlayer(x, y); }
+    lezac::gameplay::ActorTargetDelta monsterTargetDelta(const ActiveMonster& monster) const { return gameplayReplay_.monsterTargetDelta(monster); }
 
     lezac::core::ActorMotionPrefixResult runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input) { return gameplayReplay_.runActorMotionPrefix(input); }
 
@@ -29944,11 +29949,7 @@ void initSdl() {
     // link-driven boss segment, 6 is the boss head with its own edge scan.
     static bool isBossMotionBehavior(int behavior) { return lezac::diagnostics::GameplayReplay::isBossMotionBehavior(behavior); }
 
-
-
-    bool bossScanTileSolid(int index, int upper) const { return gameplayReplay_.bossScanTileSolid(index, upper); }
-
-    BossHeadEdges scanBossHeadEdges(const ActiveMonster& monster) const { return gameplayReplay_.scanBossHeadEdges(monster); }
+    lezac::gameplay::detail::BossHeadContact scanBossHeadEdges(const ActiveMonster& monster) const { return gameplayReplay_.scanBossHeadEdges(monster); }
 
     void updateBossHead(ActiveMonster& monster) { return gameplayReplay_.updateBossHead(monster); }
 

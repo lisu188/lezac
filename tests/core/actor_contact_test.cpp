@@ -1,4 +1,6 @@
 #include "core/actor_contact.hpp"
+#include "core/random.hpp"
+#include "gameplay/boss_head_contact.hpp"
 
 #include <algorithm>
 #include <array>
@@ -148,6 +150,95 @@ IrqResult irqCheck(FrameActorContactOperation operation,Memory memory,
          memory.word(endpoint.ss,static_cast<uint16_t>(endpoint.bp-6u))!=originalFinal.word(endpoint.ss,static_cast<uint16_t>(endpoint.bp-6u)));
     return {operation.registers()!=endpoint,targetLocalsSensitive,activeSound,instructions};
 }
+struct ContactCoverage {
+    unsigned bosses = 0;
+    unsigned otherTargets = 0;
+    unsigned bothInactive = 0;
+};
+
+// Direct inputs start at 6053, before the game computes its deltas or reads
+// the perimeter. Only the expected side uses later writes.
+void checkGameplayContact(const Memory& initial, const Memory& expected, const DosGetTimeRegisters& entry,
+                          const std::vector<Write>& writes, bool boss, ContactCoverage& coverage) {
+    using lezac::gameplay::ActorTargetDelta;
+    using lezac::gameplay::detail::BossHeadContact;
+    const auto bp = static_cast<uint16_t>(entry.sp - 2);
+    const auto local = [bp](int delta) { return static_cast<uint16_t>(bp + delta); };
+    const auto offset = initial.word(entry.ss, local(4));
+    const auto segment = initial.word(entry.ss, local(6));
+    const auto field = [&](int i) {
+        return initial.bytes[Memory::address(segment, static_cast<uint16_t>(offset + i))];
+    };
+    const auto data = [&](uint16_t at) { return initial.bytes[Memory::address(entry.ds, at)]; };
+    const auto word = [&](uint16_t at) { return initial.word(entry.ds, at); };
+    const auto visual = [](uint8_t index) { return static_cast<uint16_t>(0xc21e + 8 * index); };
+
+    if (!boss && (field(0) == 0 || (field(0) > 8 && field(0) <= 18))) return;
+    const auto position = visual(field(1));
+    const auto x = static_cast<int16_t>(word(position));
+    const auto y = static_cast<int16_t>(word(static_cast<uint16_t>(position + 2)) - static_cast<int8_t>(field(20)));
+    const auto delta = [&](uint16_t slot, uint16_t state) {
+        if (data(state) != 1) return ActorTargetDelta{};
+        const auto address = visual(data(slot));
+        return ActorTargetDelta::between(word(address), word(static_cast<uint16_t>(address + 2)), x, y);
+    };
+    const auto target = ActorTargetDelta::nearest(delta(0x1b89, 0x79e6), delta(0x1baf, 0x79e7));
+    const auto result = [&](int i) { return expected.word(entry.ss, local(i)); };
+    require(target.x == static_cast<int16_t>(result(-4)), "Gameplay actor target X differs");
+    if (data(0x79e6) == 1 || data(0x79e7) == 1) {
+        require(target.y == static_cast<int16_t>(result(-6)), "Gameplay actor target Y differs");
+    } else {
+        // Only X is assigned. Both unused Y words retain caller stack data.
+        require(target.x == 6000, "Gameplay inactive target sentinel differs");
+        ++coverage.bothInactive;
+    }
+    if (!boss) {
+        ++coverage.otherTargets;
+        return;
+    }
+
+    ++coverage.bosses;
+    lezac::gameplay::ActiveMonster head;
+    head.x = x;
+    head.y = y;
+    head.vx8 = static_cast<int16_t>(initial.word(segment, static_cast<uint16_t>(offset + 6)));
+    head.vy8 = static_cast<int16_t>(initial.word(segment, static_cast<uint16_t>(offset + 8)));
+    head.bossBoxW = field(14);
+    head.bossBoxH = field(15);
+    const auto contact = BossHeadContact::scan(head, word(0xc204), [&](uint16_t cell) {
+        return initial.bytes[Memory::address(word(0xc1e2), static_cast<uint16_t>(word(0xc1e0) + cell))];
+    });
+    const auto edgeMatches = [&](int i, bool solid) {
+        return expected.bytes[Memory::address(entry.ss, local(i))] == static_cast<uint8_t>(solid);
+    };
+    require(contact.origin == result(-42) && edgeMatches(-34, contact.top) && edgeMatches(-33, contact.bottom) &&
+            edgeMatches(-35, contact.left) && edgeMatches(-36, contact.right), "Gameplay boss perimeter differs");
+
+    const uint32_t seed = word(0x1afe) | (uint32_t{word(0x1b00)} << 16);
+    TurboRandom random(seed);
+    unsigned roars = 0;
+    contact.steer(head, word(0x78c2), target.x, [&](uint16_t n) { return random.range(0, n); },
+                  [&] { ++roars; });
+    // The damage routine can draw more random numbers during conversion.
+    // Read the original seed and roar request just before its first store.
+    uint32_t originalSeed = seed;
+    unsigned originalRoars = 0;
+    const auto ds = Memory::address(entry.ds, 0);
+    const auto damage = std::find_if(writes.begin(), writes.end(), [ds](const Write& w) {
+        return w.address == ds + 0x661e;
+    });
+    require(damage != writes.end(), "Missing original boss damage boundary");
+    for (auto it = writes.begin(); it != damage; ++it) {
+        if (it->address == ds + 0x1afe) originalSeed = (originalSeed & 0xffff0000u) | it->value;
+        if (it->address == ds + 0x1b00) originalSeed = (originalSeed & 0xffffu) | (uint32_t{it->value} << 16);
+        if (it->address == ds + 0x2074 && it->value == 105) ++originalRoars;
+    }
+    require(random.seed() == originalSeed && roars == originalRoars, "Gameplay boss draw order differs");
+    contact.finish(head);
+    require(head.vx8 == static_cast<int16_t>(result(-12)) && head.vy8 == static_cast<int16_t>(result(-14)),
+            "Gameplay boss velocity differs");
+}
+
 void replay(const char* path,const char* root,bool oneGrant) {
     Reader input{read(path)};for (char c : std::string("LZCONT01")) require(input.number(1)==static_cast<uint8_t>(c),"Contact magic differs");
     const auto count=input.number(4);require(count==5570,"Contact corpus domain differs");const auto base=image(root);
@@ -162,6 +253,7 @@ void replay(const char* path,const char* root,bool oneGrant) {
         {{0x1000,0x5740}},{{0x1000,0x165a}},{{0x1000,0x585a}},{{0x1000,0x6006}},{{0x1000,0x6044}}
     }};
     std::array<bool,targets.size()> irqSeen{};
+    ContactCoverage coverage;
     for (unsigned index=0;index<count;++index) {
         require(input.number(4)==index,"Contact case index differs");const auto result=input.number(4),domain=input.number(4);
         require(result<outcomes.size() && domain<domains.size(),"Contact outcome/domain differs");++outcomes[result];++domains[domain];
@@ -180,6 +272,8 @@ void replay(const char* path,const char* root,bool oneGrant) {
             require((size==1 || size==2) && uint64_t{at}+size<=expected.bytes.size(),"Contact write exceeds memory");
             expected.store(at,static_cast<uint16_t>(value),static_cast<uint8_t>(size));writes.push_back({at,static_cast<uint8_t>(size),static_cast<uint16_t>(value)});
         }
+        if ((domain == 3 && result == 1) || (domain == 2 && result == 0))
+            checkGameplayContact(initial, expected, entry, writes, domain == 3, coverage);
         for (uint16_t limit : {uint16_t{1},uint16_t{2},uint16_t{65535}}) for (uint64_t budget : {1u,17u,4096u}) {
             if (oneGrant && (limit!=65535 || budget!=1)) continue;
             auto memory=initial;const auto bus=memory.bus();FrameActorContactOperation operation(entry,0x1000,0x200000);
@@ -226,6 +320,8 @@ void replay(const char* path,const char* root,bool oneGrant) {
         for (size_t i=0;i<targets.size();++i) if (!irqSeen[i]) std::cerr << std::hex << targets[i][0] << ':' << targets[i][1] << ' ';
         std::cerr << std::dec << '\n';
     }
+    require(coverage.bosses == 2405 && coverage.otherTargets == 1591 && coverage.bothInactive == 64,
+            "Gameplay contact comparison coverage differs");
     require(input.at==input.bytes.size() && irqTargetSensitive>0 && soundIrqs>0 &&
         std::all_of(irqSeen.begin(),irqSeen.end(),[](bool yes) { return yes; }),"Contact fixture tail/IRQ coverage differs");
     require(std::all_of(outcomes.begin(),outcomes.end(),[](unsigned n) { return n!=0; }) &&
@@ -238,6 +334,18 @@ void replay(const char* path,const char* root,bool oneGrant) {
         << " later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0\n";
 }
 void unit() {
+    using lezac::gameplay::ActorTargetDelta;
+    using lezac::gameplay::detail::BossHeadContact;
+    static_assert(ActorTargetDelta::nearest({-7, 8}, {15, 0}).x == -7);
+    static_assert(ActorTargetDelta::nearest({-32768, 0}, {10, 5}).x == -32768);
+    static_assert(ActorTargetDelta::nearest({-32767, 0}, {150, 0}).x == 150);
+    static_assert(ActorTargetDelta::between(32767, 0, -32768, 0).x == -1);
+    lezac::gameplay::ActiveMonster head;
+    head.vy8 = 32704;
+    const BossHeadContact ceiling{0, true, false, false, false};
+    ceiling.finish(head);
+    require(head.vy8 == 16384, "Boss ceiling tested before gravity wrapped");
+
     DosGetTimeRegisters r;r.cs=0x1000;r.ds=0x1aa2;r.ss=0x7000;r.sp=0x3f9e;r.bp=0x3fdc;r.ip=0x654e;r.flags=2;
     unsigned rejected=0;
     for (unsigned variant=0;variant<4;++variant) {

@@ -13,6 +13,12 @@ def check_hud_completion(actual, expected, tick, phase):
             f'{tick} {phase}: live HUD completion flags differ')
 
 
+def check_raster_work(work, tick):
+    require(isinstance(work, dict) and set(work) == {'dispatches', 'words', 'credits'} and
+            all(fidelity.integer(value, 1, 0xffffffff) for value in work.values()),
+            f'{tick}: missing or invalid campaign raster work')
+
+
 def compare_window(case, *, first, last, settings, events, expected, asset_root, compare_state,
                    hud_completion=None, actor_reference=None, explosion=None):
     require(fidelity.integer(first, 1, last), 'natural window range differs')
@@ -77,6 +83,11 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
             phase = ('input', 'present', 'after_nonplayers', 'post_update')[count % 4]
             keys = {'kind', 'seq', 'tick', 'phase', 'time_ms', 'events', 'state'} | (
                 {'frame', 'rgb_fnv1a64'} if phase == 'present' else set())
+            # The actor-reference windows use --replay-campaign-scout.
+            # All four-phase ticks here are active gameplay draws.
+            if actor_reference is not None and phase == 'present':
+                keys.add('raster_work')
+                check_raster_work(row.get('raster_work'), tick)
             observe_hud = hud_completion is not None and phase in ('present', 'post_update')
             if observe_hud:
                 keys.add('hud_completion')

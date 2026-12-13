@@ -7211,66 +7211,6 @@ public:
             }
             return true;
         };
-        auto sameSpawner = [](const MonsterSpawner& a, const MonsterSpawner& b) {
-            return a.x == b.x && a.y == b.y && a.tileIndex == b.tileIndex &&
-                   a.savedWordOrLink == b.savedWordOrLink && a.enabled == b.enabled &&
-                   a.spawnBudget == b.spawnBudget && a.liveAllowance == b.liveAllowance &&
-                   a.monsterKind == b.monsterKind && a.param0Base == b.param0Base &&
-                   a.param0Range == b.param0Range && a.param1Base == b.param1Base &&
-                   a.param1Range == b.param1Range && a.param2Base == b.param2Base &&
-                   a.param2Range == b.param2Range && a.randomBase == b.randomBase &&
-                   a.randomRange == b.randomRange && a.spawnArg == b.spawnArg &&
-                   a.cooldown == b.cooldown && a.cooldownReset == b.cooldownReset &&
-                   a.animationDelay == b.animationDelay;
-        };
-        auto samePortal = [](const LevelPortal& a, const LevelPortal& b) {
-            return a.key == b.key && a.x == b.x && a.y == b.y && a.marker == b.marker;
-        };
-        auto sameTrigger = [](const TileTriggerRule& a, const TileTriggerRule& b) {
-            return a.wordRangeFirst == b.wordRangeFirst &&
-                   a.wordRangeLast == b.wordRangeLast &&
-                   a.triggerKey == b.triggerKey && a.from == b.from && a.to == b.to;
-        };
-        auto sameLevels = [&](const std::vector<Level>& a,
-                              const std::vector<Level>& b) {
-            if (a.size() != b.size()) return false;
-            for (size_t i = 0; i < a.size(); ++i) {
-                const Level& left = a[i];
-                const Level& right = b[i];
-                if (left.fileOffset != right.fileOffset ||
-                    left.width != right.width || left.height != right.height ||
-                    left.objectiveTile != right.objectiveTile ||
-                    left.requiredBonus != right.requiredBonus ||
-                    left.requiredDestruction != right.requiredDestruction ||
-                    left.tileEncodedSize != right.tileEncodedSize ||
-                    left.wordEncodedSize != right.wordEncodedSize ||
-                    left.fieldA != right.fieldA || left.fieldB != right.fieldB ||
-                    left.tiles != right.tiles || left.wordLayer != right.wordLayer ||
-                    left.startingObjectiveTiles != right.startingObjectiveTiles ||
-                    left.startingDestructibleTiles != right.startingDestructibleTiles ||
-                    left.monsterSpawners.size() != right.monsterSpawners.size() ||
-                    left.portals.size() != right.portals.size() ||
-                    left.tileTriggers.size() != right.tileTriggers.size()) {
-                    return false;
-                }
-                for (size_t j = 0; j < left.monsterSpawners.size(); ++j) {
-                    if (!sameSpawner(left.monsterSpawners[j],
-                                     right.monsterSpawners[j])) {
-                        return false;
-                    }
-                }
-                for (size_t j = 0; j < left.portals.size(); ++j) {
-                    if (!samePortal(left.portals[j], right.portals[j])) return false;
-                }
-                for (size_t j = 0; j < left.tileTriggers.size(); ++j) {
-                    if (!sameTrigger(left.tileTriggers[j], right.tileTriggers[j])) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        };
-
         loadJsonAssets();
         Palette jsonPalette = palette_;
         Palette jsonBackgroundPalette = backgroundPalette_;
@@ -7303,7 +7243,7 @@ public:
         if (!sameRecords(recordStore_.records(), jsonRecords)) fail("RECS.DAT records");
         if (!sameSound(sounds_, jsonSounds)) fail("PROEFS.SON sound bank");
         if (!sameGran(gran_, jsonGran)) fail("GRAN.MST records");
-        if (!sameLevels(levels_, jsonLevels)) fail("LIVELS.SCH levels");
+        if (levels_ != jsonLevels) fail("LIVELS.SCH levels");
 
         size_t totalSprites = sprites_.sprites.size() + altSprites_.sprites.size() +
                               fontSprites_.sprites.size();
@@ -16076,15 +16016,15 @@ public:
     }
 
     void debugLevelRawRoundtrip() {
-        load();
-        std::vector<Level> rawLevels = loadRawLevels("LIVELS.SCH");
+        const auto jsonLevels = loadLevels("LIVELS.SCH.json");
+        const auto rawLevels = loadRawLevels("LIVELS.SCH");
         const std::array<size_t, 7> expectedOffsets{0, 1242, 4923, 10984,
                                                      15225, 21546, 36128};
         const std::array<uint16_t, 7> expectedFieldA{
             0x4005, 0x401e, 0x4036, 0x403c, 0x4066, 0x409f, 0x4041};
         const std::array<uint16_t, 7> expectedFieldB{
             0x0042, 0x0189, 0x02e3, 0x01b3, 0x03dc, 0x0aa4, 0x014a};
-        if (rawLevels.size() != levels_.size() || rawLevels.size() != expectedOffsets.size()) {
+        if (rawLevels.size() != jsonLevels.size() || rawLevels.size() != expectedOffsets.size()) {
             throw std::runtime_error("raw level count did not match JSON levels");
         }
 
@@ -16106,28 +16046,6 @@ public:
             return oss.str();
         };
 
-        auto sameSpawner = [](const MonsterSpawner& a, const MonsterSpawner& b) {
-            return a.x == b.x && a.y == b.y && a.tileIndex == b.tileIndex &&
-                   a.savedWordOrLink == b.savedWordOrLink && a.enabled == b.enabled &&
-                   a.spawnBudget == b.spawnBudget && a.liveAllowance == b.liveAllowance &&
-                   a.monsterKind == b.monsterKind && a.param0Base == b.param0Base &&
-                   a.param0Range == b.param0Range && a.param1Base == b.param1Base &&
-                   a.param1Range == b.param1Range && a.param2Base == b.param2Base &&
-                   a.param2Range == b.param2Range && a.randomBase == b.randomBase &&
-                   a.randomRange == b.randomRange && a.spawnArg == b.spawnArg &&
-                   a.cooldown == b.cooldown && a.cooldownReset == b.cooldownReset &&
-                   a.animationDelay == b.animationDelay;
-        };
-        auto samePortal = [](const LevelPortal& a, const LevelPortal& b) {
-            return a.key == b.key && a.x == b.x && a.y == b.y && a.marker == b.marker;
-        };
-        auto sameTrigger = [](const TileTriggerRule& a, const TileTriggerRule& b) {
-            return a.wordRangeFirst == b.wordRangeFirst &&
-                   a.wordRangeLast == b.wordRangeLast &&
-                   a.triggerKey == b.triggerKey &&
-                   a.from == b.from && a.to == b.to;
-        };
-
         size_t totalCells = 0;
         size_t totalSpawners = 0;
         size_t totalPortals = 0;
@@ -16137,18 +16055,10 @@ public:
         std::array<int, 256> behaviorCounts{};
         for (size_t i = 0; i < rawLevels.size(); ++i) {
             const Level& raw = rawLevels[i];
-            const Level& json = levels_[i];
-            if (raw.fileOffset != expectedOffsets[i] || raw.fileOffset != json.fileOffset ||
-                raw.width != json.width || raw.height != json.height ||
-                raw.objectiveTile != json.objectiveTile ||
-                raw.requiredBonus != json.requiredBonus ||
-                raw.requiredDestruction != json.requiredDestruction ||
-                raw.tileEncodedSize != json.tileEncodedSize ||
-                raw.wordEncodedSize != json.wordEncodedSize ||
-                raw.fieldA != json.fieldA || raw.fieldB != json.fieldB ||
-                raw.tiles != json.tiles || raw.wordLayer != json.wordLayer) {
+            const Level& json = jsonLevels[i];
+            if (raw.fileOffset != expectedOffsets[i] || raw != json) {
                 throw std::runtime_error("raw level " + std::to_string(i + 1) +
-                                         " did not match JSON scalar/layer data");
+                                         " did not match JSON level data");
             }
             if (raw.fieldA != expectedFieldA[i] || raw.fieldB != expectedFieldB[i] ||
                 (raw.fieldA & 0xc000u) != kDeferredThreshold) {
@@ -16160,27 +16070,9 @@ public:
                 json.startingDestructibleTiles != static_cast<int>(json.fieldB)) {
                 throw std::runtime_error("raw level physical damage count mismatch");
             }
-            if (raw.monsterSpawners.size() != json.monsterSpawners.size() ||
-                raw.portals.size() != json.portals.size() ||
-                raw.tileTriggers.size() != json.tileTriggers.size()) {
-                throw std::runtime_error("raw level entity counts did not match JSON");
-            }
-            for (size_t j = 0; j < raw.monsterSpawners.size(); ++j) {
-                if (!sameSpawner(raw.monsterSpawners[j], json.monsterSpawners[j])) {
-                    throw std::runtime_error("raw spawner did not match JSON");
-                }
-                ++kindCounts[raw.monsterSpawners[j].monsterKind];
-                ++behaviorCounts[raw.monsterSpawners[j].spawnArg];
-            }
-            for (size_t j = 0; j < raw.portals.size(); ++j) {
-                if (!samePortal(raw.portals[j], json.portals[j])) {
-                    throw std::runtime_error("raw portal did not match JSON");
-                }
-            }
-            for (size_t j = 0; j < raw.tileTriggers.size(); ++j) {
-                if (!sameTrigger(raw.tileTriggers[j], json.tileTriggers[j])) {
-                    throw std::runtime_error("raw trigger did not match JSON");
-                }
+            for (const auto& spawner : raw.monsterSpawners) {
+                ++kindCounts[spawner.monsterKind];
+                ++behaviorCounts[spawner.spawnArg];
             }
             totalCells += static_cast<size_t>(raw.width) * raw.height;
             totalSpawners += raw.monsterSpawners.size();

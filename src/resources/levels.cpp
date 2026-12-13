@@ -6,6 +6,7 @@
 #include "core/progress.hpp"
 
 #include <algorithm>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -51,6 +52,58 @@ DecodedLevelPlane decodeLevelRle3WithTail(const std::vector<uint8_t>& encoded, s
 std::vector<uint8_t> decodeLevelRle3(const std::vector<uint8_t>& encoded, size_t targetSize) {
     return decodeLevelRle3WithTail(encoded, targetSize).bytes;
 }
+
+namespace {
+
+std::vector<uint8_t> recoverLevelPrefix(const std::vector<uint8_t>& decoded, int declaredSize) {
+    if (declaredSize <= 0 || declaredSize > 60000 || declaredSize % 3 != 0) return {};
+    const auto expected = static_cast<size_t>(declaredSize);
+    std::vector<uint8_t> encoded;
+    encoded.reserve(expected);
+
+    constexpr size_t maxRun = 16;
+    std::span<const uint8_t> remaining(decoded);
+    const auto takeRun = [&] {
+        const auto value = remaining.front();
+        size_t length = 1;
+        while (length < maxRun && remaining[length] == value) ++length;
+        remaining = remaining.subspan(length);
+        return std::pair{length - 1, value};
+    };
+
+    // All 14 shipped planes stop when a full pair might overrun the target.
+    // The remaining output comes from the shared input buffer during play.
+    while (remaining.size() >= 2 * maxRun) {
+        if (encoded.size() == expected) return {};
+        const auto [high, first] = takeRun();
+        const auto [low, second] = takeRun();
+        encoded.push_back(static_cast<uint8_t>((high << 4) | low));
+        encoded.push_back(first);
+        encoded.push_back(second);
+    }
+    if (encoded.size() != expected || decodeLevelRle3(encoded, decoded.size()) != decoded) return {};
+    return encoded;
+}
+
+void recoverLevelStreams(Level& level, int tileSize, int wordSize) {
+    auto tiles = recoverLevelPrefix(level.tiles, tileSize);
+    if (tiles.empty()) return;
+
+    std::vector<uint8_t> bytes;
+    bytes.reserve(level.wordLayer.size() * 2);
+    for (const auto word : level.wordLayer) {
+        bytes.push_back(static_cast<uint8_t>(word));
+        bytes.push_back(static_cast<uint8_t>(word >> 8));
+    }
+    auto words = recoverLevelPrefix(bytes, wordSize);
+    if (words.empty()) return;
+
+    // Both streams share one retained input buffer. Never replay just one.
+    level.encodedTiles = std::move(tiles);
+    level.encodedWords = std::move(words);
+}
+
+}  // namespace
 
 MonsterSpawner parseMonsterSpawner(const std::array<uint8_t, 30>& rec) {
     MonsterSpawner spawner;
@@ -178,8 +231,10 @@ std::vector<Level> loadLevels(const std::string& path) {
         level.objectiveTile = static_cast<uint8_t>(extractInt(levelJson, "objectiveTile"));
         level.requiredBonus = static_cast<uint16_t>(extractInt(levelJson, "requiredBonus"));
         level.requiredDestruction = static_cast<uint8_t>(extractInt(levelJson, "requiredDestruction"));
-        level.tileEncodedSize = static_cast<uint16_t>(extractInt(levelJson, "tileEncodedSize"));
-        level.wordEncodedSize = static_cast<uint16_t>(extractInt(levelJson, "wordEncodedSize"));
+        const int tileSize = extractInt(levelJson, "tileEncodedSize");
+        const int wordSize = extractInt(levelJson, "wordEncodedSize");
+        level.tileEncodedSize = static_cast<uint16_t>(tileSize);
+        level.wordEncodedSize = static_cast<uint16_t>(wordSize);
         level.fieldA = static_cast<uint16_t>(extractInt(levelJson, "fieldA"));
         level.fieldB = static_cast<uint16_t>(extractInt(levelJson, "fieldB"));
 
@@ -245,6 +300,7 @@ std::vector<Level> loadLevels(const std::string& path) {
         if (level.fieldB != static_cast<uint16_t>(level.startingDestructibleTiles)) {
             throw std::runtime_error(path + " fieldB does not match low word-layer damage count");
         }
+        recoverLevelStreams(level, tileSize, wordSize);
         levels.push_back(std::move(level));
     }
     return levels;

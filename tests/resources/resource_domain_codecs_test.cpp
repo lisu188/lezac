@@ -91,6 +91,35 @@ int main() {
     rejects([&] { loadRawLevels(binary.path); });
     json.text(R"({"levels":[{"width":1,"height":1,"objectiveTile":1,"tiles_rows_hex":["01"],"word_rows_hex":["0000"]}]})");
     require(loadLevels(json.path).front().startingObjectiveTiles == 1);
+    require(loadLevels(json.path).front().encodedTiles.empty());
+
+    const auto sample = [&](int tileSize, int wordSize, bool editTile = false, bool editWord = false) {
+        std::string tiles, words;
+        for (int i = 0; i < 33; ++i) {
+            tiles += "01 ";
+            words += "0000 ";
+        }
+        tiles += editTile ? "02" : "00";
+        words += editWord ? "8000" : "0000";
+        json.text(R"({"levels":[{"width":34,"height":1,"tileEncodedSize":)" + std::to_string(tileSize) +
+                  R"(,"wordEncodedSize":)" + std::to_string(wordSize) + R"(,"tiles_rows_hex":[")" + tiles +
+                  R"("],"word_rows_hex":[")" + words + R"("]}]})");
+        return loadLevels(json.path).front();
+    };
+    const auto pair = sample(3, 6);
+    require(pair.encodedTiles == std::vector<uint8_t>({0xff, 1, 1}) &&
+            pair.encodedWords == std::vector<uint8_t>({0xff, 0, 0, 0xff, 0, 0}));
+    const auto decodedOnly = [](const Level& map) {
+        return map.encodedTiles.empty() && map.encodedWords.empty();
+    };
+    require(decodedOnly(sample(0, 6)) && decodedOnly(sample(3, 0)));
+    require(decodedOnly(sample(6, 6)) && decodedOnly(sample(3, 3)));
+    require(decodedOnly(sample(65539, 6)) && decodedOnly(sample(3, -65530)));
+    const auto tileEdit = sample(3, 6, true);
+    const auto wordEdit = sample(3, 6, false, true);
+    require(decodedOnly(tileEdit) && tileEdit.tiles.back() == 2);
+    require(decodedOnly(wordEdit) && wordEdit.wordLayer.back() == 0x8000);
+
     json.text(R"({"levels":[{"width":1,"height":1,"tiles_rows_hex":[],"word_rows_hex":["0000"]}]})");
     rejects([&] { loadLevels(json.path); });
     json.text(R"({"levels":[{"width":1,"height":1,"fieldB":1,"tiles_rows_hex":["01"],"word_rows_hex":["0000"]}]})");

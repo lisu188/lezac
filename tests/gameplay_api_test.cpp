@@ -474,6 +474,50 @@ void compareSoundTimeline(const resources::AssetCatalog& assets, const char* pat
     require(input.eof() && requests == 175 && accepted == 84, "original sound coverage differs");
 }
 
+void checkLevelLoading(const resources::AssetCatalog& original, const resources::AssetCatalog& json, int players) {
+    Host rawHost(original), jsonHost(json);
+    GameSession raw(rawHost.services()), converted(jsonHost.services());
+    for (auto* game : {&raw, &converted}) {
+        game->uiActions().prepareNewGame(players);
+        game->setRandomSeed(0x1234abcd);
+        game->initializeAssetState(false);
+        game->resetLevel(0);
+    }
+    rawHost.flow.setInteractiveEnabled(true);
+    jsonHost.flow.setInteractiveEnabled(true);
+    rawHost.observe(raw);
+    jsonHost.observe(converted);
+    // Keep both the previous backdrop and the old map allocation live across
+    // transitions, including a same-level restart and a return to a smaller map.
+    for (int level : {0, 1, 2, 3, 4, 5, 5, 6, 0}) {
+        raw.beginLevelForPlay(level);
+        converted.beginLevelForPlay(level);
+        require(rawHost.flow.intro().active && jsonHost.flow.intro().active, "missed intro boundary");
+        require(rawHost.presentation.backdropBuffer().size() == 60000 &&
+                rawHost.presentation.backdropBuffer() == jsonHost.presentation.backdropBuffer(),
+                "JSON level load changed retained decoder input");
+        require(raw.view().mapPlaneMemory_ == converted.view().mapPlaneMemory_, "JSON decoder heap differs");
+        require(*raw.snapshotOwned() == *converted.snapshotOwned(), "JSON intro gameplay state differs");
+        raw.finishLevelIntro();
+        converted.finishLevelIntro();
+        const auto before = rawHost.phases.size();
+        for (int tick = 0; tick < 8; ++tick) {
+            FrameControls controls{};
+            controls.p1Right = tick < 5;
+            controls.p2Left = players == 2 && tick < 4;
+            controls.p1Jump = tick == 2;
+            raw.updateWithControls(controls, 1.0f / 60.0f);
+            converted.updateWithControls(controls, 1.0f / 60.0f);
+            require(rawHost.canvas.pixels() == jsonHost.canvas.pixels(), "JSON level frame differs");
+            require(*raw.snapshotOwned() == *converted.snapshotOwned(), "JSON level gameplay differs");
+        }
+        require(rawHost.phases == jsonHost.phases &&
+                std::count_if(rawHost.phases.begin() + static_cast<std::ptrdiff_t>(before), rawHost.phases.end(),
+                              [](const auto& phase) { return phase.starts_with("frame:"); }) == 8,
+                "missing or reordered frame callbacks");
+    }
+}
+
 void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, int players) {
     Host liveHost(assets), replayHost(assets);
     GameSession live(liveHost.services());
@@ -959,6 +1003,12 @@ int main(int argc, char** argv) {
     }
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
+    if (argc == 2 && std::string_view(argv[1]) == "--level-loading") {
+        const auto json = resources::AssetCatalog::load(resources::AssetFormat::Json);
+        for (int players : {1, 2}) checkLevelLoading(assets, json, players);
+        std::cout << "level_loading=ok levels=7 loads=18 frames=144 natural_route=0\n";
+        return 0;
+    }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--hud-palette-tail") {
         checkHudPaletteTail(assets, argc == 3 ? argv[2] : nullptr);
         std::cout << "hud_palette_tail=ok cases=2304 natural_gameplay=0\n";

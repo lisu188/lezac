@@ -157,7 +157,7 @@ void GameplayOperations::beginLevelForPlay(int index) {
         // 1000:0E34/0E90 read both compressed planes into DS:C498, the
         // background buffer. Decoder 082D:0000 continues through its retained
         // tail until the requested output length, ignoring compressed length.
-        // JSON assets already contain decoded maps, without original input bytes.
+        // Keep authored JSON maps as supplied when no matching stream pair exists.
         if (!level_.encodedTiles.empty()) {
             auto tiles = presentation_.decodeLevelPlaneWithTail(level_.encodedTiles, level_.tiles.size());
             level_.tiles = std::move(tiles.bytes);

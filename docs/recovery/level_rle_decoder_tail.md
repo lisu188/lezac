@@ -15,6 +15,31 @@ decoder tail before decoding words, and applies the word tail afterwards.
 and overlapping map reads. A small allocation can alias an object tail with
 the later word allocation, so this write order is significant.
 
+## Rebuilding the shipped compressed input
+
+The JSON rows describe the result of decoding just the stored bytes into a
+zero-filled plane. During play the same decoder instead continues reading the
+shared input buffer. Using the rows directly therefore loses both the buffer
+writes and any output from retained bytes.
+
+For the seven shipped maps, greedily take two runs of at most 16 bytes each,
+high nibble first, while at least 32 bytes remain. Word rows are serialized
+low byte first. The cursor stops short by the following byte counts in level
+order (tiles/words): 9/12, 25/5, 11/11, 9/15, 13/30, 9/22, 9/12. The last
+inclusive write is part of the decoded rows. This is an inference from the
+shipped data, not a general specification for the original authoring tool.
+Only restore the pair if both sizes match and decoding each prefix alone
+reproduces its rows exactly. Otherwise keep the authored arrays directly.
+
+`level_bank_roundtrip` reconstructs 40,275 compressed bytes plus 772 bytes of
+headers, counts and records from JSON and compares all 41,047 bytes with
+`LIVELS.SCH` (SHA-256
+`d8b553871014108515d6af05b0853de8ccc22e4d3e44d63533ba1167fdc8c7b2`).
+`lezac_level_bank_test --emit <output>` needs only `LIVELS.SCH.json`.
+`level_loading_parity` compares the two C++ asset paths through 18 level
+loads and 144 frames, including a restart and a return to a smaller map.
+These scripted comparisons do not establish natural DOS campaign parity.
+
 ## Original Evidence
 
 The checksummed fixture `tests/fixtures/level_rle_tail_original.json.gz` was

@@ -10,7 +10,7 @@ The [route](../../tests/fixtures/natural_campaign_clear.route) starts a one-play
 from the menu. It does not load a save, seed a boss encounter, grant inventory,
 select a later level or restore a captured state. The replay starts at tick 1;
 22120 only limits when full frames and state records begin to be retained.
-Audio and video use dummy SDL drivers. Allow about 1 GiB of temporary space.
+Audio and video use dummy SDL drivers. Allow 2 GiB of temporary space.
 
 | C++ tick | Event |
 | --- | --- |
@@ -46,7 +46,7 @@ The DOS observation stops there. The 353 subsequent C++ frame payloads
 (23813-24165) are checked separately against the unchanged result portion
 of the previous C++ baseline. The final 152980 is not a DOS score assertion.
 
-The [test](../../tools/natural_campaign_clear.py) hashes three DOS streams in
+The [test](../../tools/natural_campaign_clear.py) hashes four DOS streams in
 ascending tick order. It reads no private archives at test time.
 
 - RGB: 1693 consecutive 320 by 200 RGB payloads, with no headers.
@@ -58,9 +58,56 @@ ascending tick order. It reads no private archives at test time.
 - Storage: concatenate the same phases' 1612-byte records using
   [original_backing](../../tools/campaign_actor_backing.py), including players,
   inactive tails, visual and link rows, counts and shared result.
+- Damage: 3386 complete samples in presentation then post-update order.
+  See [boss effect playback](#boss-effect-playback) below.
 
 The Linux and native Windows releases matched these streams. This is one
 ordinary single-player route, not a claim about all gameplay or audio.
+
+## Boss effect playback
+
+The campaign check uses `--damage-storage` in the same replay as the actor and
+RGB checks. The extra recording is opt-in. The fourth digest includes the
+three little-endian count words at 2076, 207E and 2080, followed by DS ranges
+[209E,6569), [6620,74C6) and [78D6,799D), in hex. Each of the 3386 boundaries
+contributes 21566 bytes (73022476 total). This includes inactive flame,
+debris and collapse records, guard slots and all retained mass bytes.
+Unlike [the Level 2 observation](natural_explosion_playback.md), slot 828
+now contains gameplay history. No byte or interval is excluded.
+
+To verify the reference directly with the retained original, run
+`python3 -B tools/audit_boss_effects.py PATH_TO_PRIVATE_ZIP`. The
+[audit](../../tools/audit_boss_effects.py) checks the private capture fingerprint,
+frame clocks, RGB, actor backing and complete damage stream without loading a
+C++ replay. The full damage SHA-256 is
+`b6b5817838d11db9bebd0c657fb7a4a4c84e291f7848dca10a09dec5469992fa`.
+
+### Why the physical rows matter
+
+The [typed comparison](../../tools/boss_effect_playback.py) checks the
+presentation and post-update state at every tick from 22120 through 23812:
+
+- 56 ordinary placements give 5064 bomb observations at three inventory
+  indices. Both 39 and 40 remaining ticks encode counter 20. Recover ticks
+  as twice actor byte +2 minus the parity of the next update (the observed
+  clock at presentation or clock + 1 after update). Verify the first
+  placement's +4 X bias; subsequent positions use the visual X unmodified.
+- Kind 11 includes 58 launch-pad marker observations alongside the transient
+  population. Constructor frame 91 selects zero-based PROVA.SPR index 90,
+  a 12 by 10 image with hotspot 6. The checks merge the two typed owners
+  by physical order and verify all 14029 transient observations separately
+  from the marker count. This includes the post-update boundary at 22524.
+- At 23547 post-update the head and six segments are now kind 14, behavior 2.
+  These 1298 converted observations share the ordinary bomb layout but retain
+  their monster timers, collision Y and signed hotspot. Compare both sources
+  together without treating the seven segments as new inventory uses.
+- The live tables contribute 8896 flame, 79479 debris and 9226 collapse
+  observations. The raw comparison also covers all retired records. The
+  48-flame peak occurs during cleanup, not during the initial hit.
+
+Run `ctest --test-dir build -R '^boss_effect_playback_guard$'` for negative
+controls. The route does not establish Super-bomb parity, every animation
+on other maps, all writes between observations or physical input timing.
 
 ## First differences
 

@@ -65,13 +65,20 @@ def compact_boundary(value):
     return result
 
 
-def native_tables(segment):
+def native_damage(segment):
     last_live, debris = decode_live_debris(segment)
     count = original.word(segment, 0x2080)
     require(count <= 250, 'invalid live collapse bound')
     # Preserve every field in the original 15-byte order, excluding inactive tails.
     collapse = [list(struct.unpack_from('<HHHBBbbHBBB', segment, 0x6620 + i * 15))
                 for i in range(count)]
+    return {'last_live_debris': last_live,
+            'debris': [list(struct.unpack('<HHbbbbBBB', bytes.fromhex(raw))) for _, raw in debris],
+            'collapse': collapse}
+
+
+def native_tables(segment):
+    damage = native_damage(segment)
     monsters = []
     require(segment[0x208D] <= 30 and segment[0xC496] <= 32, 'invalid live actor/visual bound')
     for index in range(segment[0x208D]):
@@ -88,17 +95,19 @@ def native_tables(segment):
                          'animation': [actor[22] - 1, actor[23] - 1, actor[24] - 1,
                                        actor[25], actor[26], actor[27], struct.unpack_from('b', actor, 28)[0]],
                          'hp': actor[36] + 1})
-    return {'last_live_debris': last_live,
-            'debris': [list(struct.unpack('<HHbbbbBBB', bytes.fromhex(raw))) for _, raw in debris],
-            'collapse': collapse, 'monsters': monsters}
+    return {**damage, 'monsters': monsters}
+
+
+def cpp_damage(state):
+    return {'last_live_debris': 199 + len(state['debris']), 'debris': state['debris'],
+            'collapse': [[c[i] for i in (2, 3, 5, 6, 7, 8, 9, 12, 10, 11, 13)] for c in state['collapse']]}
 
 
 def cpp_tables(state):
     monsters = sorted(state['monsters'], key=lambda monster: monster['order'])
     require(all(m['identity'][1] in (3, 4) and m['health'][1] == 1 for m in monsters),
             'C++ monster escaped the bounded Level 2 route')
-    return {'last_live_debris': 199 + len(state['debris']), 'debris': state['debris'],
-            'collapse': [[c[i] for i in (2, 3, 5, 6, 7, 8, 9, 12, 10, 11, 13)] for c in state['collapse']],
+    return {**cpp_damage(state),
             'monsters': [{'identity': m['identity'], 'position': m['position'], 'motion': m['motion'],
                           'ai': m['ai'][:3], 'animation': [m['animation'][i] for i in (0, 2, 3, 7, 4, 5, 6)],
                           'hp': m['health'][0]} for m in monsters]}

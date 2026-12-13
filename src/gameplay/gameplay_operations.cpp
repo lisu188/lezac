@@ -1061,7 +1061,7 @@ uint64_t GameplayOperations::sharedActorVisualKey(const SharedActorEntry& entry)
     }
 
 lezac::gameplay::ActorSlots::Descriptor GameplayOperations::actorSpriteDescriptor(uint16_t sprite) const {
-        const auto& bank = levelIndex_ == 6 ? altSprites_ : sprites_;
+        const auto& bank = actorSpriteBank();
         if (sprite == 0 || sprite > bank.sprites.size()) {
             if (legacyActorSeedsEnabled_) return {};
             throw std::out_of_range("actor constructor sprite descriptor");
@@ -1121,7 +1121,7 @@ void GameplayOperations::adoptUnorderedActors() {
                 }
                 case SharedActorKind::Bomb: {
                     const auto& bomb = bombs_[entry.index]; const auto profile = bombProfile(bomb.type);
-                    input = {profile.actorKind, static_cast<uint8_t>((bomb.timer + 1) / 2), 2,
+                    input = {profile.actorKind, bomb.countdownByte(), 2,
                         static_cast<uint16_t>(profile.spriteBase + 1), bomb.vx8, bomb.vy8,
                         static_cast<int16_t>(bomb.pixelX), static_cast<int16_t>(bomb.pixelY)}; break;
                 }
@@ -2659,18 +2659,15 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
         // coordinates from the bomb's own pixels before detonation.
         int tx = (static_cast<int>(player.x) + 4) / 8;
         int ty = static_cast<int>(player.y) / 8;
-        BombProfile profile = bombProfile(inventory.selected);
-        // First update is on the frame after construction. Encode the
-        // odd-frame byte countdown as remaining game ticks.
-        int timer = profile.fuseTicks - static_cast<int>((logicTick_ + 1) & 1u);
-        Bomb bomb{tx, ty, timer, inventory.selected, profile.fuseTicks, owner};
+        const auto profile = bombProfile(inventory.selected);
+        Bomb bomb{tx, ty, profile.placementTicks(logicTick_), inventory.selected, profile.fuseTicks, owner};
         bomb.pixelX = static_cast<int>(player.x);
         bomb.pixelY = static_cast<int>(player.y);
         // 6C2B..6C41 wraps the multiply/subtraction before signed division.
         bomb.vx8 = clampConstructedActorVelocity8(static_cast<int16_t>(3 * player.vx8) / 2);
         bomb.vy8 = clampConstructedActorVelocity8(static_cast<int16_t>(player.vy8 - 500));
         bomb.moving = true;
-        bomb.actorOrder = allocateActor({profile.actorKind, static_cast<uint8_t>(profile.fuseTicks / 2), 2,
+        bomb.actorOrder = allocateActor({profile.actorKind, bomb.countdownByte(), 2,
             static_cast<uint16_t>(profile.spriteBase + 1), bomb.vx8, bomb.vy8,
             static_cast<int16_t>(bomb.pixelX), static_cast<int16_t>(bomb.pixelY)});
         if (!bomb.actorOrder) throw std::runtime_error("bomb allocation disagrees with capacity");
@@ -2684,7 +2681,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
 
 int GameplayOperations::bombHeightOffset(BombType type) const {
         const size_t sprite = bombProfile(type).spriteBase;
-        return 16 - sprites_.sprites.at(sprite).height;
+        return 16 - actorSpriteBank().sprites.at(sprite).height;
     }
 
 void GameplayOperations::updateBombMotion(Bomb& bomb) {
@@ -2747,7 +2744,7 @@ void GameplayOperations::updateBombs(uint64_t onlyOrder ) {
             // 754A..7588 precedes the 75B0 countdown and 75FB explosion call.
             actorSlots_.writeBombMotion(b.actorOrder, b);
             --b.timer;
-            actorSlots_.setTimer(b.actorOrder, static_cast<uint8_t>((b.timer + 1) / 2));
+            actorSlots_.setTimer(b.actorOrder, b.countdownByte());
             if (b.timer <= 0) {
                 expired.push_back(b);
                 pendingActorConversions_.push_back(b.actorOrder);

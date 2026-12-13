@@ -148,7 +148,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback, CampaignDamage };
 
 class App {
     GameplayServices gameplayServices() {
@@ -258,8 +258,8 @@ public:
                            bool captureResultReels = false, bool captureResultTyping = false,
                            uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
-        const bool campaign = detail == ReplayDetail::Campaign;
-        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback;
+        const bool campaign = detail == ReplayDetail::Campaign || detail == ReplayDetail::CampaignDamage;
+        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback || detail == ReplayDetail::CampaignDamage;
         const bool captureOwnedActors = campaign || captureDamage || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
         const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
@@ -30184,12 +30184,14 @@ int lezac::app::runApplication(int argc, char** argv) {
         }
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
-            if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||
+            const bool damage = argc == 8 && std::string_view(argv[7]) == "--damage-storage";
+            if ((argc != 7 && !damage) || std::string_view(argv[5]) != "--original-intro-wait" ||
                 std::string_view(argv[6]) != "--result-reels")
-                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels");
+                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels [--damage-storage]");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
             if (!first) throw std::runtime_error("campaign scout start must be positive");
-            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign);
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first,
+                                  damage ? ReplayDetail::CampaignDamage : ReplayDetail::Campaign);
             return 0;
         }
         // Direct seeded records in historical diagnostics are not constructors.

@@ -726,7 +726,11 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   diagnostic now reports the current implementation separately.
   Only the new instruction trace establishes the within-frame order.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
-  playback semantics around `1000:3a56..4d3b`
+  playback semantics around `1000:3a56..4d3b`. The [natural Level 2 blast](natural_explosion_playback.md)
+  and [Level 7 campaign](natural_campaign_clear.md#boss-effect-playback) now bind
+  sprite descriptors, typed effects and complete frames to original records.
+  The latter includes the entire damage bank through boss retirement. Other
+  routes and the fourth inventory type are not covered by these comparisons.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
   recovered.** The terrain-contact core is now the original's: a 2x2 tile-cell

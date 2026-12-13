@@ -43,6 +43,12 @@ struct BombProfile {
     // Twice the original actor +0x02 seed; placement accounts for the first
     // update's parity. See bomb_fuse_runtime_2026-09-05.md and the eight traces.
     int fuseTicks = 40;
+
+    [[nodiscard]] constexpr int placementTicks(uint32_t tick) const noexcept {
+        // The first actor update is one frame after placement. Only odd
+        // frames decrement the native counter.
+        return fuseTicks - static_cast<int>((tick + 1u) & 1u);
+    }
 };
 
 struct BombInventory {
@@ -74,6 +80,10 @@ struct Bomb {
     int8_t hotspotY = -1;
     uint64_t actorOrder = 0;
     uint64_t bossVisualOrder = 0;
+
+    [[nodiscard]] constexpr uint8_t countdownByte() const noexcept {
+        return static_cast<uint8_t>((timer + 1) / 2);
+    }
 
     bool operator==(const Bomb&) const = default;
 };

@@ -4,9 +4,10 @@ import hashlib
 import json
 from pathlib import Path
 
+from boss_effect_playback import BossPlayback, DOS_CLOCK
 import campaign_actor_backing as backing
 import natural_level5_entry as campaign
-from level1_fidelity import (fnv1a64, read_ppm, read_route, require, safe_file,
+from level1_fidelity import (ASSETS, fnv1a64, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
@@ -71,8 +72,7 @@ def check_live_segments(row, raw):
         return
     # Player one and the reserved second player precede the head and six
     # segments. The first presentation still carries the GRAN loader byte.
-    clock = 18237 + tick - FIRST
-    require(state['logic_tick'] == clock, f'{tick} {phase}: boss frame clock differs')
+    clock = DOS_CLOCK + tick - FIRST
     expected = 250 - ((clock - int(phase == 'present')) & 1)
     if tick == FIRST and phase == 'present':
         expected = 6
@@ -96,16 +96,25 @@ def check_case(case):
     result_pixels = hashlib.sha256()
     gameplay = hashlib.sha256()
     storage = hashlib.sha256()
+    effects = BossPlayback((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DEFEAT)
     count = 0
     checkpoints = 4 * (CLEAR - FIRST + 1) + 3 * (LAST - CLEAR)
     with (run / 'trace.jsonl').open(encoding='ascii') as stream, \
             backing.open_storage(case, FIRST, checkpoints) as read_storage:
         h = strict_json(stream.readline())
         require(h['kind'] == 'header' and h['source'] == 'cpp' and h['ticks'] == settings['ticks'] == LAST
+                and h['schema'] == 'lezac.level1.scout.v1' and h['candidate_only'] is True
+                and h['phase_model'] == 'cpp-pre-actors-v2' and h['state_scope'] == 'level1-observations-v2'
+                and h['hud_completion_source'] == 'live-presentation-state-v1'
+                and (h['width'], h['height']) == (320, 200)
+                and all(h[k] == v for k, v in settings.items())
+                and h['asset_fnv1a64'] == {n: fnv1a64((campaign.ROOT / n).read_bytes()) for n in ASSETS}
                 and h['capture_from_tick'] == FIRST and h['route_fnv1a64'] == fnv1a64(route.read_bytes())
                 and h['actor_storage_mode'] == 'production-owned' and h['legacy_actor_seed_adapter'] is False
+                and h['damage_storage'] == 'retained-damage-v1'
                 and h['input_model'] == 'sdl-events-original-intro-wait-v1' and h['original_fidelity_claim'] is False,
                 'campaign replay header differs')
+        previous = None
         for tick in range(FIRST, LAST + 1):
             # Result screens continue to draw, but no longer run nonplayer updates.
             phases = (('input', 'present', 'after_nonplayers', 'post_update') if tick <= CLEAR
@@ -114,11 +123,16 @@ def check_case(case):
                 row = strict_json(stream.readline())
                 state = row['state']
                 require(row['kind'] == 'checkpoint' and (row['tick'], row['phase']) == (tick, phase)
+                        and (previous is None or row['seq'] == previous + 1)
+                        and row['time_ms'] == (tick - 1) * settings['step_us'] // 1000
+                        and ('damage_storage_hex' in row) == (phase in backing.PHASES)
                         and row['events'] == events.get(tick - 1, []) and state['level'] == 7
                         and state['player_count'] == 1, f'{tick} {phase}: campaign trace differs')
-                raw, _ = read_storage(row)
+                previous = row['seq']
+                raw, orders = read_storage(row)
                 check_live_segments(row, raw)
                 if tick <= CLEAR and phase in backing.PHASES:
+                    effects.observe(row, raw, orders)
                     projection = dict(campaign.projection(state), level=state['level'],
                                       width=state['dimensions'][0], height=state['dimensions'][1],
                                       collapse=len(state['collapse']), flags=row['hud_completion'])
@@ -138,6 +152,8 @@ def check_case(case):
                 count += 1
         footer = strict_json(stream.readline())
         require(footer['kind'] == 'complete' and footer['ticks'] == LAST and footer['frames'] == LAST - FIRST + 1
+                and footer['checkpoints'] == previous + 1 and footer['capture_from_tick'] == FIRST
+                and footer['candidate_only'] is True and footer['port_functionally_complete'] is False
                 and footer['retained_checkpoints'] == count and footer['events'] == sum(map(len, events.values()))
                 and footer['original_fidelity_claim'] is False and not stream.read(1), 'campaign footer differs')
     require(pixels.hexdigest() == DOS_RGB_SHA, 'Level 7 gameplay pixels differ from DOS')
@@ -145,7 +161,7 @@ def check_case(case):
     require(storage.hexdigest() == DOS_BACKING_SHA, 'Level 7 physical actor records differ from DOS')
     require(result_pixels.hexdigest() == CPP_RESULTS_SHA, 'C++ final score frames changed')
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                checkpoints=count, original_fidelity_claim=False)
+                checkpoints=count, effects=effects.finish(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':
@@ -154,6 +170,7 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     result = campaign.replay_checked(args.exe, args.out,
-            lambda exe, case: campaign.run_pinned_route(exe, case, ROUTE, ROUTE_SHA, first=FIRST, campaign=True),
+            lambda exe, case: campaign.run_pinned_route(exe, case, ROUTE, ROUTE_SHA,
+                                                        first=FIRST, campaign=True, damage_storage=True),
             check_case)
     print(json.dumps(result, sort_keys=True))

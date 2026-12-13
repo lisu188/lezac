@@ -239,6 +239,9 @@ protected:
     static int16_t playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom);
     std::vector<SharedActorEntry> sharedActorEntries() const;
     uint64_t sharedActorVisualKey(const SharedActorEntry& entry) const;
+    [[nodiscard]] const SpriteBank& actorSpriteBank() const noexcept {
+        return levelIndex_ == 6 ? altSprites_ : sprites_;
+    }
     lezac::gameplay::ActorSlots::Descriptor actorSpriteDescriptor(uint16_t sprite) const;
     void adoptUnorderedActors();
     uint64_t claimActorOrder();

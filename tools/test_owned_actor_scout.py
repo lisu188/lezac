@@ -220,6 +220,16 @@ class OwnedScoutTests(unittest.TestCase):
                 self.assertEqual((new/r["frame"]).read_bytes(),(old/r["frame"]).read_bytes())
         self.assertEqual(full, rows(old/"trace.jsonl"))
 
+        recorded, proc = self.replay("damage", 600, (*flags, "--damage-storage"), "--replay-campaign-scout", route)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual((recorded / "actor_storage.jsonl").read_bytes(), (new / "actor_storage.jsonl").read_bytes())
+        observed = rows(recorded / "trace.jsonl")
+        self.assertEqual(observed[0].pop("damage_storage"), "retained-damage-v1")
+        for r in observed:
+            if r.get("phase") in ("present", "post_update"):
+                self.assertEqual(len(bytes.fromhex(r.pop("damage_storage_hex"))), 21560)
+        self.assertEqual(observed, rows(new / "trace.jsonl"))
+
     def test_campaign_limits_do_not_extend_existing_modes(self):
         flags = ("--original-intro-wait","--result-reels")
         route = self.root / "long.route"
@@ -248,7 +258,9 @@ class OwnedScoutTests(unittest.TestCase):
             out,proc=self.replay(f"legacy-limit-{i}",20000,flags,command,route)
             self.assertNotEqual(proc.returncode,0)
             self.assertFalse(out.exists())
-        for i,args in enumerate(((),flags[:1],(*flags,"--result-typing"))):
+        for i,args in enumerate(((), flags[:1], (*flags, "--result-typing"),
+                                 (*flags, "--damage-storage", "--damage-storage"),
+                                 ("--original-intro-wait", "--damage-storage"))):
             out,proc=self.replay(f"campaign-flags-{i}",179,args,"--replay-campaign-scout")
             self.assertNotEqual(proc.returncode,0)
             self.assertFalse(out.exists())

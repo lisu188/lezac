@@ -62,7 +62,7 @@ def check_transients(state, ds, indices):
     require(expected == actual, f'transient playback differs: {fidelity.first_difference(expected, actual)}')
 
 
-def damage_projection(state, data, digest):
+def damage_segment(state, data):
     require(type(data) is str and len(data) == 2 * DAMAGE_SIZE, 'damage storage extent differs')
     raw = bytes.fromhex(data)
     require(raw.hex() == data, 'noncanonical damage storage')
@@ -72,16 +72,32 @@ def damage_projection(state, data, digest):
         ds[start:end] = raw[offset:offset + end - start]
         offset += end - start
     last = 199 + len(state['debris'])
-    require(last < 828, 'previously inactive startup slot entered the live bank')
+    require(last <= 1600 and len(state['flames']) <= 198 and len(state['collapse']) <= 250,
+            'invalid damage storage counts')
+    struct.pack_into('<H', ds, 0x2076, len(state['flames']))
+    struct.pack_into('<HH', ds, 0x207e, last, len(state['collapse']))
+    flames.compare(state, flames.native_flames(ds))
+    return ds
+
+
+def damage_projection(state, data, digest):
+    ds = damage_segment(state, data)
+    require(199 + len(state['debris']) < 828, 'previously inactive startup slot entered the live bank')
     # Slot 828 contains six pre-game bytes in the observer launch and zeroes in
     # the App. Check the App separately; never insert observer data into it.
     require(ds[0x4428:0x442e] == bytes(6), 'unowned startup bytes changed')
-    struct.pack_into('<H', ds, 0x2076, len(state['flames']))
-    struct.pack_into('<HH', ds, 0x207e, last, len(state['collapse']))
     digest.update(ds[0x2076:0x2078] + ds[0x207e:0x2082])
     digest.update(ds[0x209e:0x4428] + ds[0x442e:0x6569] + ds[0x6620:0x74c6] + ds[0x78d6:0x799d])
-    flames.compare(state, flames.native_flames(ds))
     return ds
+
+
+def observe_actors(ds, physical, orders, where):
+    require(len(physical) == 1612, 'invalid actor backing size')
+    ds[0x1b88:0x2048] = physical[:1216]
+    ds[0xc21e:0xc326] = physical[1216:1480]
+    ds[0x208d], ds[0xc496] = physical[-4:-2]
+    require([kind for _, kind in orders] == [ds[0x1bd4 + i * 38] for i in range(ds[0x208d])],
+            f'{where}: typed actor order differs')
 
 
 def compare_state(state, expected):
@@ -107,11 +123,7 @@ def check_case(case):
         # Reuse the native field decoders on the observed C++ bytes. Both raw
         # streams are checked against DOS hashes independently of the decoders.
         ds = damage_projection(state, row['damage_storage_hex'], damage)
-        ds[0x1b88:0x2048] = physical[:1216]
-        ds[0xc21e:0xc326] = physical[1216:1480]
-        ds[0x208d], ds[0xc496] = physical[-4:-2]
-        require([kind for _, kind in orders] == [ds[0x1bd4 + i * 38] for i in range(ds[0x208d])],
-                f'{where}: typed actor order differs')
+        observe_actors(ds, physical, orders, where)
         bombs.compare(state, bombs.native_bombs(ds))
         check_transients(state, ds, indices)
         for key in counts:

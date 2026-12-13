@@ -739,9 +739,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   [Level 6 Super effects](natural_level6_flash.md#super-playback) and
   [Level 7 campaign](natural_campaign_clear.md#boss-effect-playback) now bind
   all four inventory types to observed sprite descriptors, typed effects
-  and complete frames on specific routes. The Level 6 audit separates six
-  inactive startup bytes until the first observed reuse. Other routes, all
-  chain reactions and writes between samples remain unverified.
+  and complete frames on specific routes. The [Level 6 recorder placement
+  control](natural_level6_flash.md#slot-828) checks raw damage storage before,
+  during and after slot reuse without masking startup bytes. Other routes,
+  all chain reactions and writes between samples remain unverified.
   The [natural fragment
   comparison](natural_fragment_playback.md) checks 5,322 visits including
   four same-tick restarts, two fragile terminals and eight ordinary removals.

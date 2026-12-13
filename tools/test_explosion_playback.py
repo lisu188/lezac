@@ -1,13 +1,28 @@
 """Negative controls for transient animation and retained damage storage."""
 import copy
 import hashlib
+import struct
 import unittest
 
+import audit_explosion_capture as audit
 import natural_explosion_playback as blast
 from level1_fidelity import EvidenceError
 
 
 class PlaybackTests(unittest.TestCase):
+    def test_capture_pairing(self):
+        self.assertEqual(len(audit.CAPTURES), 5)
+        for stream, (peers, placement) in audit.CAPTURES.items():
+            self.assertEqual(audit.identify(stream, peers), placement)
+            for other, (different, _) in audit.CAPTURES.items():
+                if stream != other:
+                    with self.subTest(stream=stream, other=other), self.assertRaises(EvidenceError):
+                        audit.identify(stream, different)
+        with self.assertRaises(EvidenceError):
+            audit.identify('0' * 64, '0' * 64)
+        self.assertEqual(audit.RELOCATED.damage_sha, blast.DAMAGE_SHA)
+        self.assertNotEqual(audit.LEGACY.damage_sha, blast.DAMAGE_SHA)
+
     def test_animation(self):
         bank = (blast.route.ROOT / 'BOMOMIMK.SPR').read_bytes()
         indices = blast.sprite_indices(bank)
@@ -53,12 +68,17 @@ class PlaybackTests(unittest.TestCase):
 
         baseline = bytearray(blast.DAMAGE_SIZE)
         clean = digest(baseline)
+        # The hash must include even the six required zero bytes, in place.
+        self.assertEqual(len(baseline), 21560)
+        bounds = struct.pack('<HHH', 0, 199, 0)
+        self.assertEqual(clean, hashlib.sha256(bounds + baseline).digest())
         for offset in (2, 198*11, 199*11, 0x4427-0x209e, 0x442e-0x209e, 0x6568-0x209e,
                        0x6569-0x209e, len(baseline)-200, len(baseline)-1):
             changed = baseline.copy()
             changed[offset] = 1
             with self.subTest(offset=offset):
                 self.assertNotEqual(clean, digest(changed))
+                self.assertEqual(digest(changed), hashlib.sha256(bounds + changed).digest())
         for address in range(0x4428, 0x442e):
             changed = baseline.copy()
             changed[address-0x209e] = 1

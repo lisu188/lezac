@@ -19,7 +19,8 @@ from original_capture_contract import read_canonical_assets
 require = fidelity.require
 # Independent DOS streams, in present/post-update order. See natural_explosion_playback.md.
 ACTORS_SHA = 'afee6e94d628a22bb6d0fc688a1fa2499318ac7fc59187b68d4b490aa651dcde'
-DAMAGE_SHA = '832d017704706695ac4c6ab3ff0b6dc23f965db7d234045aa51b63bc9282517d'
+# Recorder with DX=0600: all three bound words and all banks, including slot 828.
+DAMAGE_SHA = '1a764e64b868b092b69cdc3d93ed8ccc4443e4fcf8cf664ac83e3ff352017e7e'
 BANKS = ((0x209e, 0x6569), (0x6620, 0x74c6), (0x78d6, 0x799d))
 DAMAGE_SIZE = sum(end - start for start, end in BANKS)
 
@@ -83,11 +84,11 @@ def damage_segment(state, data):
 def damage_projection(state, data, digest):
     ds = damage_segment(state, data)
     require(199 + len(state['debris']) < 828, 'previously inactive startup slot entered the live bank')
-    # Slot 828 contains six pre-game bytes in the observer launch and zeroes in
-    # the App. Check the App separately; never insert observer data into it.
+    # Still fail if that slot becomes live or inherits the older recorder's stack.
     require(ds[0x4428:0x442e] == bytes(6), 'unowned startup bytes changed')
     digest.update(ds[0x2076:0x2078] + ds[0x207e:0x2082])
-    digest.update(ds[0x209e:0x4428] + ds[0x442e:0x6569] + ds[0x6620:0x74c6] + ds[0x78d6:0x799d])
+    for start, end in BANKS:
+        digest.update(ds[start:end])
     return ds
 
 
@@ -135,7 +136,9 @@ def check_case(case):
     require(actors.hexdigest() == ACTORS_SHA, 'Level 2 actor or visual backing differs from DOS')
     require(damage.hexdigest() == DAMAGE_SHA, 'Level 2 damage backing differs from DOS')
     require(counts == dict(bombs=158, flames=272, transients=374), 'blast sample totals differ')
-    return dict(result, **counts, startup_bytes_different_per_boundary=6, original_fidelity_claim=False)
+    return dict(result, **counts, damage_bytes_per_boundary=6 + DAMAGE_SIZE,
+                startup_bytes_different_per_boundary=0, legacy_startup_bytes_different_per_boundary=6,
+                original_fidelity_claim=False)
 
 
 def replay(exe, out):

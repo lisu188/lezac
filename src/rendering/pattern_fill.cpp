@@ -1,22 +1,9 @@
 #include "rendering/pattern_fill.hpp"
+#include "core/scaled_sine.hpp"
 #include <algorithm>
-#include <array>
 #include <stdexcept>
 
 namespace lezac::rendering {
-namespace {
-// Trunc(8 * original Real48 sine table at DS:7bda), including its 6.28 period.
-constexpr std::array<int8_t, 128> rowWave{
-    0,0,0,1,1,1,2,2,3,3,3,4,4,4,5,5,
-    5,5,6,6,6,6,7,7,7,7,7,7,7,7,7,7,
-    7,7,7,7,7,7,7,7,7,7,7,6,6,6,6,5,
-    5,5,5,4,4,4,3,3,3,2,2,1,1,1,0,0,
-    0,0,0,-1,-1,-1,-2,-2,-3,-3,-3,-4,-4,-4,-5,-5,
-    -5,-5,-6,-6,-6,-6,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,
-    -7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-7,-6,-6,-6,-6,-5,
-    -5,-5,-5,-4,-4,-4,-3,-3,-3,-2,-2,-1,-1,-1,0,0};
-}
-
 void PatternFill::begin(const ui::LevelIntroPattern& pattern) {
     if (pattern.horizontalStep < 1 || pattern.horizontalStep > 80 ||
         pattern.verticalStep < 1 || pattern.verticalStep > 80)
@@ -41,7 +28,7 @@ void PatternFill::step(Canvas& canvas) {
             cursor_.stage = at % kScreenW == 0 ? PatternFillStage::Vertical : PatternFillStage::Write;
             break;
         case PatternFillStage::Vertical:
-            addFraction(pattern_.verticalStep + rowWave[(at * 3 / 100) % rowWave.size()]);
+            addFraction(pattern_.verticalStep + core::scaledSine(static_cast<unsigned>(at * 3 / 100), 8));
             cursor_.stage = PatternFillStage::Write;
             break;
         case PatternFillStage::Write: {

@@ -1,10 +1,13 @@
 #include "core/boss_links.hpp"
+#include "gameplay/boss_motion_link.hpp"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <span>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -118,6 +121,55 @@ void compareTrace(DosGetTimeRegisters actual,DosGetTimeRegisters expected,uint32
         throw std::runtime_error("Link instruction register trace differs");
     }
 }
+using Link = lezac::gameplay::detail::BossMotionLink;
+
+void checkGameplayLinks(const Memory& initial, const Memory& expected, unsigned count) {
+    const auto position = [&](uint8_t visual) -> std::optional<Link::Position> {
+        const auto at = 0x1aa20u + 0xc21eu + 8u * visual;
+        return Link::Position{static_cast<int16_t>(initial.word(at)),
+                              static_cast<int16_t>(initial.word(at + 2))};
+    };
+    for (unsigned index = 1; index <= count; ++index) {
+        const auto at = 0x1aa20u + 0x79eau + 16u * index;
+        auto link = Link::fromPacked(std::span<const uint8_t, 16>(initial.bytes.data() + at, 16));
+        require(link.outX == static_cast<int16_t>(initial.word(at + 11)) &&
+                link.outY == static_cast<int16_t>(initial.word(at + 13)), "Link initial output differs");
+        link.update(position);
+        require(link.phase == expected.bytes[at + 6] &&
+                link.outX == static_cast<int16_t>(expected.word(at + 11)) &&
+                link.outY == static_cast<int16_t>(expected.word(at + 13)), "Gameplay link differs from DOS");
+    }
+}
+
+void checkOrbitDomain() {
+    // FNV-1a of original signed X,Y words, little endian, radius then phase.
+    uint64_t digest = 14695981039346656037ull;
+    unsigned horizontal = 0;
+    for (unsigned radius = 0; radius < 256; ++radius) {
+        Link link;
+        link.mode = 0xff;
+        link.gain = 3;
+        link.selfVisual = 255;
+        link.radiusX = link.radiusY = static_cast<uint8_t>(radius);
+        for (unsigned phase = 0; phase < 128; ++phase) {
+            link.phase = static_cast<uint8_t>(phase - link.gain);
+            link.update([](uint8_t visual) -> std::optional<Link::Position> {
+                require(visual == 0, "Orbit unexpectedly read self visual");
+                return Link::Position{0, 0};
+            });
+            require(link.phase == phase, "Orbit phase did not wrap");
+            horizontal += link.outX != 0;
+            for (const int16_t value : {link.outX, link.outY}) {
+                for (unsigned shift : {0u, 8u}) {
+                    digest ^= static_cast<uint8_t>(static_cast<uint16_t>(value) >> shift);
+                    digest *= 1099511628211ull;
+                }
+            }
+        }
+    }
+    require(horizontal == 31822 && digest == 0xd48e8390664ba425ull, "Orbit radius/phase sweep differs from DOS");
+}
+
 void replay(const char* path,const char* root) {
     Reader input{read(path)};
     const auto image=relocated(root);
@@ -147,6 +199,7 @@ void replay(const char* path,const char* root) {
         const auto initial=initialMemory(sample,image,sine);
         auto expected=initial;
         for (const auto& write : sample.writes) expected.store(write.address,write.value,write.size);
+        if (sample.profile[13] == 0) checkGameplayLinks(initial, expected, sample.profile[0]);
         for (unsigned variant=0;variant<4;++variant) {
             auto memory=initial;
             const auto bus=memory.bus();
@@ -179,6 +232,7 @@ void replay(const char* path,const char* root) {
         << " actual_app_integration=0 full_frame_claim=0 whole_game_parity=0\n";
 }
 void unit() {
+    checkOrbitDomain();
     DosGetTimeRegisters registers;
     registers.cs=0x1000;registers.ds=0x1aa2;registers.ss=0x7000;
     registers.sp=0x3fde;registers.bp=0x3ffe;registers.ip=0x432a;

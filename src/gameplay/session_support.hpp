@@ -3,6 +3,7 @@
 #include "rendering/game_renderer.hpp"
 #include "gameplay/actor_models.hpp"
 #include "gameplay/actor_slots.hpp"
+#include "gameplay/boss_motion_link.hpp"
 #include "gameplay/collapse_seed.hpp"
 #include "gameplay/falling_fragment.hpp"
 #include "gameplay/jolly_cloud_rain.hpp"
@@ -479,27 +480,6 @@ struct SpawnerState {
     uint8_t cooldown = 0;
 
     bool operator==(const SpawnerState&) const = default;
-};
-
-// Semantic view of one 16-byte DS:0x79EA motion-link entry from GRAN.MST.
-// mode != 0xff: spring/follow (out = (target - self + off) * gain, plus a
-// per-axis velocity pull-back of `mode`); mode == 0xff: vertical oscillation
-// about the target, with a 128-step phase advanced by `gain`.
-struct BossMotionLink {
-    uint8_t targetVisual = 0;
-    uint8_t selfVisual = 0;
-    uint8_t gain = 0;
-    uint8_t mode = 0;
-    uint8_t radiusX = 0;
-    uint8_t radiusY = 0;
-    uint8_t phase = 0;
-    int16_t offX = 0;
-    int16_t offY = 0;
-    int16_t outX = 0;
-    int16_t outY = 0;
-    int8_t biasY = 0;
-
-    bool operator==(const BossMotionLink&) const = default;
 };
 
 // Facing anim-set pair table recovered from the shipped data segment

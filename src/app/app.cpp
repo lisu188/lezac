@@ -22701,8 +22701,7 @@ public:
             throw std::runtime_error("boss lockstep evidence lacks RNG firings");
         }
 
-        // 4. Orbit links, replayed through the port's own sine table so the
-        // table scale, the amplitude source and the truncation are all pinned.
+        // 4. Replay the vertical component against the Pascal startup samples.
         if (req("orbit_horizontal_term") != "none" ||
             req("orbit_rounding") != "trunc_toward_zero" ||
             req("orbit_anchor_lag_ticks") != "1") {
@@ -22721,8 +22720,8 @@ public:
                 throw std::runtime_error("boss lockstep orbit link is incomplete");
             }
             for (size_t phase = 0; phase < orbit.phaseDy.size(); ++phase) {
-                const int replay =
-                    static_cast<int>(bossSinTable_[phase] * orbit.radiusY);
+                const int replay = lezac::core::scaledSine(static_cast<unsigned>(phase),
+                                                           static_cast<uint8_t>(orbit.radiusY));
                 if (orbit.phaseDy[phase] - replay != orbit.phaseDy[0]) {
                     throw std::runtime_error("boss lockstep orbit phase curve mismatch");
                 }
@@ -22810,8 +22809,8 @@ public:
 
         // 6. Single-phase replay for orbit links: drive updateBossLinks() itself
         // at every one of the 128 phases and require its output to equal the
-        // original's. Reintroducing the cosine x-term or round-to-nearest
-        // fails here, which stage 4 alone would not catch.
+        // original's. The shipped radius of one truncates the X term to zero
+        // at every phase, including the two peaks of the 6.28-period table.
         int liveOrbitPhases = 0;
         for (const auto& entry : orbits) {
             const OrbitLink& orbit = entry.second;
@@ -22825,7 +22824,7 @@ public:
             if (!live) {
                 throw std::runtime_error("boss lockstep found no port orbit link for the captured one");
             }
-            if (live->offX != orbit.offX || live->radiusY != orbit.radiusY ||
+            if (live->radiusX != 1 || live->offX != orbit.offX || live->radiusY != orbit.radiusY ||
                 live->gain != orbit.gain) {
                 throw std::runtime_error("boss lockstep orbit link parameters differ from the original");
             }
@@ -29237,7 +29236,6 @@ private:
     decltype(gameplayReplay_.fixture().spawnerStorage_)& spawnerStorage_ = gameplayReplay_.fixture().spawnerStorage_;
     decltype(gameplayReplay_.fixture().monsters_)& monsters_ = gameplayReplay_.fixture().monsters_;
     decltype(gameplayReplay_.fixture().bossLinks_)& bossLinks_ = gameplayReplay_.fixture().bossLinks_;
-    decltype(gameplayReplay_.fixture().bossSinTable_)& bossSinTable_ = gameplayReplay_.fixture().bossSinTable_;
     decltype(gameplayReplay_.fixture().bossPresent_)& bossPresent_ = gameplayReplay_.fixture().bossPresent_;
     decltype(gameplayReplay_.fixture().bossDefeated_)& bossDefeated_ = gameplayReplay_.fixture().bossDefeated_;
     decltype(gameplayReplay_.fixture().bonusDrops_)& bonusDrops_ = gameplayReplay_.fixture().bonusDrops_;

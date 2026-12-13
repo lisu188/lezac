@@ -57,6 +57,7 @@ public:
     using GameplayOperations::clearSoundLatch;
     using GameplayOperations::collectObjectiveTiles;
     using GameplayOperations::collides;
+    using GameplayOperations::consumeActorObject;
     using GameplayOperations::consumeBombObjectTile;
     using GameplayOperations::consumeMonsterObjectTiles;
     using GameplayOperations::conversionBackup;

@@ -14,7 +14,7 @@
 #include "gameplay/collapse_rectangle.hpp"
 #include "gameplay/collapse_removal.hpp"
 #include "gameplay/initial_damage_data.hpp"
-#include "gameplay/monster_damage.hpp"
+#include "gameplay/actor_object.hpp"
 #include "gameplay/monster_spawners.hpp"
 #include "gameplay/player_start.hpp"
 #include "ui/models.hpp"

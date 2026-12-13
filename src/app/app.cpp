@@ -3,6 +3,7 @@
 #include "diagnostics/frame_inspector.hpp"
 #include "diagnostics/actor_steering_fixture.hpp"
 #include "diagnostics/actor_terrain_fixture.hpp"
+#include "diagnostics/player_pickup_fixture.hpp"
 #include "diagnostics/nonplayer_motion_fixture.hpp"
 #include "core/actor_motion_prefix.hpp"
 #include "diagnostics/survivor_viewport_fixture.hpp"
@@ -25,7 +26,7 @@
 #include "gameplay/collapse_rectangle.hpp"
 #include "gameplay/collapse_removal.hpp"
 #include "gameplay/initial_damage_data.hpp"
-#include "gameplay/monster_damage.hpp"
+#include "gameplay/actor_object.hpp"
 #include "gameplay/monster_spawners.hpp"
 #include "gameplay/player_start.hpp"
 #include "ui/models.hpp"
@@ -26117,6 +26118,20 @@ public:
                   << " legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0 menu_bank=1\n";
     }
 
+    void debugPlayerPickupWindow(const std::filesystem::path& outputPath) {
+        load(); initSdl(); legacyActorSeedsEnabled_ = false;
+        playerCount_ = 2; resetLevel(0); ui_.setMenu(false);
+        const auto bytes = lezac::diagnostics::playerPickupWindow(gameplayReplay_, sound_);
+        if (!outputPath.empty()) {
+            std::ofstream output(outputPath, std::ios::binary);
+            output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            output.close();
+            if (!output) throw std::runtime_error("Cannot write player pickup projection");
+        }
+        std::cout << "player_pickup_window=ok sweep=2048 live=11 bytes=" << bytes.size()
+                  << " legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0\n";
+    }
+
     void debugPlayerTerrainScratch(const std::filesystem::path& outputPath = {}) {
         load(); initSdl(); legacyActorSeedsEnabled_ = false;
         playerCount_ = 2; resetLevel(0); ui_.setMenu(false);
@@ -29841,7 +29856,8 @@ void initSdl() {
 
     void initializePickupTailAnimation() { return gameplayReplay_.initializePickupTailAnimation(); }
 
-    void collectObjectiveTiles(const Player& player, uint8_t playerIndex, int originX, int originY) { return gameplayReplay_.collectObjectiveTiles(player, playerIndex, originX, originY); }
+    void collectObjectiveTiles(uint16_t origin, uint8_t playerIndex, int originX, int originY) { return gameplayReplay_.collectObjectiveTiles(origin, playerIndex, originX, originY); }
+    lezac::gameplay::ActorObjectConsumption consumeActorObject(uint16_t cell) { return gameplayReplay_.consumeActorObject(cell); }
 
     bool activatePortal(int& x, int& y, bool down) { return gameplayReplay_.activatePortal(x, y, down); }
     bool travelFromTile(int& x, int& y, const lezac::gameplay::ActorTerrainWindow& terrain) { return gameplayReplay_.travelFromTile(x, y, terrain); }
@@ -30906,6 +30922,10 @@ int lezac::app::runApplication(int argc, char** argv) {
         }
         if (argc == 2 && std::string(argv[1]) == "--debug-link-alias-ownership") {
             app.debugLinkAliasOwnership();
+            return 0;
+        }
+        if ((argc == 2 || argc == 3) && std::string(argv[1]) == "--debug-player-pickup-window") {
+            app.debugPlayerPickupWindow(argc == 3 ? std::filesystem::path(argv[2]) : std::filesystem::path{});
             return 0;
         }
         if ((argc == 2 || argc == 3) && std::string(argv[1]) == "--debug-player-terrain-scratch") {

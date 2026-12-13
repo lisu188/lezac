@@ -768,6 +768,11 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "^link_alias_ownership=ok widths=20 losses=6 hud_cases=5120 phase_gates=4 legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0 menu_bank=1")
+    add_test(NAME player_pickup_window_app COMMAND lezac_cpp --debug-player-pickup-window)
+    set_tests_properties(player_pickup_window_app PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "^player_pickup_window=ok sweep=2048 live=11 bytes=83485 legacy_adapter=0 seeded=1 natural_route=0 whole_game_claim=0")
     add_test(NAME player_terrain_scratch_app COMMAND lezac_cpp --debug-player-terrain-scratch)
     set_tests_properties(player_terrain_scratch_app PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

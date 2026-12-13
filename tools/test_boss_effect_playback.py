@@ -126,32 +126,54 @@ class Level6EffectTests(unittest.TestCase):
             with self.assertRaises(EvidenceError):
                 flash.motion_context(dict(state, **override))
 
-    def test_inactive_slot_is_not_app_state(self):
-        for original in (False, True):
+    def test_slot_before_first_use(self):
+        for legacy in (False, True):
             ds = bytearray(65536)
             struct.pack_into('<H', ds, 0x207e, 820)
-            if original:
+            if legacy:
                 ds[0x4428:0x442e] = bytes.fromhex('0d0192010272')
-            self.assertTrue(flash.check_reuse(ds, 21005, 'present', original=original))
+            self.assertTrue(flash.check_reuse(ds, 21005, 'present', legacy=legacy))
+            for address in range(0x4427, 0x4432):
+                bad = ds.copy()
+                bad[address] ^= 1
+                with self.subTest(address=address, legacy=legacy), self.assertRaisesRegex(EvidenceError, 'inactive'):
+                    flash.check_reuse(bad, 21005, 'present', legacy=legacy)
             with self.assertRaisesRegex(EvidenceError, 'inactive'):
-                flash.check_reuse(ds, 21005, 'present', original=not original)
+                flash.check_reuse(ds, 21005, 'present', legacy=not legacy)
             with self.assertRaisesRegex(EvidenceError, 'first'):
-                flash.check_reuse(ds, 21005, 'post_update', original=original)
+                flash.check_reuse(ds, 21005, 'post_update', legacy=legacy)
             struct.pack_into('<H', ds, 0x207e, 828)
             with self.assertRaisesRegex(EvidenceError, 'early'):
-                flash.check_reuse(ds, 21004, 'post_update', original=original)
+                flash.check_reuse(ds, 21004, 'post_update', legacy=legacy)
 
     def test_first_write_replaces_entire_slot(self):
         ds = bytearray(65536)
         struct.pack_into('<H', ds, 0x207e, 835)
         ds[0x4427:0x4432] = bytes.fromhex('2d1d55c103e503e5014700')
-        for original in (False, True):
-            self.assertFalse(flash.check_reuse(ds, 21005, 'post_update', original=original))
+        for legacy in (False, True):
+            self.assertFalse(flash.check_reuse(ds, 21005, 'post_update', legacy=legacy))
             for address in range(0x4427, 0x4432):
                 bad = ds.copy()
                 bad[address] ^= 1
                 with self.subTest(address=address), self.assertRaisesRegex(EvidenceError, 'first'):
-                    flash.check_reuse(bad, 21005, 'post_update', original=original)
+                    flash.check_reuse(bad, 21005, 'post_update', legacy=legacy)
+
+    def test_retired_slot_remains_in_storage(self):
+        ds = bytearray(65536)
+        ds[0x4427:0x4432] = bytes.fromhex('51137dc100010000004900')
+        for tick, phase, bound in ((21006, 'present', 835), (21241, 'present', 836),
+                                   (21241, 'post_update', 824), (21389, 'post_update', 351)):
+            struct.pack_into('<H', ds, 0x207e, bound)
+            self.assertFalse(flash.check_reuse(ds, tick, phase, legacy=False))
+            struct.pack_into('<H', ds, 0x207e, 827 if phase == 'present' else 828)
+            with self.assertRaises(EvidenceError):
+                flash.check_reuse(ds, tick, phase, legacy=False)
+        struct.pack_into('<H', ds, 0x207e, 351)
+        for address in range(0x4427, 0x4432):
+            bad = ds.copy()
+            bad[address] ^= 1
+            with self.subTest(address=address), self.assertRaisesRegex(EvidenceError, 'tail'):
+                flash.check_reuse(bad, 21389, 'post_update', legacy=True)
 
     def test_inventory_layout(self):
         players = [dict(inventory=[200, 6, 5, 2, 3]), dict(inventory=[200, 20, 6, 0, 0])]

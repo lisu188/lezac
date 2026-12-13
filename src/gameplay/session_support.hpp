@@ -255,12 +255,6 @@ constexpr int8_t kDebrisGravityStep = 4;           // 4AAA add vy,4
 // 4CFF equality check after the byte increment: clear the map flag and erase
 // the live record at 100. Stale tail bytes are not cleared by the original.
 constexpr uint8_t kDebrisRestRetireTicks = 0x64;
-constexpr uint8_t kDebrisShatterFrame = 0x76;      // 49B0/4B16 first shatter frame
-constexpr uint8_t kDebrisShatterLastStep = 0x79;   // 49DC terminal-frame trigger
-constexpr uint8_t kDebrisTerminalBase = 0x6b;      // 49EF add ax,0x6b (+Random(5))
-constexpr uint8_t kDebrisDissolveByte = 0xff;      // 49F7 terminal / 4A23 consume
-constexpr uint16_t kDebrisFragileWordFloor = 0xffbc;  // 49A4/49E2 cmp fw,0xffbc (ja)
-constexpr int8_t kDebrisLandingShatterVyGate = 0x3c;  // 4AED cmp vy,0x3c (jle skips)
 constexpr uint16_t kDebrisAutoShatterSoundCursor = 0x27;   // 49BD, priority 5 (49C3)
 constexpr uint8_t kDebrisAutoShatterSoundPriority = 5;
 constexpr uint16_t kDebrisLandingShatterSoundCursor = 0x21;  // 4B2C, priority 2 (4B27)

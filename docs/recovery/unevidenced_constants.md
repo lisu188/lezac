@@ -66,8 +66,10 @@ That distinction should be stated wherever such a pin is registered.
   The [controlled live-frame phase regression](debris_frame_phase_20261103.md)
   now checks the App's real counter-before-debris ordering, including rollover.
   Its separate original counter/updater calls do not execute the intervening
-  original frame work or establish natural clock equivalence, so this entry
-  remains open.
+  original frame work. A [two-player route](natural_fragment_playback.md)
+  directly observes 14 eligible landings across Levels 1 and 2, including
+  four restarts and two failed phase tests. This does not cover every game
+  flow, so the entry remains open.
 
 ## Deliberately not listed
 

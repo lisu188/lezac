@@ -1,11 +1,20 @@
 #pragma once
 
+#include "core/random.hpp"
 #include "resources/levels.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace lezac::gameplay {
+
+constexpr uint8_t kDebrisShatterFrame = 0x76;      // 49B0/4B16 first shatter frame
+constexpr uint8_t kDebrisShatterLastStep = 0x79;   // 49DC terminal-frame trigger
+constexpr uint8_t kDebrisTerminalBase = 0x6b;      // 49EF add ax,0x6b (+Random(5))
+constexpr uint8_t kDebrisDissolveByte = 0xff;      // 49F7 terminal / 4A23 consume
+constexpr uint16_t kDebrisFragileWordFloor = 0xffbc;  // 49A4/49E2 cmp fw,0xffbc (ja)
+constexpr int8_t kDebrisLandingShatterVyGate = 0x3c;  // 4AED cmp vy,0x3c (jle skips)
 
 // Original 11-byte falling record at DS:2093 + 11*slot, slots 200..1600.
 struct DebrisRecord {
@@ -20,7 +29,49 @@ struct DebrisRecord {
     uint8_t aux = 0;           // +A u8: bit 7 = cascade spawned by this move
 
     bool operator==(const DebrisRecord&) const = default;
+
+    [[nodiscard]] constexpr bool startsShattering() const {
+        return flaggedWord > kDebrisFragileWordFloor && lookup <= 0x66;
+    }
+
+    // 49D1..4A09: the terminal sentinel is replaced before the map write.
+    constexpr void advanceShatter(uint32_t& seed) {
+        if (lookup < kDebrisShatterFrame) return;
+        ++lookup;
+        if (lookup != kDebrisShatterLastStep) return;
+        if (flaggedWord > kDebrisFragileWordFloor) {
+            core::TurboRandom random(seed);
+            lookup = static_cast<uint8_t>(random.range(kDebrisTerminalBase, 5));
+            seed = random.seed();
+        } else {
+            lookup = kDebrisDissolveByte;
+        }
+    }
+
+    [[nodiscard]] constexpr bool checksLanding(int vy) const {
+        return vy > kDebrisLandingShatterVyGate && lookup > 0x66;
+    }
+
+    // 4AFA..4B0B: truncate the sum before taking the unsigned remainder.
+    [[nodiscard]] static constexpr bool landingPhase(uint32_t frame, uint16_t slot) {
+        return static_cast<uint16_t>(frame + slot) % 6u > 2u;
+    }
 };
+
+enum class FragmentPhase : uint8_t { Load, Advance, Selected, Stamped, Removed, Landing, Restart, Move };
+
+struct FragmentObservation {
+    FragmentPhase phase;
+    uint16_t frame, slot, bound;
+    int cell;
+    uint16_t word;
+    uint8_t glyph, tile, below;
+    uint16_t mapWord;
+    int vx, subX, vy, subY;
+    uint32_t seed;
+};
+
+using FragmentObserver = std::function<void(const FragmentObservation&)>;
 
 template <typename Records, typename ReadWord, typename ReadObject, typename WriteWord>
 inline bool seedFallingFragmentPhysical(Records& records, size_t cell,

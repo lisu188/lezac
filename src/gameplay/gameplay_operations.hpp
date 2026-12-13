@@ -17,6 +17,7 @@ struct GameplayServices {
     rendering::ViewportLayout& viewport;
     int& viewWidth;
     int& configuredPlayers;
+    FragmentObserver& fragmentObserver;
     std::function<uint32_t()> milliseconds;
     std::function<void()> flushMenuKeys;
     std::function<void()>& present;

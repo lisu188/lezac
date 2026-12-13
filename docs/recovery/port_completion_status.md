@@ -742,6 +742,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   and complete frames on specific routes. The Level 6 audit separates six
   inactive startup bytes until the first observed reuse. Other routes, all
   chain reactions and writes between samples remain unverified.
+  The [natural fragment
+  comparison](natural_fragment_playback.md) checks 5,322 visits including
+  four same-tick restarts, two fragile terminals and eight ordinary removals.
+  This does not establish explosion and collapse playback on other routes.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
   recovered.** The terrain-contact core is now the original's: a 2x2 tile-cell

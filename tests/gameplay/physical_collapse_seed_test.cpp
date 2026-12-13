@@ -43,9 +43,33 @@ int main() {
             require(crossing.cells == std::vector<size_t>({1979, 1980}));
             require(read(1979) == 0x8012 && read(1980) == 0x8012);
             require(lezac::gameplay::seedCollapseWordGroupPhysical(0, 2013, read, write).cells.empty());
+            // A pair crossing byte 0xfffe has a nonzero perimeter on both
+            // sides of the physical segment boundary.
+            for (int row = -1; row <= 1; ++row)
+                for (int col = -2; col <= 1; ++col)
+                    write(static_cast<uint16_t>((row * 60 + col) & 0x7fff), 0x1234);
+            write(32767, 0);
+            write(0, 0);
+            const auto pair = lezac::gameplay::seedCollapseWordGroupPhysical(60, 65535, read, write);
+            require(pair.cells == std::vector<size_t>({32767, 0}));
+            require(pair.firstOffsetBytes == 65534 && pair.lastOffsetBytes == 0);
+            require(read(32767) == 0x8000 && read(0) == 0x8000);
         }
         std::vector<uint16_t> logical(1980);
         require(lezac::gameplay::seedCollapseWordGroup(logical, 60, 2013).cells.empty());
+        require(lezac::gameplay::seedCollapseWordGroup(logical, 60, 120).cells.empty());
+        const auto noWrite = [](uint16_t, uint16_t) { throw std::runtime_error("unbounded seed wrote a word"); };
+        for (auto width : {1, 60, 64}) {
+            const auto emptyPlane = [](uint16_t) -> uint16_t { return 0; };
+            require(lezac::gameplay::seedCollapseWordGroupPhysical(width, 120, emptyPlane, noWrite).cells.empty());
+        }
+        // Right edge 0x7ffe admits every signed even DI. No partial marking.
+        const auto lastColumn = [](uint16_t cell) -> uint16_t { return cell == 16383 ? 0 : 1; };
+        require(lezac::gameplay::seedCollapseWordGroupPhysical(60, 16383, lastColumn, noWrite).cells.empty());
+        // With a stride of 120, 0x7ff8 is the greatest signed offset
+        // reachable in its row cycle, even though no DI reaches 0x7ffe.
+        const auto lastRow = [](uint16_t cell) -> uint16_t { return cell == 16380 ? 0 : 1; };
+        require(lezac::gameplay::seedCollapseWordGroupPhysical(60, 16380, lastRow, noWrite).cells.empty());
         for (const size_t seed : {size_t{32768}, size_t{65535}, size_t{65536}}) {
             std::vector<uint16_t> wide(seed + 1);
             const size_t alias = seed & 0x7fff;

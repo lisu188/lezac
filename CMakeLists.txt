@@ -228,7 +228,7 @@ if(BUILD_TESTING)
     set_tests_properties(hud_palette_tail_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
-        PASS_REGULAR_EXPRESSION "hud_palette_tail=ok cases=1536 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "hud_palette_tail=ok cases=2304 natural_gameplay=0")
     add_test(NAME flame_physical_planes_original COMMAND lezac_gameplay_api_test --flame-planes)
     set_tests_properties(flame_physical_planes_original PROPERTIES
         PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=32 natural_gameplay=0")
@@ -7444,6 +7444,7 @@ if(BUILD_TESTING)
         collapse_physical_seed_original PROPERTIES TIMEOUT 180
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy;PYTHONDONTWRITEBYTECODE=1")
     set_tests_properties(collapse_physical_seed_unit PROPERTIES
+        TIMEOUT 10
         PASS_REGULAR_EXPRESSION "^physical_collapse_seed=ok layouts=2 wrapped=1 crossing=1 logical_adapter=1")
     set_tests_properties(collapse_physical_seed_original PROPERTIES
         PASS_REGULAR_EXPRESSION "^collapse_physical_seed_original=ok scenes=12 compared_bytes=1893552 masks=0 production_app=1 natural_route=0 whole_game_claim=0")

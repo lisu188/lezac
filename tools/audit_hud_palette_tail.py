@@ -30,14 +30,19 @@ def initial(image, mode, value):
     put(0x1afe, struct.pack('<I', 0x1234ab00 + value))
     word(0x2076, 0)
     word(0x207e, 1600 if mode == 3 else 199)
-    word(0x2080, 0)
+    word(0x2080, 250 if mode == 8 else 249 if mode == 7 else 0)
+    if mode >= 6:
+        # A seed at column zero probes the preceding physical word at 0xfffe.
+        struct.pack_into('<H', ram, 0x5fffe, 0x1234)
+        put(0x79c8, [0xab])
+        put(0x6620 + (249 if mode >= 7 else 0) * 15, [0x3c] * 15)
     word(0x2082, 0xa55a)
     put(0x208c, [2])
     word(0x2098, 8)
     word(0x209a, shake)
     word(0x209c, int(shake != 0))
     word(0x78c2, value)
-    word(0x78c4, (0x4001, 0x4001, 0x4000, 0x7fff, 0x8001, 0x3fff)[mode])
+    word(0x78c4, (0x4001, 0x4001, 0x4000, 0x7fff, 0x8001, 0x3fff, 0, 0, 0)[mode])
     put(0x79a3, [114])
     put(0x79ad, [20])
     put(0x79b2, [0 if mode == 0 else 1 + value % 46])
@@ -53,6 +58,11 @@ def initial(image, mode, value):
         word(address, n)
     ram[0x40000:0x40000+1980] = bytes([77 if mode == 1 else 0]) * 1980
     ram[0x50000:0x50000+3960] = struct.pack('<H', 0x1234) * 1980
+    if mode >= 7:
+        # Nonzero margins keep the expanding perimeter inside the word plane.
+        for row in range(1, 9):
+            start = 0x50000 + 2 * (60 * row + 7)
+            ram[start:start+32] = bytes(32)
     return bytes(ram)
 
 
@@ -105,13 +115,19 @@ def digest(records):
 
 
 def capture(image):
-    # No rain, blocked, falling, full debris queue, already flagged, collapse.
-    for mode in range(6):
+    # The final three groups seed zero: isolated, against 128 zeros at slot 250, and full.
+    for mode in range(9):
         group = bytearray()
         for value in range(256):
             ram = initial(image, mode, value)
             end, _, ports = execute(ram)
             group.extend(project(end, ports))
+            if mode >= 6:
+                record = DATA + 0x6620 + (249 if mode >= 7 else 0) * 15
+                group.append(end[DATA+0x79c8])
+                group.extend(end[record:record+15])
+                group.extend(end[0x50000:0x50000+3960])
+                group.extend(end[0x5fffe:0x60000])
         yield bytes(group)
 
 
@@ -126,8 +142,8 @@ def main():
     require(image == original_image(), 'Original executable changed')
     expected = b''.join(groups)
     sha = hashlib.sha256(expected).hexdigest()
-    require(len(expected) == 1509888 and
-            sha == '4ae8cf361adcff4bfd54187d43afe8440f5b7aca723655993473f59f8f97dbc5',
+    require(len(expected) == 5319936 and
+            sha == '72864b039191473adf5bebc6b6cfeabad30667e10af46374a6dea042b3de4149',
             'Original HUD tail output changed')
     fixture = (ROOT / 'tests/gameplay_api_test.cpp').read_text(encoding='utf-8')
     for group in groups:
@@ -138,7 +154,7 @@ def main():
         if actual != expected:
             at = next(i for i, pair in enumerate(zip(expected, actual)) if pair[0] != pair[1])
             raise ValueError(f'HUD tail byte {at}: expected {expected[at]}, got {actual[at]}')
-    print(f'hud_palette_tail=ok cases=1536 bytes={len(expected)} sha256={sha} '
+    print(f'hud_palette_tail=ok cases=2304 bytes={len(expected)} sha256={sha} '
           f'app_compared={int(args.actual is not None)}')
 
 

@@ -51,6 +51,15 @@ int main() {
                 a.wordLayer == b.wordLayer && a.fieldA == b.fieldA && a.fieldB == b.fieldB &&
                 a.startingObjectiveTiles == b.startingObjectiveTiles &&
                 a.startingDestructibleTiles == b.startingDestructibleTiles);
+        // Only ordinary fragment words advance field A in the shipped maps.
+        // The fragile IDs starting at 0x7fbd have their own ordering.
+        unsigned nextId = 0x4000;
+        for (const auto word : a.wordLayer) {
+            if (word < 0x4000 || word >= 0x7fbd) continue;
+            require(word == nextId);
+            ++nextId;
+        }
+        require(a.fieldA == nextId);
     }
     require(raw.initialRecords().size() == 7 && json.initialRecords().size() == 7);
     for (size_t i = 0; i < 7; ++i) {

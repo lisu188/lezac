@@ -85,23 +85,49 @@ void unit() {
             state.write(0x661e, 100);
             state.write(0xf100, 207);
             unsigned calls = 0;
-            blendDamageLaneBytes(state, 0xf100, 1, reverse, [&](uint16_t cell) {
+            DamageLaneTransfer transfer;
+            const bool stored = blendDamageLaneBytes(state, 0xf100, 1, reverse, [&](uint16_t cell) {
                 require(cell == 122);
                 ++calls;
                 writeDamageLaneWord(state, 0x207e, 200);
                 writeDamageLaneWord(state, 0x2080, 1);
                 state.write(0x662e, 2);
                 return seeded;
-            });
+            }, &transfer);
+            require(stored == (seeded != DamageLaneSeed::Failed));
+            require(transfer.reverse == reverse && transfer.incoming == -49);
             require(calls == 1 && state.read(0x661e) == 100 && damageLaneWord(state, 0x2074) == 0xab12);
             const uint8_t expected = seeded == DamageLaneSeed::Failed ? 207 :
                 seeded == DamageLaneSeed::Collapse ? 240 : 232;
             require(state.read(0xf100) == expected);
-            if (seeded != DamageLaneSeed::Failed) {
+            if (stored) {
                 const uint16_t tag = damageLaneWord(state, 0x65d6);
                 require(tag == (seeded == DamageLaneSeed::Collapse ? 1 : 20200));
                 require(state.read(damageLaneWriteAddress(tag, reverse)) == expected);
+                require(transfer.targets.size() == 1 && transfer.numerator == -49);
+                const auto& target = transfer.targets.front();
+                require(target.cell == 122 && target.word == 1 && target.tag == tag);
+                require(target.weight == (seeded == DamageLaneSeed::Collapse ? 2 : 1));
+                require(transfer.divisor == 1 + target.weight && target.previous == 0);
+                require(target.stored == damageLaneSignedByte(expected));
+            } else {
+                require(transfer.targets.empty());
             }
+        }
+        for (auto kind : {DamageLaneSeed::Debris, DamageLaneSeed::Collapse}) {
+            Memory invalid;
+            writeDamageLaneWord(invalid, 0x2078, 1);
+            writeDamageLaneWord(invalid, 0x207e, 199);
+            invalid.write(0xf100, 11);
+            DamageLaneTransfer transfer;
+            bool rejected = false;
+            try {
+                blendDamageLaneBytes(invalid, 0xf100, 1, reverse,
+                    [kind](uint16_t) { return kind; }, &transfer);
+            } catch (const std::runtime_error&) {
+                rejected = true;
+            }
+            require(rejected && invalid.read(0xf100) == 11);
         }
     }
     Memory zero;

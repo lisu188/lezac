@@ -29,6 +29,7 @@ struct GameplayServices {
     std::function<void(uint8_t)>& deathGateObserver;
     std::function<void(uint8_t, uint8_t)>& healthWriteObserver;
     std::function<void(const char*)>& reentryObserver;
+    const ForwardDebrisObserver* forwardDebrisObserver = nullptr;
 };
 namespace detail {
 class GameplayOperations {
@@ -238,6 +239,9 @@ protected:
     static int16_t playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom);
     std::vector<SharedActorEntry> sharedActorEntries() const;
     uint64_t sharedActorVisualKey(const SharedActorEntry& entry) const;
+    [[nodiscard]] const SpriteBank& actorSpriteBank() const noexcept {
+        return levelIndex_ == 6 ? altSprites_ : sprites_;
+    }
     lezac::gameplay::ActorSlots::Descriptor actorSpriteDescriptor(uint16_t sprite) const;
     void adoptUnorderedActors();
     uint64_t claimActorOrder();
@@ -379,7 +383,7 @@ protected:
     damageLaneMemory(std::array<int*, 4> lanes = {});
     lezac::gameplay::DamageLaneSeed seedDamageLaneContact(uint16_t cell, uint8_t& seededClass);
     void blendDebrisImpactLane(int target, uint16_t word, int& vx, int& subX,
-                               int& vy, int& subY, bool reverse);
+                               int& vy, int& subY, bool reverse, uint16_t sourceSlot = 0);
     void explode(const Bomb& bomb);
     int monsterDamageForBomb(BombType type) const;
     void damageMonstersInExplosion(const std::vector<std::array<int, 2>>& tiles,
@@ -407,7 +411,7 @@ protected:
     void updateBonusRain();
     void updateDebrisRecords();
     void blendCollapseContacts(const std::vector<DamageContact>& contacts, int& velocity,
-                               uint8_t ownWeight, bool reverse);
+                               uint8_t ownWeight, bool reverse, uint16_t sourceSlot = 0);
     void updateCollapseRecords();
     void updateFlashes();
     int destructionPercent() const;

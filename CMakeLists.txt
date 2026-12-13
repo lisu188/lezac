@@ -678,6 +678,9 @@ if(BUILD_TESTING)
     add_test(NAME actor_storage_trace_unit COMMAND lezac_actor_storage_trace_test)
     set_tests_properties(actor_storage_trace_unit PROPERTIES
         PASS_REGULAR_EXPRESSION "actor_storage_trace=ok boundary_counts=3 bytes_per_sample=1608 read_only=1 inactive_tail=1 corpse=1 compaction=1 player1=1")
+    add_executable(lezac_damage_storage_trace_test tests/diagnostics/damage_storage_trace_test.cpp)
+    target_include_directories(lezac_damage_storage_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME damage_storage_trace_unit COMMAND lezac_damage_storage_trace_test)
     add_executable(lezac_transient_storage_probe tests/gameplay/transient_storage_probe.cpp)
     target_include_directories(lezac_transient_storage_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(lezac_marker_storage_probe tests/gameplay/marker_storage_probe.cpp)
@@ -1207,7 +1210,7 @@ if(BUILD_TESTING)
         add_test(NAME nonplayer_motion_original COMMAND lezac_actor_motion_prefix_test
             ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
         set_tests_properties(nonplayer_motion_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "nonplayer_motion_original=ok cases=6569 continuous_actor_cases=54 real_caller_cases=54 divide_faults=30 instructions=6120333.*terrain_executed=0 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "nonplayer_motion_original=ok cases=6569 continuous_actor_cases=54 real_caller_cases=54 divide_faults=30 instructions=6120333.*terrain_executed=0 full_frame_claim=0 native_flyers=1660 flyer_instructions=5826116")
         add_test(NAME nonplayer_motion_app_original COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
             $<TARGET_FILE:lezac_cpp> --debug-nonplayer-motion-original ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
         set_tests_properties(nonplayer_motion_app_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
@@ -1231,7 +1234,7 @@ if(BUILD_TESTING)
                 --out ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion-mutations)
             set_tests_properties(nonplayer_motion_mutations PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 1800
                 ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=9 sources_preserved=1")
+                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=16 sources_preserved=1")
         endif()
         add_test(NAME actor_motion_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_motion_fixture.py
@@ -2431,7 +2434,7 @@ if(BUILD_TESTING)
     set_tests_properties(port_completion_status PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "port_completion_status=ok subsystems=23 implemented=23 open_original_evidence_items=4 port_functionally_complete=0 original_fidelity_claim=0")
+            "port_completion_status=ok subsystems=23 implemented=23 open_original_evidence_items=3 port_functionally_complete=0 original_fidelity_claim=0")
 
     add_test(NAME original_asset_load
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-original-asset-load)
@@ -4854,7 +4857,7 @@ if(BUILD_TESTING)
         set_tests_properties(port_completion_status_checker PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION
-                "^port_completion_status_checker=ok subsystems=23 open_items=4 ctest=3 docs=3")
+                "^port_completion_status_checker=ok subsystems=23 open_items=3 ctest=3 docs=3")
 
         add_test(NAME livels_debris_sites
             COMMAND ${Python3_EXECUTABLE}
@@ -6693,7 +6696,7 @@ if(BUILD_TESTING)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_contacts_original.py --self-check)
     set_tests_properties(collapse_contacts_contract PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=23 compiled_cpp=0 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=24 compiled_cpp=0 natural_gameplay=0")
     add_test(NAME collapse_seed_history_fixture
         COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_seed_history.py)
     add_test(NAME collapse_seed_history_checker
@@ -8402,7 +8405,7 @@ if(BUILD_TESTING)
         set_tests_properties(natural_level2_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 240 LABELS "level2;original;fullframe;natural-route"
-            PASS_REGULAR_EXPRESSION "\"boundaries\":1000.*\"collapse_records\":4151.*\"debris_records\":6050.*\"monster_states\":1339.*\"status\":\"match\"")
+            PASS_REGULAR_EXPRESSION "\"boundaries\":1000.*\"collapse_records\":4151.*\"debris_records\":6050.*\"forward_debris_writes\":49.*\"monster_states\":1339.*\"status\":\"match\"")
         add_test(NAME natural_level2_guard
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level2.py guard)
         set_tests_properties(natural_level2_guard PROPERTIES
@@ -8412,6 +8415,23 @@ if(BUILD_TESTING)
         add_test(NAME natural_debris_phase_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_debris_phase.py)
         set_tests_properties(natural_debris_phase_fixture PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
+        add_test(NAME natural_forward_writes_guard
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_forward_writes.py)
+        set_tests_properties(natural_forward_writes_guard PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
+        add_test(NAME natural_explosion_playback
+            COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+                    ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_explosion_playback.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_explosion_out)
+        set_tests_properties(natural_explosion_playback PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 240 LABELS "level2;original;fullframe;natural-route")
+        add_test(NAME natural_explosion_guard
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_explosion_playback.py)
+        set_tests_properties(natural_explosion_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
         add_test(NAME natural_campaign_original
@@ -8791,6 +8811,11 @@ if(BUILD_TESTING)
         set_tests_properties(natural_campaign_clear_cpp PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level7;campaign;fullframe;natural-route")
+        add_test(NAME boss_effect_playback_guard
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_boss_effect_playback.py)
+        set_tests_properties(boss_effect_playback_guard PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 30 LABELS "level6;level7;campaign;evidence-guard")
         add_test(NAME natural_level6_terrain_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture

@@ -2,8 +2,9 @@
 
 ## Boundary
 
-The actorMotionPrefix API executes recovered original 1000:7018..732C
-instructions on an owned 4 KiB stack. It returns before terrain consumption,
+The original actorMotionPrefix implementation executes 1000:7018..732C
+instructions on an owned 4 KiB stack. The [native behavior-4 path](native_flyer_motion.md)
+now handles flyer decisions. Both paths return before terrain consumption,
 common collision response, coordinate/fraction integration and actor writeback.
 The existing App owners still perform those operations exactly once.
 Boss behavior 5/6 retains its dispatch. The player behavior-0 path before this

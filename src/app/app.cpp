@@ -68,6 +68,7 @@
 
 #include "diagnostics/level1_trace.hpp"
 #include "diagnostics/actor_storage_trace.hpp"
+#include "diagnostics/damage_storage_trace.hpp"
 #include "core/constants.hpp"
 #include "core/fixed_point.hpp"
 #include "core/actor_steering_vector.hpp"
@@ -147,7 +148,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, Campaign };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback, CampaignDamage };
 
 class App {
     GameplayServices gameplayServices() {
@@ -156,7 +157,7 @@ class App {
                 [this] { return presentationMilliseconds(); }, [this] { flushBufferedMenuKeys(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
-                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_};
+                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, &debugForwardDebrisObserver_};
     }
     template<class Function>
     decltype(auto) withGameplay(Function&& function) {
@@ -257,8 +258,9 @@ public:
                            bool captureResultReels = false, bool captureResultTyping = false,
                            uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
-        const bool campaign = detail == ReplayDetail::Campaign;
-        const bool captureOwnedActors = campaign || detail == ReplayDetail::OwnedActors;
+        const bool campaign = detail == ReplayDetail::Campaign || detail == ReplayDetail::CampaignDamage;
+        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback || detail == ReplayDetail::CampaignDamage;
+        const bool captureOwnedActors = campaign || captureDamage || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
         const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
         if (scoutStartTick > route.ticks)
@@ -288,6 +290,11 @@ public:
                 {"link_layout", trace::numbers({8, 16})}, {"reserved_player2_slot", "0"},
                 {"inactive_tails_included", "true"}, {"visual_guard_included", "true"},
                 {"route_fnv1a64", trace::quote(trace::fingerprint(readFile(routePath)))}}) << '\n';
+        }
+        std::ofstream forwardWrites;
+        if (detail == ReplayDetail::ForwardDebris) {
+            forwardWrites.open(joinPath(outDir, "forward-debris.jsonl"));
+            forwardWrites.exceptions(std::ios::failbit | std::ios::badbit);
         }
         std::ofstream results;
         std::ofstream typing;
@@ -352,6 +359,8 @@ public:
             header["actor_storage_mode"] = trace::quote("production-owned");
             header["legacy_actor_seed_adapter"] = "false";
         }
+        if (captureDamage)
+            header["damage_storage"] = trace::quote("retained-damage-v1");
         if (captureHud)
             header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
@@ -377,8 +386,10 @@ public:
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
                 {"time_ms", std::to_string(replayMilliseconds_)}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
-            if (captureHud &&
-                (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
+            const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
+            if (boundary && captureDamage)
+                row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
+            if (boundary && captureHud) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
             }
@@ -410,6 +421,14 @@ public:
             draw();
             checkpoint("initial", true);
             debugActorPassObserver_ = [&] { checkpoint("after_nonplayers", false); };
+            if (detail == ReplayDetail::ForwardDebris) {
+                debugForwardDebrisObserver_ = [&](const lezac::gameplay::ForwardDebrisWrite& event) {
+                    forwardWrites << trace::numbers({tick, event.collapseCaller, event.source, event.count,
+                        event.ordinal, event.cell, event.inputWord, event.lastLive, event.tag, event.address,
+                        event.before, event.incoming, event.ownWeight, event.numerator, event.divisor,
+                        event.after}) << '\n';
+                };
+            }
             const std::map<std::string, SDL_Keycode> keycodes{{"1", SDLK_1}, {"2", SDLK_2},
                 {"return", SDLK_RETURN}, {"escape", SDLK_ESCAPE}, {"l", SDLK_l}, {"s", SDLK_s},
                 {"e", SDLK_e}, {"r", SDLK_r}, {"p", SDLK_p}, {"z", SDLK_z}, {"x", SDLK_x},
@@ -464,6 +483,7 @@ public:
             }
             output << trace::object(footer) << '\n';
             output.flush();
+            if (forwardWrites.is_open()) forwardWrites.close();
             if (captureOwnedActors) {
                 ownedActors << trace::object({{"kind", trace::quote("complete")},
                     {"retained_checkpoints", std::to_string(retainedCheckpoints)},
@@ -484,6 +504,7 @@ public:
             debugResultTypingObserver_ = {};
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
+            debugForwardDebrisObserver_ = {};
             replayKeyboard_ = nullptr;
             clockedSoundEnabled_ = false;
             replayClockEnabled_ = false;
@@ -493,6 +514,7 @@ public:
         }
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
+        debugForwardDebrisObserver_ = {};
         debugResultReelObserver_ = {};
         replayKeyboard_ = nullptr;
         clockedSoundEnabled_ = false;
@@ -7026,8 +7048,7 @@ public:
         }};
         // Historical original-evidence follow-ups. Functional recovery gaps
         // are additionally tracked in RECOVERY_STATUS.md.
-        static const std::array<const char*, 4> kOpenOriginalEvidenceItems{{
-            "natural_forward_debris_writeback_3d2d",
+        static const std::array<const char*, 3> kOpenOriginalEvidenceItems{{
             "exact_explosion_sprite_playback",
             "actor_update_original_contact_semantics",
             "behavior4_motion_runtime_fixture",
@@ -28896,6 +28917,7 @@ private:
     std::function<void(uint8_t)> debugDeathGateObserver_;
     std::function<void(uint8_t, uint8_t)> debugPlayerHealthWriteObserver_;
     std::function<void(const char*)> debugReentryBoundaryObserver_;
+    lezac::gameplay::ForwardDebrisObserver debugForwardDebrisObserver_;
 
 
 
@@ -30147,14 +30169,29 @@ void initSdl() {
 int lezac::app::runApplication(int argc, char** argv) {
     try {
         App app;
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-forward-debris") {
+            if (argc != 5 || std::string_view(argv[4]) != "--original-intro-wait")
+                throw std::runtime_error("usage: --replay-forward-debris ROUTE OUTPUT_DIR --original-intro-wait");
+            app.debugLevel1Replay(argv[2], argv[3], true, false, false, 0, ReplayDetail::ForwardDebris);
+            return 0;
+        }
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-explosion-scout") {
+            if (argc != 6 || std::string_view(argv[5]) != "--original-intro-wait")
+                throw std::runtime_error("usage: --replay-explosion-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait");
+            const auto first = lezac::diagnostics::level1::decimal(argv[4], 20000);
+            app.debugLevel1Replay(argv[2], argv[3], true, false, false, first, ReplayDetail::ExplosionPlayback);
+            return 0;
+        }
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
-            if (argc != 7 || std::string_view(argv[5]) != "--original-intro-wait" ||
+            const bool damage = argc == 8 && std::string_view(argv[7]) == "--damage-storage";
+            if ((argc != 7 && !damage) || std::string_view(argv[5]) != "--original-intro-wait" ||
                 std::string_view(argv[6]) != "--result-reels")
-                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels");
+                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels [--damage-storage]");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
             if (!first) throw std::runtime_error("campaign scout start must be positive");
-            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign);
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first,
+                                  damage ? ReplayDetail::CampaignDamage : ReplayDetail::Campaign);
             return 0;
         }
         // Direct seeded records in historical diagnostics are not constructors.

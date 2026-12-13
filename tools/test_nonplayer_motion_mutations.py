@@ -18,6 +18,13 @@ FAULTS=(
     ('scratch','auto shared=input.shared;','auto shared=input.shared;shared[1]^=1;'),
     ('fault','outcome=ActorMotionPrefixOutcome::DivideError','outcome=ActorMotionPrefixOutcome::Terrain'),
     ('terrain','operation.registers().ip==0x732c','operation.registers().ip==0x732e'),
+    ('flyer_clock','input.tick % period == 0','(input.tick + 1u) % period == 0'),
+    ('flyer_threshold','distance < threshold','distance <= threshold'),
+    ('flyer_speed','speed * 2u','speed * 3u'),
+    ('flyer_random','TurboRandom random(input.randomSeed);','TurboRandom random(input.randomSeed ^ 0x10000u);'),
+    ('flyer_scratch','{period, threshold, speed}','{period, speed, threshold}'),
+    ('flyer_clock_fault','result.stopIp = 0x70dc;','result.stopIp = 0x70de;'),
+    ('flyer_zero_span_cost','span == 0 ? 35 : 38','span == 0 ? 36 : 38'),
 )
 
 
@@ -32,6 +39,10 @@ def main():
     source=ROOT/'src/core/actor_motion_prefix.cpp'
     original=source.read_bytes()
     environment=dict(os.environ,SDL_AUDIODRIVER='dummy',SDL_VIDEODRIVER='dummy')
+    vector=args.out/'steering.o'
+    subprocess.run([args.cxx,'-std=c++23','-O1','-Wall','-Wextra','-Werror','-pedantic',
+        '-I'+str(ROOT/'src'),'-c',str(ROOT/'src/core/actor_steering_vector.cpp'),'-o',str(vector)],
+        env=environment,check=True,timeout=180)
     results=[]
     for name,before,after in FAULTS:
         text=original.decode()
@@ -42,7 +53,7 @@ def main():
         exe=args.out/name
         build=subprocess.run([args.cxx,'-std=c++23','-O1','-Wall','-Wextra','-Werror','-pedantic',
             '-I'+str(ROOT/'src'),str(ROOT/'tests/core/actor_motion_prefix_test.cpp'),
-            str(altered),'-o',str(exe)],env=environment,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
+            str(altered),str(vector),'-o',str(exe)],env=environment,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
         (args.out/(name+'-build.log')).write_bytes(build.stdout)
         if build.returncode:
             raise ValueError('Motion mutant did not compile: '+name)
@@ -56,7 +67,7 @@ def main():
             raise ValueError('Production motion source changed')
     (args.out/'report.json').write_text(json.dumps(dict(status='passed',results=results,
         original_sha256=hashlib.sha256(original).hexdigest()),indent=2)+'\n')
-    print('nonplayer_motion_mutations=ok faults=9 sources_preserved=1')
+    print(f'nonplayer_motion_mutations=ok faults={len(results)} sources_preserved=1')
 
 
 if __name__=='__main__':

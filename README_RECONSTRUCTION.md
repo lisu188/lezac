@@ -1385,7 +1385,7 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
 
 - `--debug-port-completion-status` declares the functional port completion
   state: 23 implemented subsystems with their deterministic validation entry
-  points, plus the four open original-evidence follow-ups tracked in
+  points, plus the three open original-evidence follow-ups tracked in
   `RECOVERY_STATUS.md`. The summary reports `port_functionally_complete=0`
   with `original_fidelity_claim=0`. The inventory is not a completeness
   proof: original pickup/collapse captures exposed missing functionality,

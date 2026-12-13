@@ -28,7 +28,8 @@ CONTRACT = {
         '                static_cast<uint16_t>(contacts[index].cell * 2));',
         'uint8_t seededClass = 0;',
         'const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),\n'
-        '            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });',
+        '            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },\n'
+        '            {services_.forwardDebrisObserver, sourceSlot, true});',
         'if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);',
     ),
     'damageLaneMemory': (
@@ -49,7 +50,8 @@ CONTRACT = {
         'sum += static_cast<uint32_t>(damageLaneSignedByte(memory.read(0x661e)) * contribution);',
         'weight = static_cast<uint16_t>(weight + contribution);',
         'const uint8_t phase = static_cast<uint8_t>(signedSum / weight);',
-        'memory.write(damageLaneWriteAddress(tag, reverse), phase);',
+        'const auto address = damageLaneWriteAddress(tag, reverse);',
+        'memory.write(address, phase);',
     ),
     'damageLaneWriteAddress': (
         'return tag < 0x4e20\n'
@@ -58,7 +60,8 @@ CONTRACT = {
     ),
 }
 CONSUMERS = (
-    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse);'),
+    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse,\n'
+                              '                                      static_cast<uint16_t>(slot + 1));'),
     ('debugCollapseContactsOriginal', 'blendCollapseContacts(contacts, velocity, weight, reverse != 0);'),
 )
 
@@ -72,6 +75,7 @@ def contact_ranges(text, names):
     # preserving line positions and every function body.
     signature = 'damageLaneMemory(std::array<int*, 4> lanes = {})'
     parsed = text.replace(signature, 'auto ' + signature.replace('{}', '0 '))
+    parsed = parsed.replace('ForwardDebrisTrace trace = {})', 'ForwardDebrisTrace trace)')
     parsed = re.sub(r'(?m)^([ \t]*)damageLaneMemory(\(std::array<int\*, 4> lanes\s*\))',
                     r'\1auto damageLaneMemory\2', parsed)
     return function_ranges(parsed, names)

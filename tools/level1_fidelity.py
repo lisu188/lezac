@@ -298,7 +298,7 @@ def source_version(root: Path) -> dict[str, Any]:
 
 def record(exe: Path, root: Path, route: Path, out: Path, timeout: float = 600,
            original_intro_wait: bool = False, result_reels: bool = False,
-           result_typing: bool = False) -> dict[str, Any]:
+           result_typing: bool = False, forward_debris: bool = False) -> dict[str, Any]:
     exe, root, route, out = exe.resolve(), root.resolve(), route.resolve(), out.resolve()
     require(not out.exists(), "output already exists")
     require(exe.is_file(), "missing C++ executable")
@@ -311,7 +311,10 @@ def record(exe: Path, root: Path, route: Path, out: Path, timeout: float = 600,
     asset_fnv = {name: fnv1a64((root / name).read_bytes()) for name in ASSETS}
     environment = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy",
                        LEZAC_LOAD_JSON_ASSETS="0", LEZAC_LOAD_ORIGINAL_ASSETS="1")
-    command = [str(exe), "--replay-level1", str(route), str(out)]
+    require(not forward_debris or (original_intro_wait and not result_reels and not result_typing),
+            "forward debris requires only the original intro wait")
+    mode = "--replay-forward-debris" if forward_debris else "--replay-level1"
+    command = [str(exe), mode, str(route), str(out)]
     if original_intro_wait:
         command.append("--original-intro-wait")
     if result_reels:

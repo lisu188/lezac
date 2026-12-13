@@ -20,6 +20,7 @@ FIXTURE = ROOT / 'tests/fixtures/natural_level2'
 FRAMES, FIRST_TICK = 500, 743
 REFERENCE_SHA256 = 'c8bc377adb3dc8942273566874b9b6cbacd5b75b7c076c142dacdee54c0b8bf3'
 ROUTE_SHA256 = '53b82b21f7357d0eb5a46d457e1de30687b7572e12328659e2295a3404220d1e'
+FORWARD_SHA256 = '421f399696e8da728afc3392ad146ff8d83966ad62d6f494f07aa1ed5ad58c98'
 SCHEMA = 'lezac-natural-level2-tables-v1'
 PRODUCER = ROOT / 'docs/recovery/evidence/natural_level2_20261005'
 PRODUCER_SHA256 = '788ad44a1a4592a3c0bb79fde0f4a6c20399b97e85bf3785c66b73b7640d51cd'
@@ -64,13 +65,20 @@ def compact_boundary(value):
     return result
 
 
-def native_tables(segment):
+def native_damage(segment):
     last_live, debris = decode_live_debris(segment)
     count = original.word(segment, 0x2080)
     require(count <= 250, 'invalid live collapse bound')
     # Preserve every field in the original 15-byte order, excluding inactive tails.
     collapse = [list(struct.unpack_from('<HHHBBbbHBBB', segment, 0x6620 + i * 15))
                 for i in range(count)]
+    return {'last_live_debris': last_live,
+            'debris': [list(struct.unpack('<HHbbbbBBB', bytes.fromhex(raw))) for _, raw in debris],
+            'collapse': collapse}
+
+
+def native_tables(segment):
+    damage = native_damage(segment)
     monsters = []
     require(segment[0x208D] <= 30 and segment[0xC496] <= 32, 'invalid live actor/visual bound')
     for index in range(segment[0x208D]):
@@ -87,17 +95,19 @@ def native_tables(segment):
                          'animation': [actor[22] - 1, actor[23] - 1, actor[24] - 1,
                                        actor[25], actor[26], actor[27], struct.unpack_from('b', actor, 28)[0]],
                          'hp': actor[36] + 1})
-    return {'last_live_debris': last_live,
-            'debris': [list(struct.unpack('<HHbbbbBBB', bytes.fromhex(raw))) for _, raw in debris],
-            'collapse': collapse, 'monsters': monsters}
+    return {**damage, 'monsters': monsters}
+
+
+def cpp_damage(state):
+    return {'last_live_debris': 199 + len(state['debris']), 'debris': state['debris'],
+            'collapse': [[c[i] for i in (2, 3, 5, 6, 7, 8, 9, 12, 10, 11, 13)] for c in state['collapse']]}
 
 
 def cpp_tables(state):
     monsters = sorted(state['monsters'], key=lambda monster: monster['order'])
     require(all(m['identity'][1] in (3, 4) and m['health'][1] == 1 for m in monsters),
             'C++ monster escaped the bounded Level 2 route')
-    return {'last_live_debris': 199 + len(state['debris']), 'debris': state['debris'],
-            'collapse': [[c[i] for i in (2, 3, 5, 6, 7, 8, 9, 12, 10, 11, 13)] for c in state['collapse']],
+    return {**cpp_damage(state),
             'monsters': [{'identity': m['identity'], 'position': m['position'], 'motion': m['motion'],
                           'ai': m['ai'][:3], 'animation': [m['animation'][i] for i in (0, 2, 3, 7, 4, 5, 6)],
                           'hp': m['health'][0]} for m in monsters]}
@@ -220,6 +230,34 @@ def fixture(root=FIXTURE):
     return rows
 
 
+def forward_writes(path):
+    """Read ordered stores, keeping the route prefix separate from the observed extension."""
+    require(path.stat().st_size <= 1024 * 1024, 'oversized forward write trace')
+    rows = []
+    previous = 0
+    for line in path.read_text(encoding='ascii').splitlines():
+        event = fidelity.strict_json(line)
+        require(type(event) is list and len(event) == 16 and all(type(value) is int for value in event),
+                'invalid forward write fields')
+        tick = event[0]
+        require(previous <= tick < FIRST_TICK + FRAMES and tick > 0, 'forward write tick outside route order')
+        previous = tick
+        if tick >= FIRST_TICK:
+            rows.append(event)
+    return rows
+
+
+def compare_forward_writes(cpp, root=FIXTURE):
+    source = fidelity.safe_file(root, 'forward-debris.jsonl')
+    require(fidelity.sha256(source) == FORWARD_SHA256, 'original forward writes changed')
+    expected = forward_writes(source)
+    observed = forward_writes(fidelity.safe_file(cpp, 'forward-debris.jsonl'))
+    require(len(expected) == len(observed) == 49, 'incomplete or extra forward writes')
+    for index, (native, actual) in enumerate(zip(expected, observed)):
+        require(native == actual, f'forward write {index} differs: expected {native}, got {actual}')
+    return len(expected)
+
+
 def compare(cpp, root=FIXTURE):
     rows = fixture(root)
     manifest = fidelity.load_manifest(cpp)
@@ -244,6 +282,7 @@ def compare(cpp, root=FIXTURE):
         for key, table in (('debris_records', 'debris'), ('collapse_records', 'collapse'), ('monster_states', 'monsters')):
             totals[key] += len(expected['tables'][table])
     return {'status': 'match', 'frames': FRAMES, 'boundaries': 2 * FRAMES, 'pixels': 64000 * FRAMES,
+            'forward_debris_writes': compare_forward_writes(cpp, root),
             **totals, 'level_completed': False, 'all_actor_fields_compared': False, 'original_fidelity_claim': False}
 
 
@@ -359,7 +398,8 @@ def main():
             require(args.exe and args.out, 'executable and new output required')
             fixture()
             args.cpp = args.out / ('run-' + uuid.uuid4().hex)
-            fidelity.record(args.exe, ROOT, FIXTURE / 'route.txt', args.cpp, original_intro_wait=True)
+            fidelity.record(args.exe, ROOT, FIXTURE / 'route.txt', args.cpp,
+                            original_intro_wait=True, forward_debris=True)
         require(args.cpp, 'C++ bundle required')
         print(original.json_bytes(compare(args.cpp.resolve())).decode(), flush=True)
 

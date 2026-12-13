@@ -1,6 +1,8 @@
 # Port Completion Status
 
-Last reviewed: 2026-10-08
+Current evidence inventory: 23 implemented subsystems, three remaining
+original-evidence items. Earlier dated notes retain their historical counts.
+See [natural forward writeback](natural_forward_writeback.md).
 
 The [2026-10-17 keyboard IRQ1 runtime](keyboard_irq_20261017.md) recovers the
 original held-control interrupt and pinned BIOS translation with two natural
@@ -688,8 +690,11 @@ views. This removes the missing controlled full-health defeat evidence, but
 does not establish natural campaign/level completion, ordinary starting
 reserves, physical keyboard input or actual VGA/HUD fidelity.
 
-- `natural_forward_debris_writeback_3d2d` — natural forward debris writeback
-  at `1000:3D2D`. **Now OBSERVED; the blend formula remains open.**
+Resolved: `natural_forward_debris_writeback_3d2d`. The
+  [complete natural-route comparison](natural_forward_writeback.md)
+  matches all 49 forward stores, including their signed inputs and live
+  targets, over the retained 500-frame Level 2 route. The historical
+  observations below explain why a new instruction trace was necessary.
   This item was recorded as blocked because `3D2D` is an intra-frame staging
   write that tick-locked sampling cannot see. That reasoning was incomplete:
   `3D2D` writes `debris[0x0B*(tag-0x4E20) + 4] = result`, the STRUCK record's
@@ -718,11 +723,16 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   newest-record matching, bounce-before-blend order and same-tick seeding.
   The production mover implements that bounded path. The historical trace's
   `port_models_blend=0` header is preserved as capture-time metadata; its
-  diagnostic now reports the current implementation separately. The open
-  item remains pending a complete natural-route comparison, not a missing
-  single-target arithmetic implementation.
+  diagnostic now reports the current implementation separately.
+  Only the new instruction trace establishes the within-frame order.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
-  playback semantics around `1000:3a56..4d3b`
+  playback semantics around `1000:3a56..4d3b`. The [natural Level 2 blast](natural_explosion_playback.md),
+  [Level 6 Super effects](natural_level6_flash.md#super-playback) and
+  [Level 7 campaign](natural_campaign_clear.md#boss-effect-playback) now bind
+  all four inventory types to observed sprite descriptors, typed effects
+  and complete frames on specific routes. The Level 6 audit separates six
+  inactive startup bytes until the first observed reuse. Other routes, all
+  chain reactions and writes between samples remain unverified.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
   recovered.** The terrain-contact core is now the original's: a 2x2 tile-cell
@@ -853,8 +863,14 @@ reserves, physical keyboard input or actual VGA/HUD fidelity.
   word NEG before signed division at eight seeded `-32768` boundaries. Natural
   constructors/profiles, trajectories and all-level geometry, animation/damage,
   two-player interactions and full actor writeback remain unproven;
-  the item stays open. See `behavior4_runtime_2026-08-10.md`. Screenshot review
-  is not paired pixel parity, so `visual_claim=0` remains unchanged.
+  the item stays open. See `behavior4_runtime_2026-08-10.md`. A later
+  [natural Level 6 window](natural_level6_flash.md#natural-kind-4-starts)
+  adds 3467 paired kind-4 updates, including five starts with delays of
+  0, 13, 1, 7 and 13 ticks. It checks full frames for that route, not
+  whole-game parity; `visual_claim=0` remains unchanged.
+  The [native movement check](native_flyer_motion.md) also covers the five
+  first updates and checks the RNG, player position and both map planes.
+
 ## Guardrails
 
 - `tools/check_port_completion_status.py` fails when the source tables, this

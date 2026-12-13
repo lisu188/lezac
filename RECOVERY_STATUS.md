@@ -4,6 +4,14 @@ Last reviewed: 2026-09-19
 Branch: `codex/recover-player-key-ownership`
 Baseline: `origin/main` at PR #234
 
+## Natural Level 2 Forward Writeback
+
+The [production comparison](docs/recovery/natural_forward_writeback.md)
+matches all 49 observed forward stores in 500 Level 2 frames. This resolves
+`natural_forward_debris_writeback_3d2d`; the current diagnostic lists three
+open original-evidence items. Both broad flags are still false. Historical
+entries below describe the evidence available at the time.
+
 ## Post-Queue Tail CPU Recovery (2026-10-22)
 
 The [independent tail operation](docs/recovery/frame_tail_cpu_2026-10-22.md)
@@ -942,8 +950,8 @@ passing-test percentage measures regression health, not recovered behavior.
   cascade -> retire chain; three knockouts verified by hand after applying
   (gravity 4->5, seed-time plane write, frame-order reversion -- each fails
   its guard). Spec: `docs/recovery/falling_debris_update_spec.md`.
-  **Scope**: `natural_forward_debris_writeback_3d2d` stays OPEN -- the `3D2D`
-  staging tag is an intra-frame event the tick-locked capture cannot observe.
+  **Historical scope**: this tick-locked capture did not see the `3D2D`
+  staging tag. See the newer Level 2 instruction comparison above.
   The per-tick L2 lockstep fixture and the adversarial verification pass of
   this subsystem are still pending (they were killed by a session limit) and
   follow as their own change. Suite 391/391.
@@ -1774,10 +1782,10 @@ passing-test percentage measures regression health, not recovered behavior.
   the runtime placement mapping; exact original motion timing remains an
   evidence follow-up.
 - Declared functional port completion with machine-checkable coverage. Added
-  `--debug-port-completion-status`, which now enumerates the 23 implemented
-  subsystems with deterministic validation entry points and the four open
-  original-evidence fidelity items, always reporting
-  `port_functionally_complete=1 original_fidelity_claim=0`. Added
+  `--debug-port-completion-status` to enumerate 23 implemented subsystems
+  and their deterministic validation entry points. The current diagnostic
+  reports three open items and
+  `port_functionally_complete=0 original_fidelity_claim=0`. Added
   `tools/check_port_completion_status.py` (with `--self-test` rejection
   coverage), `docs/recovery/port_completion_status.md` as the canonical
   completion statement, and CTest coverage (`port_completion_status`,

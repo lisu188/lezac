@@ -1,4 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
+#include "gameplay/explosion_profile.hpp"
 
 namespace lezac::gameplay::detail {
 namespace {
@@ -454,23 +455,13 @@ uint8_t GameplayOperations::explosionDispatcherState(int visualSelector) const {
     }
 
 int GameplayOperations::explosionEffectTicks(int visualType) const {
-        switch (visualType) {
-            case 1: return 8;
-            case 2: return 9;
-            case 3: return 9;
-            case 4: return 0x3a;
-        }
-        return 8;
+        const auto* profile = explosionProfile(visualType);
+        return (profile ? *profile : kExplosionProfiles.front()).ticks;
     }
 
 uint8_t GameplayOperations::explosionVariantByte(int visualType) const {
-        switch (visualType) {
-            case 1: return 5;
-            case 2: return 5;
-            case 3: return 3;
-            case 4: return 0x0a;
-        }
-        return 5;
+        const auto* profile = explosionProfile(visualType);
+        return (profile ? *profile : kExplosionProfiles.front()).variant;
     }
 
 uint16_t GameplayOperations::explosionSoundOffset(int visualType) const {
@@ -1061,7 +1052,7 @@ uint64_t GameplayOperations::sharedActorVisualKey(const SharedActorEntry& entry)
     }
 
 lezac::gameplay::ActorSlots::Descriptor GameplayOperations::actorSpriteDescriptor(uint16_t sprite) const {
-        const auto& bank = levelIndex_ == 6 ? altSprites_ : sprites_;
+        const auto& bank = actorSpriteBank();
         if (sprite == 0 || sprite > bank.sprites.size()) {
             if (legacyActorSeedsEnabled_) return {};
             throw std::out_of_range("actor constructor sprite descriptor");
@@ -1121,7 +1112,7 @@ void GameplayOperations::adoptUnorderedActors() {
                 }
                 case SharedActorKind::Bomb: {
                     const auto& bomb = bombs_[entry.index]; const auto profile = bombProfile(bomb.type);
-                    input = {profile.actorKind, static_cast<uint8_t>((bomb.timer + 1) / 2), 2,
+                    input = {profile.actorKind, bomb.countdownByte(), 2,
                         static_cast<uint16_t>(profile.spriteBase + 1), bomb.vx8, bomb.vy8,
                         static_cast<int16_t>(bomb.pixelX), static_cast<int16_t>(bomb.pixelY)}; break;
                 }
@@ -2659,18 +2650,15 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
         // coordinates from the bomb's own pixels before detonation.
         int tx = (static_cast<int>(player.x) + 4) / 8;
         int ty = static_cast<int>(player.y) / 8;
-        BombProfile profile = bombProfile(inventory.selected);
-        // First update is on the frame after construction. Encode the
-        // odd-frame byte countdown as remaining game ticks.
-        int timer = profile.fuseTicks - static_cast<int>((logicTick_ + 1) & 1u);
-        Bomb bomb{tx, ty, timer, inventory.selected, profile.fuseTicks, owner};
+        const auto profile = bombProfile(inventory.selected);
+        Bomb bomb{tx, ty, profile.placementTicks(logicTick_), inventory.selected, profile.fuseTicks, owner};
         bomb.pixelX = static_cast<int>(player.x);
         bomb.pixelY = static_cast<int>(player.y);
         // 6C2B..6C41 wraps the multiply/subtraction before signed division.
         bomb.vx8 = clampConstructedActorVelocity8(static_cast<int16_t>(3 * player.vx8) / 2);
         bomb.vy8 = clampConstructedActorVelocity8(static_cast<int16_t>(player.vy8 - 500));
         bomb.moving = true;
-        bomb.actorOrder = allocateActor({profile.actorKind, static_cast<uint8_t>(profile.fuseTicks / 2), 2,
+        bomb.actorOrder = allocateActor({profile.actorKind, bomb.countdownByte(), 2,
             static_cast<uint16_t>(profile.spriteBase + 1), bomb.vx8, bomb.vy8,
             static_cast<int16_t>(bomb.pixelX), static_cast<int16_t>(bomb.pixelY)});
         if (!bomb.actorOrder) throw std::runtime_error("bomb allocation disagrees with capacity");
@@ -2684,7 +2672,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
 
 int GameplayOperations::bombHeightOffset(BombType type) const {
         const size_t sprite = bombProfile(type).spriteBase;
-        return 16 - sprites_.sprites.at(sprite).height;
+        return 16 - actorSpriteBank().sprites.at(sprite).height;
     }
 
 void GameplayOperations::updateBombMotion(Bomb& bomb) {
@@ -2747,7 +2735,7 @@ void GameplayOperations::updateBombs(uint64_t onlyOrder ) {
             // 754A..7588 precedes the 75B0 countdown and 75FB explosion call.
             actorSlots_.writeBombMotion(b.actorOrder, b);
             --b.timer;
-            actorSlots_.setTimer(b.actorOrder, static_cast<uint8_t>((b.timer + 1) / 2));
+            actorSlots_.setTimer(b.actorOrder, b.countdownByte());
             if (b.timer <= 0) {
                 expired.push_back(b);
                 pendingActorConversions_.push_back(b.actorOrder);
@@ -2807,39 +2795,20 @@ void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
     }
 
 void GameplayOperations::seedFlameRecords(int cell, int type) {
-        // Exact finite constructor outputs. Turbo Pascal's real48 sine/cosine
-        // and truncation produce asymmetric bytes, including 79 rather than 80.
-        static const std::array<std::vector<std::array<int, 2>>, 4> velocities{{
-            {{79,0},{56,-56},{0,-79},{-56,-56},{-79,0},{-56,56},{0,79},{56,56}},
-            {{109,0},{95,-54},{55,-95},{0,-109},{-54,-95},{-95,-55},
-             {-109,0},{-95,54},{-55,95},{0,109},{54,95},{95,55}},
-            {{109,0},{101,-41},{79,-76},{44,-100},{3,-109},{-37,-103},
-             {-73,-81},{-98,-48},{-109,-7},{-104,33},{-84,70},{-51,97},
-             {-11,109},{30,105},{67,86},{95,55},{108,15}},
-            {{0,-125},{-32,-121},{-62,-109},{-88,-89},{-109,-63},{-121,-32},{-125,0},
-             {125,0},{121,-32},{109,-62},{89,-89},{63,-109},{32,-121},
-             {-125,0},{-121,32},{-109,62},{-89,88},{-63,108},{-32,121},{0,125},
-             {21,124},{52,114},{80,96},{103,72},{118,43},{125,11}},
-        }};
-        if (type < 1 || type > 4) return;
-        const auto& rays = velocities[static_cast<size_t>(type - 1)];
-        for (size_t i = 0; i < rays.size() && flameRecords_.size() < 198; ++i) {
-            int origin = cell;
-            if (type == 4) {
-                if (i >= 20) origin += level_.width + 1;
-                else if (i >= 13) origin += level_.width;
-                else if (i >= 7) ++origin;
-            }
+        const auto* profile = explosionProfile(type);
+        if (!profile) return;
+        for (const auto& ray : profile->rays) {
+            if (flameRecords_.size() >= 198) break;
             FlameRecord record = flameRecords_.retainedSlot(flameRecords_.size());
-            record.cell = static_cast<uint16_t>(origin);
-            record.vx = static_cast<int8_t>(rays[i][0]);
-            record.vy = static_cast<int8_t>(rays[i][1]);
+            record.cell = static_cast<uint16_t>(cell + ray.row * level_.width + ray.column);
+            record.vx = ray.vx;
+            record.vy = ray.vy;
             record.subX = 0;
             record.subY = 0;
             record.glyph = 0x75;
-            record.timer = static_cast<uint8_t>(explosionEffectTicks(type));
-            record.variant = explosionVariantByte(type);
-            record.mass = static_cast<uint8_t>(type == 4 ? 221 : type == 3 ? 9 : 1);
+            record.timer = profile->ticks;
+            record.variant = profile->variant;
+            record.mass = profile->mass;
             flameRecords_.push_back(record);
         }
     }
@@ -3157,14 +3126,15 @@ lezac::gameplay::DamageLaneSeed GameplayOperations::seedDamageLaneContact(uint16
     }
 
 void GameplayOperations::blendDebrisImpactLane(int target, uint16_t word, int& vx, int& subX,
-                               int& vy, int& subY, bool reverse) {
+                               int& vy, int& subY, bool reverse, uint16_t sourceSlot) {
         writeContactWordGuardAlias(0, word);  // 1000:4C8C / 4C9F, before seeding
         auto memory = damageLaneMemory({&vx, &subX, &vy, &subY});
         lezac::gameplay::writeDamageLaneWord(memory, 0x2078, 1);
         lezac::gameplay::writeDamageLaneWord(memory, 0x659a, static_cast<uint16_t>(target * 2));
         uint8_t seededClass = 0;
         lezac::gameplay::blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,
-            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {services_.forwardDebrisObserver, sourceSlot, false});
     }
 
 void GameplayOperations::explode(const Bomb& bomb) {
@@ -3643,7 +3613,8 @@ void GameplayOperations::updateDebrisRecords() {
                     if (destWord == 0) {
                         vx = 0;  // 4CAE
                     } else {
-                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false);  // 4C96
+                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false,
+                                              static_cast<uint16_t>(slot));  // 4C96
                         // X may have seeded the target. The original forces
                         // its flag for the Y matcher at 4C99 before 4CA9.
                         blendDebrisImpactLane(
@@ -3674,7 +3645,7 @@ void GameplayOperations::updateDebrisRecords() {
     }
 
 void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>& contacts, int& velocity,
-                               uint8_t ownWeight, bool reverse) {
+                               uint8_t ownWeight, bool reverse, uint16_t sourceSlot) {
         auto memory = damageLaneMemory();
         lezac::gameplay::writeDamageLaneWord(memory, 0x2078, static_cast<uint16_t>(contacts.size()));
         for (size_t index = 0; index < contacts.size(); ++index) {
@@ -3686,7 +3657,8 @@ void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>&
         // The helper's SS seed-class local survives every contact in this call.
         uint8_t seededClass = 0;
         const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),
-            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); });
+            ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
+            {services_.forwardDebrisObserver, sourceSlot, true});
         if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);
     }
 
@@ -3777,7 +3749,8 @@ void GameplayOperations::updateCollapseRecords() {
                 return result;
             };
             auto blend = [&](const Scan& result, int& velocity, bool reverse) {
-                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse);
+                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse,
+                                      static_cast<uint16_t>(slot + 1));
             };
             auto integrate = [](int velocity, int8_t& fraction) {
                 int sum = fraction + velocity;

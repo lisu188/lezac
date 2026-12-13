@@ -129,7 +129,7 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
     replay.buildBackdropBuffer();
     require(*live.snapshotOwned() == replay.fixture(), "initial recovered session state differs");
     const auto initial = live.snapshotOwned();
-    for (int player : {1, 2}) {
+    for (const auto player : std::array<uint8_t, 2>{1, 2}) {
         replay.setFireLatch(player, true);
         require(*initial != replay.fixture(), "fixture equality omitted a player fire latch");
         replay.setFireLatch(player, false);

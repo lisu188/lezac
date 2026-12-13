@@ -1103,7 +1103,7 @@ if(BUILD_TESTING)
                 ENVIRONMENT "TMPDIR=/dev/shm;SDL_AUDIODRIVER=dummy")
             add_test(NAME vga_dac_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_vga_dac_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/vga-dac-mutations)
+                --cxx ${CMAKE_CXX_COMPILER} --out /dev/shm)
             set_tests_properties(vga_dac_mutations PROPERTIES TIMEOUT 180
                 PASS_REGULAR_EXPRESSION "vga_dac_mutations=ok detected=7 baseline=1 production_source_preserved=1")
             add_test(NAME active_observer_builder_rejections COMMAND ${Python3_EXECUTABLE} -S -B

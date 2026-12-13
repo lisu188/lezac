@@ -19,8 +19,8 @@ inline constexpr std::array<uint16_t, 4> kExplosionDirectSweepSoundOffsets{
     0xea74, 0xea7e, 0xea88, 0xeace,
 };
 inline constexpr std::array<uint8_t, 4> kExplosionSoundSelectors{4, 5, 6, 7};
-inline constexpr uint16_t kBombPlaceSoundCursor = 0xea74;
-inline constexpr uint8_t kBombPlaceSoundPriority = 3;
+inline constexpr uint16_t kCollapseFractureSoundCursor = 0xea74;
+inline constexpr uint8_t kCollapseFractureSoundPriority = 3;
 inline constexpr uint16_t kMonsterDeathSoundCursor = 0x003d;
 inline constexpr uint8_t kMonsterDeathSoundPriority = 12;
 // Level-7 boss head roar: original sets DS:0x2074=0x69, DS:0x799f=4 behind a
@@ -129,6 +129,8 @@ inline constexpr uint16_t kTileTriggerSoundCursor = 0x0027;
 inline constexpr uint8_t kTileTriggerSoundPriority = 6;
 inline constexpr uint16_t kBonusPickupSoundCursor = 0x0008;
 inline constexpr uint8_t kBonusPickupSoundPriority = 5;
+inline constexpr uint16_t kLevelIntroSoundCursor = 0x0078;
+inline constexpr uint8_t kLevelIntroSoundPriority = 11;
 inline constexpr uint16_t kRecordNamePromptSoundCursor = 0x0078;
 inline constexpr uint8_t kRecordNamePromptSoundPriority = 11;
 inline constexpr uint16_t kRecordNameCommitSoundCursor = 0x0008;

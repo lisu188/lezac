@@ -98,3 +98,36 @@ phase 0, radius 2 gives X displacement 1 and radius 255 gives 254.
   `85e1a2992e28cf1bff1958c6c8f79f67657c324a80ac4ba8e0d06ea087320420`.
   31822 pairs have nonzero X. The frozen corpus also covers unequal radii.
   This is a controlled instruction experiment, not 32768 natural encounters.
+
+## Applying segment motion
+
+The link update above computes the output words. The separate caller at
+`1000:6367..63BE` consumes up to three serials per kind-31 actor (bytes
+14, 15, 16), stopping at the first zero. Serial 128 selects link 128;
+only larger serials subtract 128 and reverse the spring impulse.
+
+- At `1000:58C2` and `58D3`, add each signed impulse to the velocity
+  **as a word**. Then subtract the mode from the magnitude only if the
+  signed word absolute value exceeds the mode. The absolute value of
+  -32768 still reads as -32768 to the signed comparison. For example,
+  32767 + 1 with mode 82 gives -32768, not 32685. Each serial sees the
+  preceding serial's result.
+- At `1000:5967..5995`, an orbit replaces the two pixel coordinates and
+  zeroes both velocities. It does not write the fractional bytes or
+  mirror the position.
+
+Run `ctest --test-dir build -R '^actor_precontact_original$' --output-on-failure`.
+The [comparison](../../tests/core/actor_precontact_test.cpp) selects all 500
+successful direct kind-31 calls from the [original precontact corpus](actor_precontact_20261018.md).
+It reconstructs the production actor from input bytes, applies the decoded
+links, then checks the original stack locals at the 654E handoff: coordinates
+at BP-44 and BP-46, velocity at BP-12 and BP-14, and fractions at BP-16 and
+BP-17 (decimal offsets).
+
+These calls use 1329 link applications including 150 orbit applications.
+Saturating addition followed by wide absolute value disagreed with the
+original velocity in 82 cases. Clearing fractions on orbit disagreed in
+54 cases. The controls include synthetic serials, speeds and offsets that
+are not claimed to occur on the [natural Level 7 route](natural_campaign_clear.md).
+The bounded gameplay lookup still skips references beyond its supplied
+link array; the comparison supplies all 128 addressable links.

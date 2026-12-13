@@ -1,4 +1,5 @@
 #include "core/actor_precontact.hpp"
+#include "gameplay/boss_motion_link.hpp"
 
 #include <algorithm>
 #include <array>
@@ -6,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -139,6 +141,50 @@ bool irqCheck(FrameActorPrecontactOperation operation,Memory memory,
     require(ended,"Finished precontact admitted IRQ");
     return operation.registers()!=endpoint;
 }
+// Direct actor calls retain the complete 6053 frame at the 654E handoff.
+// Compare the production segment solver with the original caller's locals,
+// independently of the instruction replay below.
+bool checkSegment(const Memory& initial, const Memory& expected, const DosGetTimeRegisters& entry) {
+    const auto bp = static_cast<uint16_t>(entry.sp - 2);
+    const auto local = [bp](int delta) { return static_cast<uint16_t>(bp + delta); };
+    const auto offset = initial.word(entry.ss, local(4));
+    const auto segment = initial.word(entry.ss, local(6));
+    const auto byte = [&](unsigned field) {
+        return initial.bytes[Memory::address(segment, static_cast<uint16_t>(offset + field))];
+    };
+    if (byte(0) != 31) return false;
+
+    lezac::gameplay::ActiveMonster actor;
+    const auto visual = static_cast<uint16_t>(0xc21eu + 8u * byte(1));
+    actor.x = static_cast<int16_t>(initial.word(entry.ds, visual));
+    actor.y = static_cast<int16_t>(initial.word(entry.ds, static_cast<uint16_t>(visual + 2))
+                                  - static_cast<int8_t>(byte(20)));
+    actor.vx8 = static_cast<int16_t>(initial.word(segment, static_cast<uint16_t>(offset + 6)));
+    actor.vy8 = static_cast<int16_t>(initial.word(segment, static_cast<uint16_t>(offset + 8)));
+    actor.fracX = byte(10);
+    actor.fracY = byte(12);
+    actor.linkA = byte(14);
+    actor.linkB = byte(15);
+    actor.linkC = byte(16);
+
+    using Link = lezac::gameplay::detail::BossMotionLink;
+    std::array<Link, 128> links;
+    for (unsigned index = 0; index < links.size(); ++index) {
+        const auto address = Memory::address(entry.ds, static_cast<uint16_t>(0x79fau + index * 16));
+        links[index] = Link::fromPacked(std::span<const uint8_t, 16>(initial.bytes.data() + address, 16));
+    }
+    lezac::gameplay::detail::applyBossMotionLinks(actor, links);
+    const auto word = [&](int delta) {
+        return static_cast<int16_t>(expected.word(entry.ss, local(delta)));
+    };
+    require(actor.x == word(-44) && actor.y == word(-46), "Gameplay segment position differs");
+    require(actor.vx8 == word(-12) && actor.vy8 == word(-14), "Gameplay segment velocity differs");
+    require(actor.fracX == expected.bytes[Memory::address(entry.ss, local(-16))] &&
+            actor.fracY == expected.bytes[Memory::address(entry.ss, local(-17))],
+            "Gameplay segment fractions differ");
+    return true;
+}
+
 void replay(const char* path,const char* root) {
     Reader input{read(path)};for (char c : std::string("LZPREP01")) require(input.number(1)==static_cast<uint8_t>(c),"Precontact magic differs");
     const auto count=input.number(4);require(count==3158,"Precontact corpus domain differs");const auto base=image(root);
@@ -150,6 +196,7 @@ void replay(const char* path,const char* root) {
         {{0x1000,0x58c2}},{{0x1000,0x5a75}},{{0x1000,0x6449}},{{0x1920,0x13a8}},{{0x1000,0x6500}}
     }};
     std::array<bool,targets.size()> irqSeen{};
+    unsigned segments = 0;
     for (unsigned index=0;index<count;++index) {
         require(input.number(4)==index,"Precontact case index differs");const auto result=input.number(4),domain=input.number(4);
         require(result<outcomes.size() && domain<domains.size(),"Precontact outcome/domain differs");++outcomes[result];++domains[domain];
@@ -168,6 +215,7 @@ void replay(const char* path,const char* root) {
             require((size==1 || size==2) && uint64_t{at}+size<=expected.bytes.size(),"Precontact write exceeds memory");
             expected.store(at,static_cast<uint16_t>(value),static_cast<uint8_t>(size));writes.push_back({at,static_cast<uint8_t>(size),static_cast<uint16_t>(value)});
         }
+        if (domain == 2 && result == 0 && checkSegment(initial, expected, entry)) ++segments;
         for (uint16_t limit : {uint16_t{1},uint16_t{2},uint16_t{65535}}) for (uint64_t budget : {1u,17u,4096u}) {
             auto memory=initial;const auto bus=memory.bus();FrameActorPrecontactOperation operation(entry,0x1000,0x200000);
             const auto copies=[=](uint16_t n) { return std::min(n,limit); };const auto zero=operation.snapshot();
@@ -202,6 +250,7 @@ void replay(const char* path,const char* root) {
             }
         }
     }
+    require(segments == 500, "Gameplay segment case coverage differs");
     require(input.at==input.bytes.size() && irqStackSensitive>0 && std::all_of(irqSeen.begin(),irqSeen.end(),[](bool yes) { return yes; }),"Precontact fixture tail/IRQ coverage differs");
     require(std::all_of(outcomes.begin(),outcomes.end(),[](unsigned n) { return n!=0; }) && domains==std::array<unsigned,3>{238,796,2124},"Precontact coverage differs");
     std::cout << "actor_precontact_original=ok cases=" << count << " replays=" << replays << " comparisons=" << comparisons

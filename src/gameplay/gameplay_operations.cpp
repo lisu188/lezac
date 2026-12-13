@@ -1734,38 +1734,7 @@ void GameplayOperations::updateBossLinks() {
     }
 
 void GameplayOperations::applyBossSegmentLinks(ActiveMonster& monster) {
-        const std::array<uint8_t, 3> serials{monster.linkA, monster.linkB, monster.linkC};
-        for (uint8_t serial : serials) {
-            if (serial == 0) break;
-            int sign = 1;
-            uint8_t index = serial;
-            if (index > 0x80) {
-                index = static_cast<uint8_t>(index - 0x80);
-                sign = -1;
-            }
-            if (index == 0 || index > bossLinks_.size()) continue;
-            const BossMotionLink& link = bossLinks_[index - 1];
-            if (link.mode != 0xff) {
-                monster.vx8 = clampI16(monster.vx8 + sign * link.outX);
-                monster.vy8 = clampI16(monster.vy8 + sign * link.outY);
-                const int limit = link.mode;
-                if (std::abs(monster.vx8) > limit) {
-                    monster.vx8 = static_cast<int16_t>(
-                        monster.vx8 - (monster.vx8 > 0 ? limit : -limit));
-                }
-                if (std::abs(monster.vy8) > limit) {
-                    monster.vy8 = static_cast<int16_t>(
-                        monster.vy8 - (monster.vy8 > 0 ? limit : -limit));
-                }
-            } else {
-                monster.x = link.outX;
-                monster.y = link.outY;
-                monster.vx8 = 0;
-                monster.vy8 = 0;
-                monster.fracX = 0;
-                monster.fracY = 0;
-            }
-        }
+        applyBossMotionLinks(monster, bossLinks_);
     }
 
 bool GameplayOperations::isBossMotionBehavior(int behavior) {

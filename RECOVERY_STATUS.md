@@ -12,6 +12,62 @@ matches all 49 observed forward stores in 500 Level 2 frames. This resolves
 open original-evidence items. Both broad flags are still false. Historical
 entries below describe the evidence available at the time.
 
+## Actor Stability Investigation (2026-11-02)
+
+The [stability investigation](docs/recovery/actor-stability-20261102.md) freshly
+reproduces the historical optimized actor-pass failure in ordinary execution
+and captures a real ownership exception before unwinding. REA/Ghidra confirms
+the two original instructions at the observed CX mismatch boundaries. Eight
+focused CTests initially passed, but a later current-model run passed seven of
+nine and reproduced the failure in full replay and its CLI positive control.
+The [follow-up](docs/recovery/actor-stability-followup-20261102.md) records
+preservation and review fixes with dual original recapture. The root cause and
+the dependent frame-recovery merge hold remain open. Bounded observer passes
+do not clear that hold. No global fidelity or completion percentage changes.
+
+The [copy-isolation follow-up](docs/recovery/actor-copy-isolation-20261102.md)
+retains a new context-enabled ownership failure at case 722, mode 6, row 251.
+Synthetic copies, focused Memcheck and bounded GCC/Clang replay controls pass,
+but do not identify the cause. CLI diagnostics now surface bounded child output;
+source-mutation probes also handle Windows checkout newlines. No production
+guard is relaxed, and the actor-pass integration hold remains open.
+
+The [ownership-operand observation](docs/recovery/actor-owner-operands-20261103.md)
+maps that retained cursor to original `JBE 654E`, confirmed with REA/Ghidra on
+WSL. A separate real historical throw retains matching ownership fields after
+exception allocation, not proof about the earlier guard reads. The observer
+now identifies eight inline constructor sites and supports three pinned operand
+layouts. The cause and integration hold remain open.
+
+The [before-allocation follow-up](docs/recovery/actor-preallocation-20261103.md)
+extends guard coverage to eight sites and avoids uninitialized constructor-tag
+storage. REA/Ghidra selected instruction bytes agree with the historical ELF;
+format-specific ELF load attestation remains unavailable. Sixteen watched
+replays and a 500000-iteration computed handoff control pass. A second campaign
+then catches a real transition guard before exception allocation after nine
+passing replays, retaining native register/flag operands and matching bounded
+ownership fields. Their cause is still unresolved. The older #472 Windows
+full suite exposes two stale fixture dependency hashes, not a green replay.
+No fidelity or completion flag changes.
+
+The [frame-fixture dependency repair](docs/recovery/frame-fixture-dependencies-20261103.md)
+freshly recaptures both affected original corpora with complete compressed and
+decoded byte equality. Its four pin updates restore all six affected local
+CTests. Native Windows Python passes with two explicit hard-link skips on the
+RAM-backed UNC path. This is not new-head hosted green or an actor-fidelity fix.
+
+The [stopped-read witness](docs/recovery/actor-stop-read-witness-20261103.md)
+adds bounded `/proc`/`ptrace`/`/proc` agreement and repeated native-register
+sampling to future guard captures. Actual synthetic kernel calibration and
+failure/cleanup controls pass. These interfaces share a kernel and do not
+prove the earlier loads or clear the retained actor failure.
+
+The [entry-ID operand observer](docs/recovery/actor-entry-id-operands-20261103.md)
+qualifies five separate native entry guards and retains four-byte IDs with
+the stopped-read witness. REA/Ghidra confirms 27 selected native instructions.
+Sixteen entry-watched historical replays pass without a guard hit; this is
+bounded non-reproduction and leaves every retained failure and hold intact.
+
 ## Post-Queue Tail CPU Recovery (2026-10-22)
 
 The [independent tail operation](docs/recovery/frame_tail_cpu_2026-10-22.md)
@@ -587,13 +643,12 @@ passing-test percentage measures regression health, not recovered behavior.
   candidate transition WAS a retire+reseed and is excluded on exactly those
   grounds. Pinned by `natural_forward_debris_writeback`, which re-derives the
   events from the rows rather than trusting the fixture's count.
-  **Scope**: the item stays OPEN. What is settled is that the writeback
-  happens naturally and what it targets; the blend FORMULA -- the spec's
-  `acc/weight` over tagged contributors (`3C98..3CC6`, divide at `3CE3`) --
-  is still disassembly-only, because this capture samples neither the
-  accumulator nor the tag list. The port deliberately does not model the
-  blend, and the fixture records `port_models_blend=0` so that divergence is
-  pinned rather than carried silently. Suite 400/400.
+  **Scope**: the item stays OPEN. This historical capture samples neither
+  the accumulator nor the tag list. Its `port_models_blend=0` describes
+  the port at the time (suite 400/400). The current implementation matches
+  [another natural route](docs/recovery/natural_forward_debris.md) on both
+  axes, including 451 calls and 461 target writes. It cannot reconstruct
+  the missing inputs for the three historical writes.
 
 - **Gave the actor-contact core a second level of runtime evidence.** The open
   item `actor_update_original_contact_semantics` listed "one level" among the
@@ -1067,26 +1122,22 @@ passing-test percentage measures regression health, not recovered behavior.
   `behavior4_window_attribution` ctest, so the item cannot drift back onto the
   wrong routine.
 
-- **Ruled out level 1 for the `3D2D` debris item, and measured the original's
-  falling-debris subsystem.** An exhaustive static scan of `LIVELS.SCH` (with
-  the decoder validated against the port's own loader — 47700/47700 tile bytes
-  and 47700/47700 word entries identical) found 501 of 47700 tiles satisfying
-  the static half of the `1000:3D2D` guard, and 87 bomb-seedable debris cells:
+- **Measured initial map words and the original's falling debris.** The
+  static scan of `LIVELS.SCH` (47,700 tile bytes and 47,700 word entries
+  matching the port) finds 475 ordinary and 26 fragile fragment IDs.
+  Just 87 bomb objects have a qualifying word immediately above them:
   L1 **0**, L2 6, L3 10, L4 14, L5 12, L6 30, L7 15. Level 1 has 5 bomb objects
-  and **none** with a qualifying tile above it, so every historical level-1
-  sweep for this item was structurally incapable of reaching the branch. A live
-  level-2 capture then measured the subsystem directly: a bomb-seeded debris
+  with ordinary fragment IDs at the object cells themselves. The earlier
+  inference that Level 1 could never reach `3D2D` was wrong: the
+  [two-player route](docs/recovery/natural_forward_debris.md) directly
+  observed 192 Level 1 writes and 27 Level 2 writes.
+  A historical level-2 capture measured how a bomb-seeded debris
   record **moves** (record 200's tile index 3726 -> 3826, i.e. tile (26,37) ->
   (26,38)) while carrying its flagged word `0xC00A`, a **cascade** fragment
   appears in the cell above (record 201 at index 3626 = tile (26,36)), and the
-  record's tile code steps `0x68` -> `0x69`. The port has none of this: its
-  `DebrisRecord` only decrements a timer and never writes back into
-  `level_.tiles` / `level_.wordLayer`. That is a real missing subsystem, but it
-  is **not** being implemented yet — the composition (tick interleaving, fall
-  duration, the `3D2D` staging tag itself) is still inferred, and `3D2D` is an
-  intra-frame event that tick-locked sampling cannot observe. The item stays
-  open pending a breakpoint capture. Both halves are committed so the result is
-  reproducible rather than a prose assertion:
+  record's tile code steps `0x68` -> `0x69`. That tick-locked measurement
+  cannot resolve the intra-frame `3D2D` store. The later route observes it
+  directly. Both earlier checks remain reproducible:
   `tools/scan_livels_debris_sites.py` recomputes the per-level counts from
   `LIVELS.SCH` with a decoder that mirrors the port's own
   `decodeLevelRle3`/`loadRawLevels` and self-checks against the level-1
@@ -2606,30 +2657,29 @@ passing-test percentage measures regression health, not recovered behavior.
   15 total references, `proefs.son` at `1000:0626`, `gran.mst` at
   `1000:2AD4`, `livels.sch` at `1000:2EF3`, two `recs.dat` references, and
   five `fonts.spr` references without changing `GRAN.MST` from opaque data.
-- Recovered the static bomb-placement sound request at
-  `1000:557b..5586`: the original writes `DS:2074 = 0xea74`,
-  `DS:799f = 3`, and calls the `1000:165a` latch after the successful
-  placement branch. The live C++ `placeBombAt` path now uses
-  `requestBombPlaceSound` instead of a direct compatibility `playSound(index)`
-  call, and `--debug-bomb-place-sound` pins the queued direct-sweep request.
+- Corrected two [level sound call sites](docs/recovery/level_intro_sound.md).
+  The level intro requests cursor 0x0078 at priority 11. The call at
+  `1000:557b..5586` requests 0xea74 at priority 3 when collapse motion
+  fractures a record. The original placement path makes no such request.
+  `--debug-bomb-place-sound` tests both the negative and positive cases.
 - Added `--debug-static-sound-requests` to scan the shipped `LEZAC.EXE` image
   and lock all 27 immediate writes to `DS:2074`. The diagnostic pins
   21 near-latch candidates, 22 near-latch call references, five direct-sweep
-  writes, 17 mapped callsites, and 10 remaining unpromoted static sound
+  writes, 18 mapped callsites, and 9 remaining unpromoted static sound
   candidates for future recovery. It now prints the full mapped-label ledger
   and the exact unresolved queue:
-  `0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c`.
+  `0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c`.
   Each unresolved write is now classified with a factual label such as
   `post_end_flow_record_region`, `record_table_cursor_only`,
   `collapse_playback_rejected`, `non_objective_tile_gate_rejected`, or its
   cursor/priority shape.
 - Added `--debug-static-sound-unresolved-contexts` to pin the byte windows and
-  local latch/priority shape for those 10 unpromoted writes individually. The
-  command verifies seven local `1000:165a` latch calls, four inline priority
+  local latch/priority shape for those 9 unpromoted writes individually. The
+  command verifies six local `1000:165a` latch calls, three inline priority
   writes, two preceding priority writes, four no-local-priority cases, three
   no-latch cases, and the two `0x2710` cursor writes. It now also prints
   static region buckets for those candidates:
-  `record_ui:2`, `pre_new_game_setup:1`, `explosion_playback:2`,
+  `record_ui:2`, `explosion_playback:2`,
   `effect_extent_scan:2`, `contact_scanner:1`, `actor_update:1`, and
   `post_actor_update_no_latch:1`, without treating any of them as a recovered
   live gameplay cue.
@@ -2642,7 +2692,7 @@ passing-test percentage measures regression health, not recovered behavior.
   keeps `visual_claim=0` until paired original screenshots are promoted
   separately.
 - Extended `tools/capture_original_sound_callsite_debug.sh` and its guardrail
-  to stage `bomb_place_sound` runtime captures alongside the existing mapped
+  to stage `collapse_fracture_sound` runtime captures alongside the existing mapped
   sound-callsite scenarios.
 - Recovered the static monster-death/reward sound request at
   `1000:5c9e..5ca9`: the surrounding original helper writes death-state actor
@@ -2848,7 +2898,7 @@ passing-test percentage measures regression health, not recovered behavior.
   the evidence `visual_claim=0`.
 - Added `tools/capture_original_sound_callsite_debug.sh` plus checker and
   dry-run CTest coverage for mapped or statically pinned sound scenarios:
-  `bomb_object_sound`, `bomb_place_sound`, `monster_death_sound`,
+  `bomb_object_sound`, `collapse_fracture_sound`, `monster_death_sound`,
   `portal_teleport_sound`, `tile_trigger_sound`, `bonus_pickup_sound`,
   `player_damage_sound`, `player_death_sound`, `record_name_prompt_sound`,
   `record_name_commit_sound`, `post_end_flow_record_sound`, and

@@ -269,7 +269,10 @@ def observe(exe, output, scenario, expected):
             key("key", "Escape")
             time.sleep(.15)
             capture("game-over-before-acknowledgement")
-            key("key", "Return")
+            # Dismiss the two zero-score lines and the final ReadKey separately.
+            for _ in range(3):
+                key("key", "Return")
+                time.sleep(.2)
             capture("returned-main-menu", wait(full, 3))
             time.sleep(.15)
             key("key", "Escape")

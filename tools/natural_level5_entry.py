@@ -45,7 +45,8 @@ def run_case(exe, case, first_objective=False):
 
 
 def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completion=False, campaign=False,
-                     damage_storage=False):
+                     damage_storage=False, forward_debris=False):
+    require(not (damage_storage and forward_debris), 'conflicting campaign observers')
     require(not damage_storage or campaign, 'damage storage requires the campaign scout')
     route = case / 'route.txt'
     shutil.copyfile(source, route)
@@ -62,6 +63,9 @@ def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completio
            str(first), '--original-intro-wait', '--result-reels']
     if damage_storage:
         cmd.append('--damage-storage')
+    if forward_debris:
+        require(campaign, 'forward debris comparison requires a campaign replay')
+        cmd.append('--forward-debris')
     with (case / 'child.log').open('wb') as log:
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT, cwd=runtime, timeout=550,
                        env=dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy',

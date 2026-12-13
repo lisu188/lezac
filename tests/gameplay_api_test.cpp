@@ -1,8 +1,19 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
+#include "gameplay/damage_lane_memory.hpp"
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
 
 using namespace lezac;
 using namespace lezac::gameplay;
@@ -28,7 +39,14 @@ struct Host {
     int width = 320;
     int configuredPlayers = 0;
     uint32_t milliseconds = 1000;
+    std::chrono::microseconds subMillisecond{};
+    std::chrono::microseconds soundTime() const {
+        return std::chrono::milliseconds{milliseconds} + subMillisecond;
+    }
+    core::DosClockSample now{};
+    int clockReads = 0;
     std::vector<std::string> phases;
+    FragmentObserver fragments;
     std::function<void()> present;
     std::function<void()> presentPalette;
     std::function<void(size_t)> resultReel;
@@ -39,6 +57,7 @@ struct Host {
     std::function<void(uint8_t)> death;
     std::function<void(uint8_t, uint8_t)> health;
     std::function<void(const char*)> reentry;
+    DamageLaneObserver damageLane;
 
     explicit Host(const resources::AssetCatalog& catalog)
         : assets(catalog), sound(assets.sounds()), text(canvas, presentation.palette(), assets.fontSprites()),
@@ -50,9 +69,11 @@ struct Host {
 
     GameplayServices services() {
         return {assets, sound, audio, presentation, ui, records, flow, endPattern, canvas, renderer,
-                viewport, width, configuredPlayers, [this] { return milliseconds; }, [] {},
+                viewport, width, configuredPlayers, fragments, [this] { return milliseconds; },
+                [this] { return soundTime(); }, [] {},
+                [this] { ++clockReads; return now; },
                 present, presentPalette, resultReel, resultTyping, actorPass, bombExpiry,
-                animation, death, health, reentry};
+                animation, death, health, reentry, damageLane};
     }
 
     template<class Game>
@@ -84,6 +105,110 @@ struct Host {
     }
 };
 
+struct PatternDigest {
+    uint64_t value = 0xcbf29ce484222325ULL;
+
+    void byte(uint8_t v) { value = (value ^ v) * 0x100000001b3ULL; }
+    void word(uint16_t v) {
+        byte(static_cast<uint8_t>(v));
+        byte(static_cast<uint8_t>(v >> 8));
+    }
+
+    void observe(const GameplayFixture& state, const Host& host) {
+        const auto& flames = state.flameRecords_;
+        require(flames.size() <= 198, "flame pool exceeded its capacity");
+        word(static_cast<uint16_t>(flames.size()));
+        for (size_t i = 0; i < 199; ++i)
+            for (size_t j = 0; j < 11; ++j) byte(flameLaneByte(flames.retainedSlot(i), j));
+        for (size_t i = 0; i < 199; ++i) byte(flames.retainedSlot(i).mass);
+        word(host.sound.requestCursor());
+        byte(host.sound.requestSelector());
+        const auto latch = host.sound.latch();
+        word(latch.latchedOffset);
+        byte(latch.currentSelector);
+        byte(latch.active);
+        word(state.cameraShakeTicks_);
+        byte(host.presentation.hudPaletteQueue().count);
+    }
+};
+
+void checkFlamePatterns(const resources::AssetCatalog& assets) {
+    std::ifstream input("tests/gameplay/flame_patterns_original.txt");
+    auto verify = [&](const char* group, int index, PatternDigest actual) {
+        std::string name;
+        int id;
+        uint64_t expected;
+        require(static_cast<bool>(input >> name >> std::dec >> id >> std::hex >> expected)
+                    && name == group && id == index, "missing or reordered original flame pattern");
+        if (actual.value != expected) {
+            std::cerr << name << ' ' << index << ": observed " << std::hex << actual.value
+                      << " expected " << expected << std::dec << '\n';
+            throw std::runtime_error("original flame pattern differs");
+        }
+    };
+    auto prepare = [](GameplayFixture& state, int count) {
+        state.level_.width = 100;
+        state.level_.height = 150;
+        // Seed inactive bytes too, including a sentinel just beyond the 198-slot pool.
+        for (int i = 0; i < 199; ++i) {
+            state.flameRecords_.push_back({static_cast<uint16_t>(900 + i), 0, 0, 0, 0,
+                static_cast<uint8_t>(1 + i % 4), 0x75, 4, static_cast<uint8_t>(1 + i),
+                static_cast<uint16_t>(0x2100 + i)});
+        }
+        state.flameRecords_.setLiveSize(static_cast<size_t>(count));
+    };
+    auto spawn = [](diagnostics::GameplayReplay& replay, int type, int cell) {
+        Bomb bomb{};
+        bomb.type = static_cast<BombType>(type - 1);
+        bomb.x = cell % 100;
+        bomb.y = cell / 100;
+        replay.spawnExplosionEffect(bomb);
+    };
+    for (int selector = 1; selector <= 4; ++selector) {
+        PatternDigest digest;
+        for (int count = 0; count <= 198; ++count) {
+            Host host(assets);
+            diagnostics::GameplayReplay replay(host.services());
+            prepare(replay.fixture(), count);
+            spawn(replay, selector, count % 2 ? 7550 : 65535);
+            constexpr std::array rays{8, 12, 17, 26};
+            require(replay.fixture().flameRecords_.size() == static_cast<size_t>(
+                        std::min(198, count + rays[selector - 1])), "incorrect flame count after dispatch");
+            digest.observe(replay.fixture(), host);
+        }
+        verify("capacity", selector, digest);
+    }
+    for (int count : {0, 175, 197, 198}) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        prepare(state, count);
+        auto& level = state.level_;
+        level.tiles.assign(15000, 0);
+        level.wordLayer.assign(15000, 0);
+        for (size_t cell : {7548u, 7552u}) {
+            level.tiles[cell] = 0x66;
+            level.wordLayer[cell] = 0x4001;
+        }
+        PatternDigest digest;
+        constexpr std::array sequence{4, 1, 3, 2};
+        for (int tick = 0; tick < 70; ++tick) {
+            if (tick < 12) {
+                spawn(replay, sequence[tick % 4], 7550 + tick % 3);
+                digest.observe(state, host);
+            }
+            replay.updateFlameRecords();
+            digest.observe(state, host);
+            for (auto tile : level.tiles) digest.byte(tile);
+            for (auto word : level.wordLayer) digest.word(word);
+        }
+        require(state.flameRecords_.empty(), "retirement left live flames");
+        verify("overlap", count, digest);
+    }
+    input >> std::ws;
+    require(input.eof(), "trailing original flame cases");
+}
+
 void hiddenStateEquality() {
     MapPlaneMemory first, second;
     first.beginLevel({}, {}, 64);
@@ -113,6 +238,120 @@ void hiddenStateEquality() {
     orders[1] = 42;
     actorB.restoreForFixture(state, orders);
     require(actorA != actorB, "actor comparison omitted physical identity bindings");
+}
+
+struct FlameDigest {
+    uint64_t value = 0xcbf29ce484222325ULL;
+    void byte(uint8_t v) { value = (value ^ v) * 0x100000001b3ULL; }
+    void word(uint16_t v) {
+        byte(static_cast<uint8_t>(v));
+        byte(static_cast<uint8_t>(v >> 8));
+    }
+};
+
+void checkFlamePlanes(const resources::AssetCatalog& assets) {
+    std::ifstream input("tests/gameplay/flame_planes_original.txt");
+    require(input.good(), "missing original flame plane cases");
+    std::string name;
+    std::set<std::string> cases;
+    size_t differences = 0;
+    while (input >> name) {
+        require(cases.insert(name).second, "duplicate original flame case");
+        int dx, dy, tile, timer, glyph, origin;
+        uint16_t cell, word;
+        uint64_t expectedPlanes, expectedSlots;
+        require(static_cast<bool>(input >> std::dec >> cell >> dx >> dy >> tile >> word >> timer
+                                       >> glyph >> origin >> std::hex >> expectedPlanes >> expectedSlots),
+                "malformed original flame case");
+        require(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1, "invalid flame step");
+        for (int field : {tile, timer, glyph, origin})
+            require(field >= 0 && field <= 255, "invalid original flame byte");
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        auto& level = state.level_;
+        auto& map = state.mapPlaneMemory_;
+        level.width = 60;
+        level.height = 33;
+        map.beginLevel({}, {}, 1980);
+        level.tiles.assign(1980, 0);
+        level.wordLayer.assign(1980, 0);
+        const auto target = static_cast<uint16_t>(cell + dx + level.width * dy);
+        map.writeObject(cell, static_cast<uint8_t>(origin), level.tiles, level.wordLayer);
+        map.writeObject(target, static_cast<uint8_t>(tile), level.tiles, level.wordLayer);
+        map.writeWord(target, word, level.tiles, level.wordLayer);
+        auto& flames = state.flameRecords_;
+        flames.push_back({cell, static_cast<int8_t>(79 * dx), static_cast<int8_t>(79 * dy),
+                          static_cast<int8_t>(100 * dx), static_cast<int8_t>(100 * dy),
+                          static_cast<uint8_t>(timer), static_cast<uint8_t>(glyph), 5, 1, 0x1234});
+        replay.updateFlameRecords();
+
+        // Both views include the overlapping heap bytes, not just the visible level.
+        FlameDigest planes, slots;
+        for (int i = 0; i < 65536; ++i) planes.byte(map.readObject(i, level.tiles, level.wordLayer));
+        for (int i = 0; i < 32768; ++i) planes.word(map.readWord(i, level.tiles, level.wordLayer));
+        slots.word(static_cast<uint16_t>(flames.size()));
+        slots.word(static_cast<uint16_t>(state.debrisQueue_.size()));
+        slots.word(static_cast<uint16_t>(state.collapseQueue_.size()));
+        // Even when the last flame expires, the original retains its backing bytes.
+        for (size_t i = 0; i < std::max<size_t>(1, flames.size()); ++i) {
+            const auto& flame = flames.retainedSlot(i);
+            for (size_t j = 0; j < 11; ++j) slots.byte(flameLaneByte(flame, j));
+            slots.byte(flame.mass);
+        }
+        for (const auto& fragment : state.debrisQueue_)
+            for (size_t j = 0; j < 11; ++j) slots.byte(debrisLaneByte(fragment, j));
+        for (const auto& collapse : state.collapseQueue_)
+            for (size_t j = 0; j < 15; ++j) slots.byte(collapseLaneByte(collapse, j));
+        if (planes.value != expectedPlanes || slots.value != expectedSlots) {
+            ++differences;
+            std::cerr << name << ": planes=" << (planes.value == expectedPlanes)
+                      << " slots=" << (slots.value == expectedSlots) << '\n';
+        }
+    }
+    require(input.eof() && cases.size() == 32 && !differences, "original flame pass differs");
+}
+
+void compareSoundTimeline(const resources::AssetCatalog& assets, const char* path, int count) {
+    Host host(assets);
+    host.milliseconds = 0;
+    GameSession game(host.services());
+    game.startClockedSound();
+    std::ifstream input(path);
+    int requests = 0;
+    int accepted = 0;
+    for (int i = 0; i < count; ++i) {
+        uint32_t us, cursor, selector, interrupts, priority, offset, accumulator, gate, period;
+        bool allow, active;
+        if (!(input >> us >> cursor >> selector >> interrupts >> allow >> active >> priority
+                    >> offset >> accumulator >> gate >> period)) {
+            throw std::runtime_error(std::string("missing original sound observation in ") + path);
+        }
+        const std::chrono::microseconds now{us};
+        require(now >= host.soundTime() && cursor <= 65535 && selector <= 255,
+                "invalid original sound input");
+        host.milliseconds = us / 1000;
+        host.subMillisecond = now % std::chrono::milliseconds{1};
+        // Selector zero marks a frame observation, never a request in these runs.
+        bool granted = false;
+        if (selector == 0) {
+            require(cursor == 0, "unexpected cursor at frame observation");
+            game.serviceSoundClock();
+        } else {
+            ++requests;
+            granted = game.requestSoundCursor(static_cast<uint16_t>(cursor), static_cast<uint8_t>(selector));
+            if (granted) ++accepted;
+        }
+        const auto latch = host.sound.latch();
+        const auto irq = host.sound.interruptState();
+        if (host.sound.clockState().interrupts != interrupts || granted != allow ||
+            latch.active != active || latch.currentSelector != priority || latch.latchedOffset != offset ||
+            irq.accumulator != accumulator || irq.gateTick != gate || irq.periodTicks != period) {
+            throw std::runtime_error(std::string(path) + ": sound state differs at " + std::to_string(us) + " us");
+        }
+    }
+    input >> std::ws;
+    require(input.eof() && requests == 175 && accepted == 84, "original sound coverage differs");
 }
 
 void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, int players) {
@@ -178,9 +417,410 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
         }
     }
 }
+
+void checkLevelIntroSound(const resources::AssetCatalog& assets) {
+    // 1000:2C04..2C12 followed by actual INT1C calls, with initial period 1.
+    // Inclusive last IRQ for each cursor, including the terminal stop.
+    struct Run { int lastIrq, cursor, gate, period; };
+    constexpr Run runs[]{
+        {1, 121, 1, 1}, {6, 122, 4, 5}, {7, 123, 1, 1},
+        {9, 124, 2, 2}, {10, 125, 1, 1}, {12, 126, 2, 2},
+        {13, 127, 1, 1}, {24, 128, 11, 11}, {28, 129, 2, 4}, {29, 130, 2, 1}
+    };
+    for (int players : {1, 2}) {
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        host.flow.setInteractiveEnabled(true);
+        game.uiActions().prepareNewGame(players);
+        game.startClockedSound();
+        host.sound.setRequestAttemptCounting(true);
+        game.beginLevelForPlay(0);
+        const auto initial = host.sound.latch();
+        require(host.flow.intro().active && host.sound.requestAttemptCount() == 1 &&
+                host.sound.requestCursor() == 120 && host.sound.requestSelector() == 11 &&
+                initial.active && initial.currentSelector == 11 && initial.latchedOffset == 120,
+                "level intro omitted the original priority-11 request");
+        if (players == 1) game.finishLevelIntro(); // Early acknowledgement must not cut off the cue.
+        int irq = 0;
+        for (const auto& run : runs) {
+            int accumulator = 0;
+            while (irq < run.lastIrq) {
+                ++irq;
+                host.milliseconds += 55;
+                game.serviceSoundClock();
+                const auto latch = host.sound.latch();
+                const auto timing = host.sound.interruptState();
+                require(host.sound.clockState().interrupts == static_cast<uint64_t>(irq) &&
+                        latch.active == (irq < 29) && latch.currentSelector == 11 &&
+                        latch.latchedOffset == run.cursor && timing.accumulator == accumulator &&
+                        timing.gateTick == run.gate && timing.periodTicks == run.period,
+                        "level intro bank step or gate differs from original INT1C");
+                if (irq == 17)
+                    require(!game.requestSoundCursor(0xea74, 3), "early effect displaced the intro");
+                ++accumulator;
+            }
+        }
+        require(game.requestSoundCursor(0xea74, 3), "finished intro still owns the latch");
+        if (players == 2) game.finishLevelIntro();
+        game.beginLevelForPlay(1);
+        require(host.sound.requestAttemptCount() == 4 && host.sound.latch().currentSelector == 11 &&
+                host.sound.latch().latchedOffset == 120, "next level did not request the cue again");
+    }
 }
 
-int main() {
+void checkCalibratedSession(const resources::AssetCatalog& assets) {
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    game.uiActions().prepareNewGame(1);
+    host.flow.setInteractiveEnabled(true);
+    host.milliseconds = 0xfffffff0u;
+    // Distinct pacing words expose accidental fallback to the 16/2 profile.
+    constexpr core::StartupCalibration calibration{{82,17,3},{3,30,69}};
+    game.startFrameClock(calibration);
+    const auto clock = game.snapshotOwned()->frameClock_;
+    require(!host.clockReads && clock.previous == calibration.previous && clock.delay == 17 && clock.step == 3,
+            "calibrated gameplay clock was replaced by a fresh host read");
+    bool running = true;
+    for (bool italian : {true,false}) {
+        host.ui.setItalian(italian);
+        host.ui.beginMainMenu(host.milliseconds);
+        const uint32_t text = host.milliseconds + ui::kMainMenuFadeDurationMs;
+        const auto done = text + static_cast<uint32_t>(ui::mainMenuStepCount(italian)) * 82u;
+        require(host.ui.mainMenuProgress(text + 81).steps == 1 && host.ui.mainMenuProgress(text + 82).steps == 2 &&
+                !host.ui.mainMenuProgress(done - 1).waitingForKey && host.ui.mainMenuProgress(done).waitingForKey,
+                "calibrated menu timing or rollover differs");
+        game.beginLevelForPlay(0);
+        const uint32_t count = italian ? 31 : 25;
+        const uint32_t end = host.milliseconds + count * 82;
+        const auto& intro = host.flow.intro();
+        require(intro.typingSteps(host.milliseconds + 81) == 1 && intro.typingSteps(host.milliseconds + 82) == 2 &&
+                intro.typingSteps(end - 1) == count && !host.flow.introWaitingForKey(end - 1) &&
+                host.flow.introWaitingForKey(end), "calibrated intro or last delay differs");
+        host.milliseconds = end - 1;
+        game.onUiKey(ui::Key::Return, running);
+        require(intro.active && intro.typingSkipped, "last intro delay leaked a choice");
+        game.onUiKey(ui::Key::Return, running);
+        require(!intro.active && game.snapshotOwned()->frameClock_.previous.hundredth == 69,
+                "skyline replaced the startup hundredths byte");
+        host.milliseconds = 0xfffffff0u;
+    }
+    game.beginLevelOutro();
+    const auto lines = game.levelOutroLines();
+    const auto schedule = game.levelOutroSchedule();
+    require(lines.front().stepsAt(81) == 1 && lines.front().stepsAt(82) == 2 &&
+            schedule.front().end == 500 + lines.front().stepCount() * 82,
+            "result rendering and schedule disagree");
+    std::vector<uint32_t> boundaries;
+    host.resultTyping = [&](size_t, uint32_t, uint32_t at) { boundaries.push_back(at); };
+    game.updateLevelOutro(host.milliseconds + 581);
+    require(boundaries == std::vector<uint32_t>{500}, "early result text advance");
+    game.updateLevelOutro(host.milliseconds + 582);
+    require(boundaries == std::vector<uint32_t>{500,582}, "late result text advance");
+}
+
+void checkFrameClock(const resources::AssetCatalog& assets) {
+    // Measured DOS GetTime inputs and 7963/79DF outputs from the two-player
+    // recording. A clean HUD lets us inspect even the four elapsed writes
+    // that the original route immediately replaced with digit addresses.
+    struct Measurement {
+        uint16_t frame;
+        core::DosClockSample time;
+        uint16_t elapsed;
+        uint16_t delay;
+    };
+    constexpr Measurement samples[]{
+        {30, {56, 29, 81}, 27515, 14},
+        {60, {56, 34, 81}, 500, 12},
+        {90, {56, 39, 70}, 489, 10},
+        {120, {56, 44, 53}, 483, 8},
+        {150, {56, 49, 31}, 478, 6},
+        {180, {56, 54, 9}, 478, 4},
+        {210, {56, 58, 70}, 461, 2},
+        {240, {57, 3, 70}, 500, 0},
+        {270, {57, 9, 30}, 560, 0},
+        {300, {57, 16, 17}, 687, 0},
+        {330, {57, 22, 98}, 681, 0},
+        {360, {57, 29, 79}, 681, 0},
+        {390, {57, 50, 33}, 31106, 0},
+        {420, {57, 55, 6}, 473, 0},
+        {450, {57, 59, 78}, 472, 0},
+        {480, {58, 4, 56}, 478, 0},
+        {510, {58, 9, 34}, 478, 0},
+        {540, {58, 14, 17}, 483, 0},
+        {570, {58, 19, 88}, 571, 0},
+    };
+    Host host(assets);
+    GameSession game(host.services());
+    game.uiActions().prepareNewGame(2);
+    host.now = {0, 0, 46};
+    game.startFrameClock();
+    const auto clockState = [&] { return game.snapshotOwned()->frameClock_; };
+    uint16_t cursor = 0;
+    host.present = [&] { cursor = host.sound.requestCursor(); };
+    const auto skyline = [&](int level, uint32_t seed, uint32_t finalSeed,
+                             core::DosClockSample baseline, uint16_t delay) {
+        game.resetLevel(level);
+        game.setRandomSeed(seed);
+        game.buildBackdropBuffer();
+        const auto view = game.view();
+        require(view.randomSeed_ == finalSeed && clockState().previous == baseline &&
+                clockState().delay == delay, "skyline lost prior hundredth, delay or last building");
+        host.sound.writeSharedCursor(0x55aa);
+        game.updateWithControls({}, 0);
+        require(clockState().previous == baseline, "ordinary frame advanced DOS clock");
+    };
+    skyline(0, 0xface338f, 0xb6e3eec9, {106, 31, 46}, 16);
+    int reads = 1;
+    const auto advance = [&](uint32_t previousTick) {
+        const auto state = game.snapshotOwned();
+        state->logicTick_ = previousTick;
+        game.restoreFixture(*state);
+        host.sound.writeSharedCursor(0xa55a);
+        cursor = 0;
+        game.updateWithControls({}, 0);
+    };
+    for (const auto& sample : samples) {
+        if (sample.frame == 390) skyline(1, 0x0a5effba, 0x653e314c, {128, 66, 79}, 0);
+        host.now = sample.time;
+        advance(sample.frame - 1u);
+        const auto clock = clockState();
+        ++reads;
+        require(host.clockReads == reads && cursor == sample.elapsed && clock.delay == sample.delay &&
+                clock.previous == sample.time, "original elapsed word, clock gate or adaptive delay differs");
+    }
+
+    host.now = {58, 21, 7};
+    host.ui.setPaused(true);
+    advance(0xffff);
+    require(host.clockReads == reads && game.view().logicTick_ == 0xffff, "pause consumed clock input");
+    host.ui.setPaused(false);
+    advance(0xffff);
+    require(host.clockReads == reads + 1 && cursor == 119 && clockState().delay == 2,
+            "wrapped zero frame did not sample and increase delay");
+    advance(0x1000d);
+    require(host.clockReads == reads + 1 && cursor == 0xa55a, "off-cycle frame sampled the clock");
+    const auto state = game.snapshotOwned();
+    state->playerDead_ = true;
+    state->lives_ = 0;
+    state->reentryTimer_ = 1;
+    game.restoreFixture(*state);
+    game.updateWithControls({}, 0);
+    require(game.view().lives_ == -1 && clockState().delay == 8,
+            "player elimination did not add the independent six-unit delay");
+}
+
+void checkEndAcknowledgement(const resources::AssetCatalog& assets, ui::EndReason reason) {
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    game.uiActions().prepareNewGame(1);
+    host.flow.setInteractiveEnabled(true);
+    host.ui.setItalian(true);
+    host.records.replaceRecords(std::vector<resources::Record>(7)); // Zero qualifies at equality.
+    game.startFrameClock({{82, 16, 2}, {}});
+    constexpr uint32_t start = UINT32_MAX - 100;
+    host.milliseconds = start;
+    game.beginEndRun(reason);
+    const bool victory = reason == ui::EndReason::CompletedGame;
+    const auto page = victory ? ui::MenuPage::CompletedGame : ui::MenuPage::GameOver;
+    const auto draw = [&](uint32_t elapsed) {
+        host.milliseconds = start + elapsed;
+        const auto view = game.menuRenderView();
+        require(view.page == page && view.endTextElapsed == elapsed, "wrong timed end page");
+        host.renderer.drawMenu(view);
+    };
+    draw(0);
+    const auto initial = host.canvas.pixels();
+    draw(81);
+    require(initial == host.canvas.pixels(), "end text rendered on the old 81 ms cadence");
+    draw(82);
+    require(initial != host.canvas.pixels(), "first ending glyph did not appear at 82 ms");
+    const auto duration = (victory ? 67u : 35u) * 82u;
+    draw(duration - 1);
+    bool running = true;
+    game.onUiKey(ui::Key::One, running);
+    require(running && host.ui.snapshot().page == page && !host.records.hasPendingRecord(),
+            "last typing delay leaked a choice to record entry");
+    host.milliseconds = start + duration;
+    game.onUiKey(ui::Key::One, running);
+    require(running && host.ui.snapshot().page == ui::MenuPage::NameEntry &&
+            host.records.hasPendingRecord() && host.records.pending().name.empty() &&
+            host.flow.endTextElapsed(host.milliseconds) == 0u, "acknowledgement did not start prompt typing");
+}
+
+void writeMenuFrame(Host& host, const rendering::MenuView& view, std::ofstream& output) {
+    host.renderer.drawMenu(view);
+    std::vector<char> rgb;
+    rgb.reserve(192000);
+    for (const auto pixel : host.canvas.pixels()) {
+        rgb.push_back(static_cast<char>(pixel >> 16));
+        rgb.push_back(static_cast<char>(pixel >> 8));
+        rgb.push_back(static_cast<char>(pixel));
+    }
+    output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
+}
+
+void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    // At 1B23 only the RNG seed and language vary between the zero-score captures.
+    struct Replay {
+        const char* file;
+        uint32_t before;
+        uint32_t after;
+        bool italian;
+        bool skip;
+    };
+    constexpr std::array captures{
+        Replay{"it.rgb", 2875940510u, 1920830550u, true, false},
+        Replay{"en.rgb", 4013598320u, 3127305704u, false, false},
+        Replay{"skip.rgb", 1626702471u, 3972315423u, true, true}
+    };
+    require(std::filesystem::create_directory(out), "end text output already exists");
+    for (const auto& test : captures) {
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        game.resetLevel(0, false);
+        game.uiActions().prepareNewGame(1);
+        host.flow.setInteractiveEnabled(true);
+        host.ui.setItalian(test.italian);
+        resources::Record cutoff{};
+        cutoff.score = 1;
+        host.records.replaceRecords(std::vector<resources::Record>(7, cutoff));
+        constexpr uint32_t start = UINT32_MAX - 100;
+        host.milliseconds = start;
+        game.startFrameClock({{81, 16, 2}, {}});
+        game.setRandomSeed(test.before);
+        bool running = true;
+        game.onUiKey(ui::Key::Escape, running);
+        require(game.view().randomSeed_ == test.after, "wrong ending pattern draw count");
+        std::ofstream output(out / test.file, std::ios::binary);
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        const uint32_t steps = (test.skip ? 5u : 14u) + (test.italian ? 21u : 16u);
+        for (uint32_t i = 0; i <= steps; ++i) {
+            host.milliseconds = start + i * 81;
+            const auto view = game.menuRenderView();
+            require(view.page == ui::MenuPage::GameOver && view.endTextElapsed == (i +
+                    (test.skip && i >= 5 ? 9u : 0u)) * 81, "Game Over line timing differs");
+            writeMenuFrame(host, view, output);
+            if (test.skip && i == 4) {
+                ++host.milliseconds;
+                game.onUiKey(ui::Key::Return, running);
+                host.milliseconds = start + 405 - 1;
+                require(game.menuRenderView().endTextElapsed == 404u, "mid-delay key changed the frame early");
+            }
+        }
+        output.close();
+        require(game.view().randomSeed_ == test.after, "redraw changed the ending RNG");
+        game.onUiKey(ui::Key::Return, running);
+        require(running && host.ui.snapshot().page == ui::MenuPage::Main &&
+                !host.flow.endTextElapsed(host.milliseconds), "end-page acknowledgement failed");
+    }
+}
+
+void checkRecordPrompt(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    using ui::Key;
+    struct Capture {
+        const char* name;
+        uint32_t before;
+        std::array<uint32_t, 2> after;
+        uint16_t delay;
+        bool skip;
+    };
+    constexpr std::array captures{
+        Capture{"it", 1822206929u, {3207468329u, 4008960897u}, 82, false},
+        Capture{"en", 1376245914u, {1669885650u, 264441354u}, 81, true}
+    };
+    require(std::filesystem::create_directory(out), "record prompt output already exists");
+    for (const auto& test : captures) {
+        const auto dir = out / test.name;
+        require(std::filesystem::create_directory(dir), "prompt case already exists");
+        const auto saved = dir / "records.dat";
+        std::ofstream output(dir / "frames.rgb", std::ios::binary);
+        output.exceptions(std::ios::failbit | std::ios::badbit);
+        Host host(assets);
+        GameSession game(host.services());
+        game.initializeAssetState(false);
+        game.resetLevel(0, false);
+        game.uiActions().prepareNewGame(1);
+        host.flow.setInteractiveEnabled(true);
+        host.ui.setItalian(!test.skip);
+        host.records.setPath(saved.string());
+        host.records.replaceRecords(resources::loadRawRecords("tests/fixtures/record_entry_negative-cutoff-fixture.dat"));
+        game.startFrameClock({{test.delay, 16, 2}, {}});
+        bool running = true;
+        host.milliseconds = UINT32_MAX - 4500;
+        game.onUiKey(Key::Escape, running);
+        host.milliseconds += 4000;
+        // Seed only at the first 1854. Player 2 must inherit the RNG after Player 1.
+        game.setRandomSeed(test.before);
+        host.sound.setRequestAttemptCounting(true);
+        const auto press = [&](Key key, uint64_t count, uint16_t cursor, uint8_t selector) {
+            host.sound.clearRequestAttemptCount();
+            game.onUiKey(key, running);
+            require(running && host.sound.requestAttemptCount() == count, "record sound count differs");
+            if (count) require(host.sound.requestCursor() == cursor && host.sound.requestSelector() == selector,
+                               "record sound pair differs");
+        };
+        press(Key::Return, 1, 0x78, 11);
+        for (size_t p = 0; p < test.after.size(); ++p) {
+            const auto start = host.milliseconds;
+            const bool skip = test.skip && p == 0;
+            const uint32_t steps = skip ? 80u : 91u;
+            for (uint32_t i = 0; i <= steps; ++i) {
+                host.milliseconds = start + i * test.delay;
+                const auto view = game.menuRenderView();
+                const auto scheduled = i + (skip && i >= 5 ? 11u : 0u);
+                require(view.page == ui::MenuPage::NameEntry && view.pendingPlayer == p + 1 &&
+                        view.pendingName.empty() && view.endTextElapsed == scheduled * test.delay &&
+                        host.flow.endTextTyping(host.milliseconds) == (i < steps), "record prompt timing differs");
+                writeMenuFrame(host, view, output);
+                if (skip && i == 4) {
+                    ++host.milliseconds;
+                    press(Key::X, 0, 0, 0);
+                    host.milliseconds = start + 5u * test.delay - 1;
+                    require(game.menuRenderView().endTextElapsed == 5u * test.delay - 1,
+                            "record skip ended the active delay early");
+                }
+            }
+            const auto edit = [&](Key key, std::string_view expected, uint8_t selector) {
+                press(key, selector ? 1u : 0u, 0, selector);
+                const auto view = game.menuRenderView();
+                require(view.page == ui::MenuPage::NameEntry && view.pendingName == expected &&
+                        !view.endTextElapsed, "record edit or key consumption differs");
+                writeMenuFrame(host, view, output);
+            };
+            if (p == 0) {
+                edit(Key::Escape, "", 0);
+                edit(Key::One, "", 0);
+                edit(Key::A, "a", 2);
+                edit(Key::Space, "a ", 3);
+                edit(Key::B, "a b", 4);
+                edit(Key::Backspace, "a ", 0);
+                edit(Key::C, "a c", 4);
+            } else {
+                edit(Key::Z, "z", 2);
+            }
+            require(game.view().randomSeed_ == test.after[p], "record pattern RNG differs");
+            if (p == 0) {
+                // Commit followed immediately by the second prompt request.
+                press(Key::Return, 2, 0x78, 11);
+                std::filesystem::copy_file(saved, dir / "first.dat");
+            } else {
+                press(Key::Return, 1, 8, 11);
+            }
+        }
+        output.close();
+        require(host.ui.snapshot().page == ui::MenuPage::Main && !host.records.hasPendingRecord(),
+                "second commit did not finish record entry");
+    }
+}
+}
+
+int main(int argc, char** argv) {
     static_assert(!std::is_copy_constructible_v<GameSession>);
     static_assert(!std::is_move_constructible_v<GameSession>);
     static_assert(!std::is_copy_assignable_v<GameSession>);
@@ -192,10 +832,36 @@ int main() {
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::monsters_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::actorSlots_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::mapPlaneMemory_)>>);
+    if (argc == 2 && std::string_view(argv[1]) == "--flame-patterns") {
+        checkFlamePatterns(resources::AssetCatalog::load(resources::AssetFormat::Original));
+        std::cout << "flame_patterns=ok capacities=796 overlapping_passes=280 natural_gameplay=0\n";
+        return 0;
+    }
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
+    if (argc == 3 && std::string_view(argv[1]) == "--end-text") {
+        checkEndText(assets, argv[2]);
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--record-prompt") {
+        checkRecordPrompt(assets, argv[2]);
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--flame-planes") {
+        checkFlamePlanes(assets);
+        std::cout << "flame_physical_planes=ok cases=32 natural_gameplay=0\n";
+        return 0;
+    }
+    require(argc == 1, "unexpected gameplay API test argument");
+    compareSoundTimeline(assets, "tests/fixtures/sound_timeline/video.txt", 189);
+    compareSoundTimeline(assets, "tests/fixtures/sound_timeline/timing.txt", 196);
     compareSessionAndReplay(assets, 0, 1);
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
+    checkLevelIntroSound(assets);
+    checkFrameClock(assets);
+    checkCalibratedSession(assets);
+    checkEndAcknowledgement(assets, ui::EndReason::GameOver);
+    checkEndAcknowledgement(assets, ui::EndReason::CompletedGame);
     std::cout << "gameplay_owned_fixture_api=ok complete_state_ticks=540 inactive_tails=1 rng=1 phase_order=1 live_fixture_copies=0\n";
 }

@@ -147,7 +147,6 @@ public:
     using GameplayOperations::remainingObjectiveTiles;
     using GameplayOperations::remainingPlayerCount;
     using GameplayOperations::requestBombObjectScoreSound;
-    using GameplayOperations::requestBombPlaceSound;
     using GameplayOperations::requestLaunchPadSound;
     using GameplayOperations::requestMonsterDeathSound;
     using GameplayOperations::requestPlayerDamageSound;
@@ -155,7 +154,7 @@ public:
     using GameplayOperations::requestPortalTeleportSound;
     using GameplayOperations::requestRecordNameCommitSound;
     using GameplayOperations::requestRecordNamePromptSound;
-    using GameplayOperations::requestRecordsPageSound;
+    using GameplayOperations::requestMenuChoiceSound;
     using GameplayOperations::requestSoundCursor;
     using GameplayOperations::requestSoundOffset;
     using GameplayOperations::requestTileTriggerSound;
@@ -195,6 +194,7 @@ public:
     using GameplayOperations::spawnPortalMarker;
     using GameplayOperations::spawnTransientActor;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::state2EffectEntryFor;
     using GameplayOperations::state2VisualCursorFor;
@@ -217,7 +217,7 @@ public:
     using GameplayOperations::updateDyingPlayerMotion;
     using GameplayOperations::updateFlameRecords;
     using GameplayOperations::updateFlashes;
-    using GameplayOperations::updateHudScores;
+    using GameplayOperations::updateHudScore;
     using GameplayOperations::updateLaunchPadMarkers;
     using GameplayOperations::updateLevelCompletion;
     using GameplayOperations::updateLevelIntro;
@@ -240,7 +240,6 @@ public:
     using GameplayOperations::updateWaitingPlayerPlacement;
     using GameplayOperations::updateWeaponSwitch;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::wordAt;
     using GameplayOperations::wordRef;
     using GameplayOperations::worldRenderView;

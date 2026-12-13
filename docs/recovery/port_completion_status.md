@@ -725,6 +725,15 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   `port_models_blend=0` header is preserved as capture-time metadata; its
   diagnostic now reports the current implementation separately.
   Only the new instruction trace establishes the within-frame order.
+  A [separate natural two-player comparison](natural_forward_debris.md)
+  directly observes all 219 forward fragment writes on a Level 1 to Level 2
+  route, including live bounds, signed division and destination readback.
+  Both the ordered event stream and 585 RGB frames match the original.
+  A further capture on that route matches both axes across 451 calls,
+  including seven multi-target calls and all 461 destination writes plus
+  caller results. The historical samples alone lack their inputs.
+  This does not close the general
+  collision or whole-game fidelity question.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
   playback semantics around `1000:3a56..4d3b`. The [natural Level 2 blast](natural_explosion_playback.md),
   [Level 6 Super effects](natural_level6_flash.md#super-playback) and
@@ -733,6 +742,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   and complete frames on specific routes. The Level 6 audit separates six
   inactive startup bytes until the first observed reuse. Other routes, all
   chain reactions and writes between samples remain unverified.
+  The [natural fragment
+  comparison](natural_fragment_playback.md) checks 5,322 visits including
+  four same-tick restarts, two fragile terminals and eight ordinary removals.
+  This does not establish explosion and collapse playback on other routes.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
   recovered.** The terrain-contact core is now the original's: a 2x2 tile-cell

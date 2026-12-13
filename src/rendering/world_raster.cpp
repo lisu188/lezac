@@ -235,7 +235,9 @@ void WorldRaster::execute(const WorldRenderView& world, const PresentationState&
     operation.advance(5000000,bus,[](uint16_t requested) { return requested; });
     if (!operation.returned() || operation.snapshot().registers.sp != 0x3fe4)
         throw std::runtime_error("World raster did not return to its owned caller");
-    work_ = {operation.snapshot().dispatchedInstructions,operation.snapshot().transferredWords,physical_ != nullptr};
+    const auto& completed = operation.snapshot();
+    work_ = {completed.dispatchedInstructions, completed.transferredWords, physical_ != nullptr,
+             completed.normalCoreCredits, work_.completedDraws + 1};
 }
 
 void WorldRaster::drawGame(const WorldRenderView& world, const PresentationState& presentation, Canvas& canvas) {

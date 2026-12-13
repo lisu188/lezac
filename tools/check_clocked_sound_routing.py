@@ -44,13 +44,17 @@ def require_changed_mutation(original, changed, index):
 
 def check(app, engine, audio):
     require(app, "debugLevel1Replay", "startClockedSound();", "clockedSoundEnabled_ = false;")
+    require(app, "debugLevel1Replay", "replayTime_ = std::chrono::microseconds{uint64_t(tick - 1) * route.stepUs};")
+    require(app, "soundTime", "replayTime_ + std::chrono::milliseconds{replayPresentationOffset_}",
+            "std::chrono::steady_clock::now()")
+    require(app, "startClockedSound", "soundTimeline_ = sound::PlaybackTimeline{services_.soundTime()};")
     require(app, "runInteractive", "startClockedSound();")
     for name in ("processEvents", "latchSoundRequest", "requestSoundCursor",
                  "requestSoundOffset", "playCompatibilitySound"):
         require(app, name, "serviceSoundClock();")
     require(app, "pumpSoundLatch", "if (clockedSoundEnabled_)", "serviceSoundClock();", "return;")
     require(app, "serviceSoundClock", "if (!clockedSoundEnabled_) return;",
-            "presentationMilliseconds()", "now - soundClockMilliseconds_", "scaled % 1000",
+            "soundTimeline_.advanceTo(services_.soundTime())",
             "audioOutput_.playClockedSamples(sound_.renderClockedTail(remaining))",
             "remaining > lezac::sound::kMaximumClockedTailSamples", "audioOutput_.discardClockedSamples();")
     require(engine, "renderClockedSamples", "uint64_t{kAudioSampleRate} * kBiosTimerDivisor",
@@ -96,6 +100,10 @@ def main():
         (app, engine.replace("advanceSoundInterruptWorkOrdered()", "advanceSoundInterrupt()"), audio),
         (app, engine.replace("soundInterruptWork_.callbacks += interrupts;", ";"), audio),
         (app, engine.replace("soundInterruptWork_.dispatchedInstructions += interrupts * uint64_t{24};", ";"), audio),
+        (app.replace("uint64_t(tick - 1) * route.stepUs", "uint64_t(tick - 1) * route.stepUs / 1000 * 1000"), engine, audio),
+        (app.replace("replayTime_ + std::chrono::milliseconds{replayPresentationOffset_}", "replayTime_"), engine, audio),
+        (app.replace("std::chrono::steady_clock::now()", "std::chrono::system_clock::now()"), engine, audio),
+        (app.replace("soundTimeline_.advanceTo(services_.soundTime())", "0"), engine, audio),
     ]
     rejected = 0
     for index, changed in enumerate(mutations):
@@ -106,7 +114,7 @@ def main():
             rejected += 1
     if rejected != len(mutations):
         raise RuntimeError(f"routing mutations accepted: {len(mutations) - rejected}")
-    print("clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=15 native_timing_claim=0")
+    print("clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=19 native_timing_claim=0")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <stdexcept>
+#include <utility>
 
 namespace lezac::core {
 
@@ -20,26 +21,34 @@ struct CrtDelayBus {
     std::function<void(uint16_t, uint16_t, uint16_t)> writeWord;
 };
 
-struct CrtDelaySnapshot {
+enum class CrtRoutine : uint16_t { Calibration = 0x0064, Delay = 0x029c };
+
+template<CrtRoutine Routine>
+struct CrtSnapshot {
     CrtDelayRegisters registers{};
     uint16_t routineSegment = 0;
     uint64_t dispatchedInstructions = 0;
     uint32_t definedFlags = ~uint32_t{0};
     bool returned = false;
-    bool operator==(const CrtDelaySnapshot&) const = default;
+    bool operator==(const CrtSnapshot&) const = default;
 };
 
-// Original CRT CS+084a:029c..02c8. Work units are dispatches, not cycles or time.
-class CrtDelayOperation {
+// Both routines call CS+084a:02bd. Work is measured in instruction dispatches.
+template<CrtRoutine Routine>
+class CrtOperation {
 public:
-    explicit CrtDelayOperation(CrtDelayRegisters registers)
-        : state_{registers, registers.cs} {
-        if (registers.ip != 0x029c) throw std::invalid_argument("CRT delay entry IP differs");
-    }
-    explicit CrtDelayOperation(CrtDelaySnapshot snapshot) : state_(snapshot) {}
+    using Snapshot = CrtSnapshot<Routine>;
 
-    const CrtDelaySnapshot& snapshot() const noexcept { return state_; }
-    bool returned() const noexcept { return state_.returned; }
+    explicit CrtOperation(CrtDelayRegisters registers)
+        : state_{registers, registers.cs} {
+        if (registers.ip != std::to_underlying(Routine))
+            throw std::invalid_argument("CRT entry IP differs");
+    }
+    explicit CrtOperation(Snapshot snapshot) : state_(snapshot) {}
+
+    const Snapshot& snapshot() const noexcept { return state_; }
+    bool finished() const noexcept { return state_.returned; }
+    bool returned() const noexcept requires (Routine == CrtRoutine::Delay) { return finished(); }
 
     uint64_t advance(uint64_t budget, const CrtDelayBus& bus) {
         uint64_t consumed = 0;
@@ -66,8 +75,9 @@ private:
         state_.definedFlags |= mask;
     }
     void logic16(uint16_t value) {
-        replaceFlags(Arithmetic & ~Auxiliary, valueFlags(value, 0x8000));
-        // OR/XOR leave AF undefined; retaining its value is not a fidelity claim.
+        // DOSBox materializes AF as zero even though x86 leaves it undefined.
+        // INT 21h saves that concrete value on the startup stack.
+        replaceFlags(Arithmetic, valueFlags(value, 0x8000));
         state_.definedFlags &= ~Auxiliary;
     }
     void decrement16(uint16_t& word) {
@@ -82,9 +92,62 @@ private:
             (((left ^ right ^ result) & 0x10) ? Auxiliary : 0u) |
             (((left ^ right) & (left ^ result) & 0x80) ? Overflow : 0u));
     }
-    void advanceOne(const CrtDelayBus& bus) {
+    void callPoll(const CrtDelayBus& bus, uint16_t returnIp) {
         auto& r = state_.registers;
-        if (r.cs != state_.routineSegment) throw std::domain_error("CRT delay left recovered code segment");
+        const auto nextSp = static_cast<uint16_t>(r.sp - 2u);
+        bus.writeWord(r.ss, nextSp, returnIp);
+        r.sp = nextSp;
+        r.ip = 0x02bd;
+    }
+    void advanceOne(const CrtDelayBus& bus) {
+        const auto& r = state_.registers;
+        if (r.cs != state_.routineSegment) throw std::domain_error("CRT left recovered code segment");
+        if (r.ip >= 0x02bd) return poll(bus);
+        if constexpr (Routine == CrtRoutine::Calibration) calibrate(bus);
+        else delay(bus);
+    }
+
+    // CS+084a:0064..008a synchronizes to one BIOS tick, then measures
+    // iterations until the next tick changes or the 16-bit count expires.
+    void calibrate(const CrtDelayBus& bus) {
+        auto& r = state_.registers;
+        switch (r.ip) {
+        case 0x0064: r.ax = 0x0040; r.ip = 0x0067; break;
+        case 0x0067: r.es = r.ax; r.ip = 0x0069; break;
+        case 0x0069: r.di = 0x006c; r.ip = 0x006c; break;
+        case 0x006c:
+        case 0x0074:
+            r.ax = static_cast<uint16_t>((r.ax & 0xff00u) | bus.readByte(r.es, r.di));
+            r.ip = r.ip == 0x006c ? 0x006f : 0x0077;
+            break;
+        case 0x006f: compare8(static_cast<uint8_t>(r.ax), bus.readByte(r.es, r.di)); r.ip = 0x0072; break;
+        case 0x0072: r.ip = (r.flags & Zero) ? 0x006f : 0x0074; break;
+        case 0x0077: r.cx = 0xffff; r.ip = 0x007a; break;
+        case 0x007a: callPoll(bus, 0x007d); break;
+        case 0x007d: r.ax = 55; r.ip = 0x0080; break;
+        case 0x0080: std::swap(r.ax, r.cx); r.ip = 0x0081; break;
+        case 0x0081: r.ax = static_cast<uint16_t>(~r.ax); r.ip = 0x0083; break;
+        case 0x0083: r.dx = 0; logic16(r.dx); r.ip = 0x0085; break;
+        case 0x0085: {
+            if (r.dx >= r.cx) throw std::domain_error("CRT calibration division fault");
+            const auto dividend = (uint32_t{r.dx} << 16) | r.ax;
+            r.ax = static_cast<uint16_t>(dividend / r.cx);
+            r.dx = static_cast<uint16_t>(dividend % r.cx);
+            state_.definedFlags &= ~Arithmetic;
+            r.ip = 0x0087;
+            break;
+        }
+        case 0x0087:
+            bus.writeWord(r.ds, 0x7f68, r.ax);
+            r.ip = 0x008a;
+            state_.returned = true;
+            break;
+        default: throw std::domain_error("CRT calibration reached an unrecovered instruction");
+        }
+    }
+
+    void delay(const CrtDelayBus& bus) {
+        auto& r = state_.registers;
         switch (r.ip) {
         case 0x029c: r.bx = r.sp; r.ip = 0x029e; break;
         case 0x029e: r.dx = bus.readWord(r.ss, static_cast<uint16_t>(r.bx + 4u)); r.ip = 0x02a2; break;
@@ -95,13 +158,7 @@ private:
         case 0x02ab: r.di = 0; logic16(r.di); r.ip = 0x02ad; break;
         case 0x02ad: r.ax = static_cast<uint16_t>((r.ax & 0xff00u) | bus.readByte(r.es, r.di)); r.ip = 0x02b0; break;
         case 0x02b0: r.cx = bus.readWord(r.ds, 0x7f68); r.ip = 0x02b4; break;
-        case 0x02b4: {
-            const auto nextSp = static_cast<uint16_t>(r.sp - 2u);
-            bus.writeWord(r.ss, nextSp, 0x02b7);
-            r.sp = nextSp;
-            r.ip = 0x02bd;
-            break;
-        }
+        case 0x02b4: callPoll(bus, 0x02b7); break;
         case 0x02b7: decrement16(r.dx); r.ip = 0x02b8; break;
         case 0x02b8: r.ip = (r.flags & Zero) ? 0x02ba : 0x02b0; break;
         case 0x02ba: {
@@ -113,6 +170,13 @@ private:
             state_.returned = true;
             break;
         }
+        default: throw std::domain_error("CRT delay reached an unrecovered instruction");
+        }
+    }
+
+    void poll(const CrtDelayBus& bus) {
+        auto& r = state_.registers;
+        switch (r.ip) {
         case 0x02bd: r.bx = 4; r.ip = 0x02c0; break;
         case 0x02c0: decrement16(r.bx); r.ip = 0x02c1; break;
         case 0x02c1: r.ip = (r.flags & Zero) ? 0x02c3 : 0x02c0; break;
@@ -125,11 +189,15 @@ private:
             r.ip = bus.readWord(r.ss, r.sp);
             r.sp = static_cast<uint16_t>(r.sp + 2u);
             break;
-        default: throw std::domain_error("CRT delay reached an unrecovered instruction");
+        default: throw std::domain_error("CRT poll reached an unrecovered instruction");
         }
     }
 
-    CrtDelaySnapshot state_;
+    Snapshot state_;
 };
+
+using CrtDelayOperation = CrtOperation<CrtRoutine::Delay>;
+using CrtDelaySnapshot = CrtDelayOperation::Snapshot;
+using CrtCalibrationOperation = CrtOperation<CrtRoutine::Calibration>;
 
 }

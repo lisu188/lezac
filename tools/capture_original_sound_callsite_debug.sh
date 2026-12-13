@@ -31,8 +31,8 @@ case "$scenario" in
         cursor=0x0000
         priority=3
         ;;
-    bomb_place_sound)
-        request_label=bomb_place
+    collapse_fracture_sound)
+        request_label=collapse_fracture
         callsite_offset=557B
         cursor=0xea74
         priority=3

@@ -17,8 +17,11 @@ struct GameplayServices {
     rendering::ViewportLayout& viewport;
     int& viewWidth;
     int& configuredPlayers;
+    FragmentObserver& fragmentObserver;
     std::function<uint32_t()> milliseconds;
+    std::function<sound::PlaybackTimeline::Time()> soundTime;
     std::function<void()> flushMenuKeys;
+    std::function<core::DosClockSample()> readDosClock;
     std::function<void()>& present;
     std::function<void()>& presentPalette;
     std::function<void(size_t)>& resultReelObserver;
@@ -29,7 +32,7 @@ struct GameplayServices {
     std::function<void(uint8_t)>& deathGateObserver;
     std::function<void(uint8_t, uint8_t)>& healthWriteObserver;
     std::function<void(const char*)>& reentryObserver;
-    const ForwardDebrisObserver* forwardDebrisObserver = nullptr;
+    DamageLaneObserver& damageLaneObserver;
 };
 namespace detail {
 class GameplayOperations {
@@ -72,8 +75,7 @@ protected:
     uint32_t presentationMilliseconds() const { return services_.milliseconds(); }
     void flushBufferedMenuKeys() { services_.flushMenuKeys(); }
     decltype(fixture_.clockedSoundEnabled_)& clockedSoundEnabled_ = fixture_.clockedSoundEnabled_;
-    decltype(fixture_.soundClockMilliseconds_)& soundClockMilliseconds_ = fixture_.soundClockMilliseconds_;
-    decltype(fixture_.soundSampleRemainder_)& soundSampleRemainder_ = fixture_.soundSampleRemainder_;
+    decltype(fixture_.soundTimeline_)& soundTimeline_ = fixture_.soundTimeline_;
     decltype(fixture_.level_)& level_ = fixture_.level_;
     decltype(fixture_.levelIndex_)& levelIndex_ = fixture_.levelIndex_;
     decltype(fixture_.playerCount_)& playerCount_ = fixture_.playerCount_;
@@ -156,7 +158,7 @@ protected:
     decltype(fixture_.corpseRewardRoll_)& corpseRewardRoll_ = fixture_.corpseRewardRoll_;
     decltype(fixture_.score_)& score_ = fixture_.score_;
     decltype(fixture_.score2_)& score2_ = fixture_.score2_;
-    GameplayView currentView() const { return {fixture_.clockedSoundEnabled_, fixture_.soundClockMilliseconds_, fixture_.soundSampleRemainder_, fixture_.level_, fixture_.levelIndex_, fixture_.playerCount_, fixture_.player_, fixture_.player2_, fixture_.spawnerStates_, fixture_.spawnerStorage_, fixture_.monsters_, fixture_.bossLinks_, fixture_.bossSinTable_, fixture_.bossPresent_, fixture_.bossDefeated_, fixture_.bonusDrops_, fixture_.pendingBonuses_, fixture_.bombs_, fixture_.flashes_, fixture_.launchPadMarkers_, fixture_.transientActors_, fixture_.cameraShakeTicks_, fixture_.cameraShakeOffset_, fixture_.explosionEffects_, fixture_.flameRecords_, fixture_.debrisQueue_, fixture_.collapseQueue_, fixture_.damageLaneData_, fixture_.mapPlaneMemory_, fixture_.nextCollapseFragmentWord_, fixture_.bonusRainTicks_, fixture_.collected_, fixture_.destroyed_, fixture_.completeTimer_, fixture_.portalCooldown_, fixture_.triggerCooldown_, fixture_.portalCooldown2_, fixture_.triggerCooldown2_, fixture_.portalDownConsumed_, fixture_.energy_, fixture_.energy2_, fixture_.lives_, fixture_.lives2_, fixture_.playerDead_, fixture_.player2Dead_, fixture_.reentryTimer_, fixture_.reentryTimer2_, fireLatches_.first, fireLatches_.second, fixture_.reentryGate_, fixture_.noActivePlayerTicks_, fixture_.levelRestartPromoted_, fixture_.levelIntroFrame_, fixture_.deathStateTimer_, fixture_.deathStateTimer2_, fixture_.pendingLifeLoss_, fixture_.pendingLifeLoss2_, fixture_.state2Visual_, fixture_.state2Visual2_, fixture_.state2Effect_, fixture_.state2Effect2_, fixture_.state2VisualCursorPreview_, fixture_.state2VisualRowPreview_, fixture_.damageCooldown_, fixture_.damageCooldown2_, fixture_.pendingDamage_, fixture_.pendingDamage2_, fixture_.levelResetGeneration_, fixture_.bombInventory_, fixture_.bombInventory2_, fixture_.weaponSwitchHoldTicks_, fixture_.weaponSwitchHoldTicks2_, fixture_.logicTick_, fixture_.nextActorOrder_, fixture_.actorSlots_, fixture_.monsterTileDamageDelta_, fixture_.tileSeederResult_, fixture_.legacyActorSeedsEnabled_, fixture_.legacyActorAdoptions_, fixture_.legacyActorRetirements_, fixture_.pendingActorConversions_, fixture_.orderedActorPass_, fixture_.randomSeed_, fixture_.corpseRewardRoll_, fixture_.score_, fixture_.score2_}; }
+    GameplayView currentView() const { return {fixture_.clockedSoundEnabled_, fixture_.soundTimeline_, fixture_.level_, fixture_.levelIndex_, fixture_.playerCount_, fixture_.player_, fixture_.player2_, fixture_.spawnerStates_, fixture_.spawnerStorage_, fixture_.monsters_, fixture_.bossLinks_, fixture_.bossSinTable_, fixture_.bossPresent_, fixture_.bossDefeated_, fixture_.bonusDrops_, fixture_.pendingBonuses_, fixture_.bombs_, fixture_.flashes_, fixture_.launchPadMarkers_, fixture_.transientActors_, fixture_.cameraShakeTicks_, fixture_.cameraShakeOffset_, fixture_.explosionEffects_, fixture_.flameRecords_, fixture_.debrisQueue_, fixture_.collapseQueue_, fixture_.damageLaneData_, fixture_.mapPlaneMemory_, fixture_.nextCollapseFragmentWord_, fixture_.bonusRainTicks_, fixture_.collected_, fixture_.destroyed_, fixture_.completeTimer_, fixture_.portalCooldown_, fixture_.triggerCooldown_, fixture_.portalCooldown2_, fixture_.triggerCooldown2_, fixture_.portalDownConsumed_, fixture_.energy_, fixture_.energy2_, fixture_.lives_, fixture_.lives2_, fixture_.playerDead_, fixture_.player2Dead_, fixture_.reentryTimer_, fixture_.reentryTimer2_, fireLatches_.first, fireLatches_.second, fixture_.reentryGate_, fixture_.noActivePlayerTicks_, fixture_.levelRestartPromoted_, fixture_.levelIntroFrame_, fixture_.deathStateTimer_, fixture_.deathStateTimer2_, fixture_.pendingLifeLoss_, fixture_.pendingLifeLoss2_, fixture_.state2Visual_, fixture_.state2Visual2_, fixture_.state2Effect_, fixture_.state2Effect2_, fixture_.state2VisualCursorPreview_, fixture_.state2VisualRowPreview_, fixture_.damageCooldown_, fixture_.damageCooldown2_, fixture_.pendingDamage_, fixture_.pendingDamage2_, fixture_.levelResetGeneration_, fixture_.bombInventory_, fixture_.bombInventory2_, fixture_.weaponSwitchHoldTicks_, fixture_.weaponSwitchHoldTicks2_, fixture_.logicTick_, fixture_.nextActorOrder_, fixture_.actorSlots_, fixture_.monsterTileDamageDelta_, fixture_.tileSeederResult_, fixture_.legacyActorSeedsEnabled_, fixture_.legacyActorAdoptions_, fixture_.legacyActorRetirements_, fixture_.pendingActorConversions_, fixture_.orderedActorPass_, fixture_.randomSeed_, fixture_.corpseRewardRoll_, fixture_.score_, fixture_.score2_}; }
     void setFireLatch(uint8_t player, bool held) { fireLatches_.forPlayer(player) = held; }
     void fireAtPlayer(uint8_t player, int x, int y) {
         tryActivePlayerFireAt(player == 2 ? player2_ : player_, x, y, player);
@@ -166,7 +168,6 @@ protected:
     LevelIntroPattern capturedLevelIntroPattern() const;
     void beginLevelForPlay(int index);
     void finishLevelIntro();
-    size_t visibleLevelIntroCharacters(uint32_t now) const;
     void updateLevelIntro(uint32_t now);
     std::optional<size_t> ownedPlayerIndex(const Player& player) const;
     void writePlayerHealth(uint8_t marker, int health);
@@ -179,6 +180,8 @@ protected:
     UiActions uiActions();
     void onUiKey(Key domainKey, bool& running);
     void tryActivePlayerFireAt(const Player& player, int x, int y, uint8_t playerIndex);
+    void startFrameClock();
+    void startFrameClock(const core::StartupCalibration& calibration);
     void startClockedSound();
     void serviceSoundClock();
     bool latchSoundRequest(uint16_t cursor, uint8_t selector);
@@ -215,12 +218,12 @@ protected:
     void updatePlayerReentryPrepass(const FrameControls& controls);
     void updateWithControls(const FrameControls& controls, float dt);
     void prepareHudObjectives();
-    void updateHudScores();
+    void updateHudScore(size_t player);
     bool activateLaunchPad(Player& player, bool down, int localY);
     void spawnLaunchPadMarker(int playerX, int localY);
     void spawnPortalMarker(int x, int y);
     void updateLaunchPadMarkers(uint64_t onlyOrder = 0);
-    std::vector<OutroLine> levelOutroLines() const;
+    std::vector<TypingLine> levelOutroLines() const;
     std::vector<OutroSegment> levelOutroSchedule() const;
     void beginLevelOutro();
     void updateLevelOutro(uint32_t now);
@@ -298,7 +301,7 @@ protected:
     void releaseMonsterSlot(ActiveMonster& monster);
     void updateDamageCooldowns();
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1);
-    void drainPlayerDamageCounters();
+    void drainPlayerDamageCounters(bool refreshScores);
     void drainPlayerDamageCounter(Player& player, int& energy, int& lives,
                                   bool& dead, int& timer, uint8_t& pending,
                                   uint8_t startMarker);
@@ -321,7 +324,7 @@ protected:
     bool& pendingLifeLossFor(uint8_t startMarker);
     void finalizePendingLifeLoss(bool& dead, int& lives, int& timer,
                                  uint8_t startMarker);
-    bool canReenterLevel() const;
+    bool canReenterLevel(int remaining) const;
     int remainingObjectiveTiles() const;
     void updateWaitingPlayerPlacement(Player& player);
     void updateReentry(Player& player, int& energy, int& lives, bool& dead,
@@ -360,11 +363,10 @@ protected:
     bool isPassableObjectTile(uint8_t tile) const;
     bool isPassableObjectCell(int tx, int ty) const;
     bool requestBombObjectScoreSound(bool sawHighObjectTile);
-    bool requestBombPlaceSound();
     bool requestMonsterDeathSound();
     bool requestRecordNamePromptSound();
     bool requestRecordNameCommitSound();
-    bool requestRecordsPageSound();
+    bool requestMenuChoiceSound();
     bool requestWeaponSwitchSound();
     bool requestLaunchPadSound();
     bool requestPortalTeleportSound();

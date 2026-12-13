@@ -36,10 +36,15 @@ struct PacingDeviceClockSnapshot {
 // Rendering pixels and other device/IRQ profiles are not implemented here.
 class PacingDeviceClock {
 public:
-    explicit PacingDeviceClock(PacingDeviceClockSnapshot state)
+    enum class Video { Gameplay, StartupText };
+
+    explicit PacingDeviceClock(PacingDeviceClockSnapshot state, Video video = Video::Gameplay)
         : clock_(state.clock), state_(std::move(state)) {
         const auto& d = state_.devices;
-        if (d[0] != 5 || d[1] != 3 || d[2] != 0 || d[4] != 4 || d[5] != 50 || d[7] != 200 ||
+        const bool text = video == Video::StartupText;
+        const unsigned lines = text ? 400u : 200u;
+        if (d[0] != 5 || d[1] != (text ? 9u : 3u) || d[2] != 0 || d[4] != 4 ||
+            d[5] != lines / 4 || d[7] != lines || (text && (state_.palette || state_.keyboard)) ||
             d[3] > d[4] || d[6] > d[7] || d[8] || d[9] > 1 || d[10] > 255 || d[11] != 1 || d[12] > 1 ||
             d[13] || d[14] || d[15] > (state_.palette?1u:0u) || d[16] > (state_.palette?1u:0u) ||
             (!state_.keyboard && (d[17] || d[18] || d[19] || d[20])) || d[21] != 1 || d[22] || d[23] || d[24] ||
@@ -64,16 +69,25 @@ public:
             if (!std::isfinite(delay) || delay <= 0 || delay > 1024)
                 throw std::invalid_argument("VGA delay is outside the recovered bounds");
         }
-        for (const auto& event : state_.clock.queue)
+        for (const auto& event : state_.clock.queue) {
+            if (text && event.kind == PicClockEventKind::VgaSetupDrawing) continue;
             if (static_cast<unsigned>(event.kind) < 1 || event.kind == PicClockEventKind::Foreign ||
                 static_cast<unsigned>(event.kind) > (state_.keyboard ? 8u : 7u))
                 throw std::invalid_argument("Pacing device callback identity is unknown");
+        }
     }
     PacingDeviceClockSnapshot snapshot() const {
         auto result = state_; result.clock = clock_.snapshot(); return result;
     }
     PicWorkClock& workClock() noexcept { return clock_; }
     const PicWorkClock& workClock() const noexcept { return clock_; }
+    void setPaletteColor(uint8_t entry,uint8_t red,uint8_t green,uint8_t blue) {
+        if(!state_.palette) throw std::logic_error("Palette programming has no observed renderer profile");
+        auto& palette=*state_.palette;
+        palette.rgb[entry]=(uint32_t{red}<<16)|(uint32_t{green}<<8)|blue;
+        palette.first=std::min(palette.first,uint32_t{entry});
+        palette.last=std::max(palette.last,uint32_t{entry});
+    }
     void addKeyboardKey(KeyboardHardwareKey key, bool pressed) {
         auto keyboard = keyboardController();
         keyboard.addKey(key, pressed, keyboardBus());
@@ -176,12 +190,14 @@ private:
             if (--d[3]) schedule(event, event.kind, static_cast<float>(delay(0)), d[3] != 1 ? d[5] : d[7] - d[6]);
             else d[12] = 0;
             break;
+        case PicClockEventKind::VgaSetupDrawing:
         case PicClockEventKind::VgaVertical:
-            schedule(event, event.kind, static_cast<float>(delay(1)));
+            schedule(event, PicClockEventKind::VgaVertical, static_cast<float>(delay(1)));
             schedule(event, PicClockEventKind::VgaDisplayLatch, static_cast<float>(delay(2)));
             schedule(event, PicClockEventKind::VgaPanningLatch, static_cast<float>(delay(3)));
             schedule(event, PicClockEventKind::VgaVerticalInterrupt, static_cast<float>(delay(4) + 0.005));
-            if (d[12]) break;
+            // The very first text-mode timer fires before drawing is enabled.
+            if (event.kind == PicClockEventKind::VgaSetupDrawing || d[12]) break;
             checkPalette();
             d[15]=0; d[12] = 1;
             if (d[3]) {

@@ -1,5 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
-#include "gameplay/explosion_profile.hpp"
+#include "gameplay/flame_pattern.hpp"
 
 namespace lezac::gameplay::detail {
 namespace {
@@ -39,8 +39,7 @@ void loadLevelEntities(GameplayFixture& game) {
 } // namespace
 
 void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
-        levelFlow_.restoreIntro({});
-        levelFlow_.restoreOutro({});
+        levelFlow_.reset();
         ++levelResetGeneration_;
         // FreeMem leaves the previous map's rounded size in its alignment gap.
         // The word plane is freed first, so both frees retract the heap top.
@@ -168,9 +167,12 @@ void GameplayOperations::beginLevelForPlay(int index) {
         presentation_.resetHudObjectivesForLevel();
         // 1000:2BF9 reloads all of BOMPAL before generating the intro, without resetting DS:79AD.
         presentation_.setPalette(assets_.palette());
+        // 1000:2C04..2C11 requests the cue before the font check and caption wait.
+        requestSoundCursor(kLevelIntroSoundCursor, kLevelIntroSoundPriority);
         actorSlots_.setSpriteBankTag(1);
         LevelIntroPattern pattern = makeLevelIntroPattern();
-        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds());
+        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(),
+                              ui_.snapshot().italian, ui_.levelTypingDelay());
         if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
         if (!levelFlow_.interactiveEnabled()) finishLevelIntro();
     }
@@ -197,10 +199,6 @@ void GameplayOperations::finishLevelIntro() {
         noActivePlayerTicks_ = fallback;
         player_.animation = ActorAnimation::initialize(2, 9, 1, 1);
         buildBackdropBuffer();
-    }
-
-size_t GameplayOperations::visibleLevelIntroCharacters(uint32_t now) const {
-        return levelFlow_.visibleLevelIntroCharacters(now);
     }
 
 void GameplayOperations::updateLevelIntro(uint32_t now) {
@@ -274,7 +272,7 @@ UiActions GameplayOperations::uiActions() {
             },
             [this] { requestRecordNamePromptSound(); },
             [this] { requestRecordNameCommitSound(); },
-            [this] { requestRecordsPageSound(); },
+            [this] { requestMenuChoiceSound(); },
             [this](int player) {
                 fireLatches_.forPlayer(player) = true;
             },
@@ -287,8 +285,14 @@ UiActions GameplayOperations::uiActions() {
             [this] {
                 presentation_.setPalette(assets_.palette());
                 endScreenPattern_ = makeLevelIntroPattern();
+                if (levelFlow_.interactiveEnabled()) {
+                    const auto& pending = recordStore_.pending();
+                    levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::recordPromptLines(
+                        pending.player, pending.score, recordStore_.records(), ui_.levelTypingDelay()));
+                }
             },
             [this] { return remainingPlayerCount() == 1; },
+            [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
     }
 
@@ -307,6 +311,9 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
             return;
         }
         const uint32_t now = presentationMilliseconds();
+        const auto& state = ui_.snapshot();
+        if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
+                           state.page == MenuPage::NameEntry) && levelFlow_.skipEndLine(now)) return;
         const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
                               !ui_.mainMenuProgress(now).waitingForKey;
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
@@ -321,20 +328,24 @@ void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int 
         placeBombAt(launch, playerIndex == 2 ? bombInventory2_ : bombInventory_, playerIndex);
     }
 
+void GameplayOperations::startFrameClock() {
+        fixture_.frameClock_ = {.previous = services_.readDosClock()};
+    }
+
+void GameplayOperations::startFrameClock(const core::StartupCalibration& calibration) {
+        ui_.setTypingDelay(ui::TypingDelay{calibration.words.characterDelay});
+        fixture_.frameClock_ = {.previous = calibration.previous, .delay = calibration.words.auxiliaryDelay,
+                                .step = calibration.words.minimumWord};
+    }
+
 void GameplayOperations::startClockedSound() {
         clockedSoundEnabled_ = true;
-        soundClockMilliseconds_ = presentationMilliseconds();
-        soundSampleRemainder_ = 0;
+        soundTimeline_ = sound::PlaybackTimeline{services_.soundTime()};
     }
 
 void GameplayOperations::serviceSoundClock() {
         if (!clockedSoundEnabled_) return;
-        const uint32_t now = presentationMilliseconds();
-        const uint32_t elapsed = now - soundClockMilliseconds_;
-        soundClockMilliseconds_ = now;
-        const uint64_t scaled = uint64_t{elapsed} * kAudioSampleRate + soundSampleRemainder_;
-        soundSampleRemainder_ = static_cast<uint32_t>(scaled % 1000);
-        const uint64_t remaining = scaled / 1000;
+        const uint64_t remaining = soundTimeline_.advanceTo(services_.soundTime());
         if (remaining > lezac::sound::kMaximumClockedTailSamples) {
             audioOutput_.discardClockedSamples();
         }
@@ -455,13 +466,11 @@ uint8_t GameplayOperations::explosionDispatcherState(int visualSelector) const {
     }
 
 int GameplayOperations::explosionEffectTicks(int visualType) const {
-        const auto* profile = explosionProfile(visualType);
-        return (profile ? *profile : kExplosionProfiles.front()).ticks;
+        return FlamePattern::forSelector(visualType).lifetime;
     }
 
 uint8_t GameplayOperations::explosionVariantByte(int visualType) const {
-        const auto* profile = explosionProfile(visualType);
-        return (profile ? *profile : kExplosionProfiles.front()).variant;
+        return FlamePattern::forSelector(visualType).initialVariant;
     }
 
 uint16_t GameplayOperations::explosionSoundOffset(int visualType) const {
@@ -558,6 +567,10 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
             return;
         }
         ++logicTick_;
+        // 7903..79DC precedes the HUD, which may reuse DS:2074 on this same frame.
+        if (core::framePacingSampleDue(static_cast<uint16_t>(logicTick_))) {
+            sound_.writeSharedCursor(fixture_.frameClock_.sample(services_.readDosClock()));
+        }
         prepareHudObjectives();
         if (gameplayPresentation_) gameplayPresentation_();
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
@@ -625,8 +638,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
                 updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
             }
         }
-        drainPlayerDamageCounters();
-        updateHudScores();
+        drainPlayerDamageCounters(true);
         updateFlashes();
         updateCameraShake();
         updateBonusRain();
@@ -641,14 +653,17 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
 void GameplayOperations::prepareHudObjectives() {
         presentation_.prepareHudObjectives(static_cast<uint16_t>(logicTick_), collected_, destructionPercent(),
                                            level_.requiredBonus, level_.requiredDestruction,
-                                           [this](uint16_t value) { actorSlots_.setSharedResult(value); });
+                                           [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                                           [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
-void GameplayOperations::updateHudScores() {
-        presentation_.updateHudScores(playerCount_, {{score_, score2_}}, {{playerDead_, player2Dead_}},
-                                      {{deathStateTimer_, deathStateTimer2_}},
-                                      [this](uint16_t value) { actorSlots_.setSharedResult(value); },
-                                      actorSlots_.hudScoreDestinations());
+void GameplayOperations::updateHudScore(size_t player) {
+        const bool active = player == 0 ? !playerDead_ || deathStateTimer_ != 0
+                                        : !player2Dead_ || deathStateTimer2_ != 0;
+        presentation_.updateHudScore(player, player == 0 ? score_ : score2_, active,
+                                     actorSlots_.hudScoreDestinations().at(player),
+                                     [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                                     [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
 bool GameplayOperations::activateLaunchPad(Player& player, bool down, int localY) {
@@ -721,7 +736,7 @@ void GameplayOperations::updateLaunchPadMarkers(uint64_t onlyOrder ) {
             launchPadMarkers_.end());
     }
 
-std::vector<OutroLine> GameplayOperations::levelOutroLines() const {
+std::vector<TypingLine> GameplayOperations::levelOutroLines() const {
         return levelFlow_.levelOutroLines(ui_.snapshot().italian);
     }
 
@@ -730,10 +745,14 @@ std::vector<OutroSegment> GameplayOperations::levelOutroSchedule() const {
     }
 
 void GameplayOperations::beginLevelOutro() {
+        // The last HUD pass advances the reels after the world is presented.
+        // Preserve those digit writes under the result text without another actor draw.
+        gameRenderer_.drawResultScores(hudView(), presentation_.hudColumnReady());
         presentation_.freezeOutroBackdrop(canvas_);
         levelFlow_.beginOutro(presentationMilliseconds(), destroyed_,
             {{!playerDead_ || lives_ >= 0, playerCount_ > 1 && (!player2Dead_ || lives2_ >= 0)}},
-            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores());
+            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores(),
+                              ui_.levelTypingDelay());
     }
 
 void GameplayOperations::updateLevelOutro(uint32_t now) {
@@ -752,7 +771,8 @@ void GameplayOperations::updateLevelOutro(uint32_t now) {
             },
             [this](size_t p) {
                 presentation_.advanceScoreReel(p, actorSlots_.hudScoreDestinations().at(p),
-                    [this](uint16_t value) { actorSlots_.setSharedResult(value); });
+                    [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                    [this](uint16_t value) { sound_.writeSharedCursor(value); });
             },
             [this](size_t p) {
                 if (randomRangeValue(0, 4) > 2) requestSoundCursor(0x21, 10);
@@ -1595,18 +1615,11 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
         for (const GranRecord& record : bank.records) {
             granBytes.insert(granBytes.end(), record.bytes.begin(), record.bytes.end());
         }
-        if (granBytes.size() != 399 || granBytes[0] != 7) return;
-        size_t pos = 1;
-        const size_t recordCount = granBytes[0];
-        pos += recordCount * 0x26;
-        const size_t spritesBase = pos;
-        pos += recordCount;
-        const size_t pairsBase = pos;
-        pos += recordCount * 4;
-        const size_t extraCount = granBytes[pos++];
-        if (pos + extraCount * 16 != granBytes.size()) return;
+        if (!lezac::resources::GranLayout::hasLevel7Shape(granBytes)) return;
 
         const lezac::gameplay::GranGroup group(granBytes);
+        const size_t recordCount = group.actorCount();
+        const size_t extraCount = group.linkCount();
         const uint64_t firstBossVisualOrder = nextActorOrder_;
         const auto bossGroup = static_cast<uint16_t>(sharedActorCount() + 1);
         const auto visualBase = actorSlots_.state().visualCount;
@@ -1657,13 +1670,10 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
             actor.bossGroup = bossGroup;
             const size_t entryOrder = static_cast<size_t>(actor.bossVisual) - visualBase;
             if (entryOrder >= recordCount) continue;
-            const int dx = static_cast<int16_t>(granBytes[pairsBase + entryOrder * 4] |
-                                                (granBytes[pairsBase + entryOrder * 4 + 1] << 8));
-            const int dy = static_cast<int16_t>(granBytes[pairsBase + entryOrder * 4 + 2] |
-                                                (granBytes[pairsBase + entryOrder * 4 + 3] << 8));
-            actor.x = 100 + dx;
-            actor.y = 100 + dy;
-            const uint8_t entrySprite = granBytes[spritesBase + entryOrder];
+            const auto& entry = group.visual(entryOrder);
+            actor.x = 100 + entry.dx;
+            actor.y = 100 + entry.dy;
+            const uint8_t entrySprite = entry.sprite;
             actor.animCursor = static_cast<uint8_t>(record[0x16] - 1);
             actor.animStart = static_cast<uint8_t>(record[0x17] - 1);
             actor.animEnd = static_cast<uint8_t>(record[0x18] - 1);
@@ -2253,12 +2263,16 @@ void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount )
         pending = static_cast<uint8_t>(pending + amount);
     }
 
-void GameplayOperations::drainPlayerDamageCounters() {
+void GameplayOperations::drainPlayerDamageCounters(bool refreshScores) {
+        // 7F5C..8044: finish each player's health and score before the next
+        // player reuses DS:2074. Damage-only probes stop before the reel.
         drainPlayerDamageCounter(player_, energy_, lives_, playerDead_, reentryTimer_,
                                  pendingDamage_, 1);
+        if (refreshScores) updateHudScore(0);
         if (playerCount_ > 1) {
             drainPlayerDamageCounter(player2_, energy2_, lives2_, player2Dead_,
                                      reentryTimer2_, pendingDamage2_, 2);
+            if (refreshScores) updateHudScore(1);
         } else {
             pendingDamage2_ = 0;
         }
@@ -2268,24 +2282,21 @@ void GameplayOperations::drainPlayerDamageCounter(Player& player, int& energy, i
                                   bool& dead, int& timer, uint8_t& pending,
                                   uint8_t startMarker) {
         const uint8_t globalState = originalPlayerState(startMarker);
-        uint8_t amount = pending;
+        const uint8_t amount = pending;
         pending = 0;
-        if (dead) {
-            if (amount != 0) requestPlayerDamageSound();
-            updatePlayerHudEnergy(startMarker, static_cast<uint8_t>(energy), globalState);
-            return;
+        if (!dead) {
+            energy = static_cast<uint8_t>(std::clamp(energy, 0, 255) - amount);
+            writePlayerHealth(startMarker, energy);
         }
-        uint8_t updatedEnergy =
-            static_cast<uint8_t>(std::clamp(energy, 0, 255) - amount);
-        energy = static_cast<int>(updatedEnergy);
-        writePlayerHealth(startMarker, energy);
         if (amount != 0) requestPlayerDamageSound();
-        uint16_t hudEnergy = updatedEnergy;
-        if (static_cast<uint16_t>(updatedEnergy) > 0x00c8) {
-            // Death helper 30A3 leaves this count in DS:2074 while resetting
-            // the separate actor energy byte to 100 (3134).
-            hudEnergy = static_cast<uint16_t>(remainingObjectiveTiles());
+
+        // 7F9D replaces the request scratch even on a cache hit, not the
+        // playback cursor already latched at 1675. 7F40 skips inactive slots.
+        uint16_t hudEnergy = static_cast<uint8_t>(energy);
+        if (globalState == 1) sound_.writeSharedCursor(hudEnergy);
+        if (!dead && hudEnergy > 200) {
             beginPlayerDeath(player, energy, lives, dead, timer, startMarker);
+            hudEnergy = sound_.requestCursor(); // 30D9, not the refill at 3134
         }
         updatePlayerHudEnergy(startMarker, hudEnergy, globalState);
     }
@@ -2324,9 +2335,12 @@ void GameplayOperations::damagePlayersInTileArea(int tx0, int ty0, int tx1, int 
 
 void GameplayOperations::beginPlayerDeath(Player& player, int& energy, int& lives, bool& dead,
                           int& timer, uint8_t startMarker) {
-        // 1000:30C1..30F5 latches one shared gate at death. Waiting does not
-        // recompute it when objective tiles or the collected count change.
-        reentryGate_ = canReenterLevel();
+        // 30B1..30F5: the death request precedes the tile scan. The HUD
+        // and the latched reentry gate consume the same original count.
+        requestPlayerDeathSound();
+        const int remaining = remainingObjectiveTiles();
+        sound_.writeSharedCursor(static_cast<uint16_t>(remaining));
+        reentryGate_ = canReenterLevel(remaining);
         if (debugDeathGateObserver_) debugDeathGateObserver_(startMarker);
         pendingLifeLossFor(startMarker) = lives >= 0;
         deathStateTimerFor(startMarker) = kDeathStateTicks;
@@ -2344,13 +2358,11 @@ void GameplayOperations::beginPlayerDeath(Player& player, int& energy, int& live
             timer = 0;
             cursor.active = false;
             state2EffectEntryFor(startMarker).active = false;
-            requestPlayerDeathSound();
             if (allPlayersOutOfLives()) beginGameOver();
             return;
         }
         dead = true;
         timer = kDeathStateTicks;
-        requestPlayerDeathSound();
     }
 
 State2VisualCursor& GameplayOperations::state2VisualCursorFor(uint8_t startMarker) {
@@ -2440,6 +2452,8 @@ void GameplayOperations::finalizePendingLifeLoss(bool& dead, int& lives, int& ti
         --lives;  // The original reserve byte marks out at FF, not at zero.
         actorSlots_.setPlayerReserve(startMarker - 1, static_cast<uint8_t>(lives));
         if (lives < 0) {
+            auto& delay = fixture_.frameClock_.delay;
+            delay = static_cast<uint16_t>(delay + 6u); // 7CC7: reserve underflow, independent of 78CA.
             dead = true;
             timer = 0;
             state2VisualCursorFor(startMarker).active = false;
@@ -2450,8 +2464,8 @@ void GameplayOperations::finalizePendingLifeLoss(bool& dead, int& lives, int& ti
         }
     }
 
-bool GameplayOperations::canReenterLevel() const {
-        return collected_ + remainingObjectiveTiles() >= level_.requiredBonus;
+bool GameplayOperations::canReenterLevel(int remaining) const {
+        return collected_ + remaining >= level_.requiredBonus;
     }
 
 int GameplayOperations::remainingObjectiveTiles() const {
@@ -2608,12 +2622,23 @@ void GameplayOperations::abortRun() {
         // The next beginLevelForPlay owns freeing and replacing that allocation.
         actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(EndReason::GameOver, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                EndReason::GameOver, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::beginEndRun(EndReason reason) {
         actorSlots_.setSpriteBankTag(1);
-        if (reason == EndReason::GameOver) endScreenPattern_ = makeLevelIntroPattern();
-        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, uiActions());
+        endScreenPattern_ = makeLevelIntroPattern();
+        const bool victory = reason == EndReason::CompletedGame && levelFlow_.interactiveEnabled();
+        auto actions = uiActions();
+        // 2051 advances the level byte past seven, but 829B branches to the
+        // ending instead of loading another map. Keep the last valid map index.
+        if (victory) actions.resetAfterEndRun = [] {};
+        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                reason, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::finalizePendingRecord() {
@@ -2665,7 +2690,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
         // 1000:6C65..6C7B initializes the new slot's active animation, not its backup.
         actorSlots_.setActiveAnimation(bomb.actorOrder, {0, 0, 0, 0, 0, 0, 1});
         bombs_.push_back(bomb);
-        requestBombPlaceSound();
+        // 1000:6C5E..6CAE commits the slot and inventory without requesting audio.
         --inventory.counts[static_cast<size_t>(bombTypeIndex(inventory.selected))];
         inventory.hudDirty = 1;
     }
@@ -2795,35 +2820,26 @@ void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
     }
 
 void GameplayOperations::seedFlameRecords(int cell, int type) {
-        const auto* profile = explosionProfile(type);
-        if (!profile) return;
-        for (const auto& ray : profile->rays) {
-            if (flameRecords_.size() >= 198) break;
-            FlameRecord record = flameRecords_.retainedSlot(flameRecords_.size());
-            record.cell = static_cast<uint16_t>(cell + ray.row * level_.width + ray.column);
-            record.vx = ray.vx;
-            record.vy = ray.vy;
-            record.subX = 0;
-            record.subY = 0;
-            record.glyph = 0x75;
-            record.timer = profile->ticks;
-            record.variant = profile->variant;
-            record.mass = profile->mass;
-            flameRecords_.push_back(record);
-        }
+        if (type < 1 || type > 4) return;
+        FlamePattern::forSelector(type).append(flameRecords_, static_cast<uint16_t>(cell), level_.width);
     }
 
 void GameplayOperations::updateFlameRecords() {
-        auto object = [&](int cell) -> uint8_t {
-            return cell >= 0 && static_cast<size_t>(cell) < level_.tiles.size() ? level_.tiles[cell] : 1;
+        // 4688 indexes the full object segment. The doubled word offset
+        // wraps independently at 4724 and the two allocations can overlap.
+        auto object = [&](uint16_t cell) {
+            return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
         };
-        auto stamp = [&](int cell, uint8_t value) {
-            if (cell >= 0 && static_cast<size_t>(cell) < level_.tiles.size()) level_.tiles[cell] = value;
+        auto stamp = [&](uint16_t cell, uint8_t value) {
+            mapPlaneMemory_.writeObject(cell, value, level_.tiles, level_.wordLayer);
+        };
+        auto mapWord = [&](uint16_t cell) {
+            return mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer);
         };
         // Descending live slots. New chain-reaction records wait until next pass.
         for (size_t slot = flameRecords_.size(); slot > 0; --slot) {
             const size_t index = slot - 1;
-            FlameRecord ray = flameRecords_[index];
+            const FlameRecord ray = flameRecords_[index];
             int vx = ray.vx, subX = ray.subX, vy = ray.vy, subY = ray.subY;
             auto memory = damageLaneMemory({&vx, &subX, &vy, &subY});
             int delta = 0;
@@ -2838,15 +2854,15 @@ void GameplayOperations::updateFlameRecords() {
             integrate(vx, subX, 1);
             integrate(vy, subY, level_.width);
             if (delta != 0) {
-                const int target = static_cast<uint16_t>(ray.cell + delta);
+                const auto target = static_cast<uint16_t>(ray.cell + delta);
                 const uint8_t code = object(target);
-                uint16_t word = wordAt(target % level_.width, target / level_.width);
                 if (code == 0x66) {
                     // 1000:468E: consume the chain tile even when the pool is full.
-                    stamp(target, word > 0x7fff ? 0xff : 0);
-                    if (word <= 0x7fff && static_cast<size_t>(target) < level_.wordLayer.size()) {
-                        level_.wordLayer[target] = 0;
-                        word = 0;
+                    if (mapWord(target) > 0x7fff) {
+                        stamp(target, 0xff);
+                    } else {
+                        stamp(target, 0);
+                        mapPlaneMemory_.writeWord(target, 0, level_.tiles, level_.wordLayer);
                     }
                     seedFlameRecords(target, 1);
                     requestSoundOffset(explosionSoundOffset(1), explosionSoundSelector(1));
@@ -2854,12 +2870,11 @@ void GameplayOperations::updateFlameRecords() {
                 if (code == 0 || code == 0x75) {
                     if (object(ray.cell) == 0x75) stamp(ray.cell, 0);
                     stamp(target, ray.glyph);
-                    ray.cell = static_cast<uint16_t>(target);
-                    flameRecords_[index].cell = ray.cell;
-                } else if (word != 0) {
+                    flameRecords_[index].cell = target;
+                } else if (const auto word = mapWord(target); word != 0) {
                     uint8_t seededClass = 0;
                     if ((word & kDamagedWordBit) == 0) {
-                        queueTileDamage(target % level_.width, target / level_.width, 0, 0, true, &seededClass);
+                        queuePhysicalTileDamage(target, 0, 0, true, &seededClass);
                     }
                     const bool flagged = (word & kDamagedWordBit) != 0;
                     const bool debris = flagged ? (word & 0x7fff) >= kDeferredThreshold : seededClass != 0;
@@ -2928,10 +2943,6 @@ bool GameplayOperations::requestBombObjectScoreSound(bool sawHighObjectTile) {
                                   kBombObjectSoundPriority);
     }
 
-bool GameplayOperations::requestBombPlaceSound() {
-        return requestSoundOffset(kBombPlaceSoundCursor, kBombPlaceSoundPriority);
-    }
-
 bool GameplayOperations::requestMonsterDeathSound() {
         return requestSoundCursor(kMonsterDeathSoundCursor, kMonsterDeathSoundPriority);
     }
@@ -2946,8 +2957,8 @@ bool GameplayOperations::requestRecordNameCommitSound() {
                                   kRecordNameCommitSoundPriority);
     }
 
-bool GameplayOperations::requestRecordsPageSound() {
-        return requestSoundCursor(kRecordsPageSoundCursor, kRecordsPageSoundPriority);
+bool GameplayOperations::requestMenuChoiceSound() {
+        return requestSoundCursor(kMenuChoiceSoundCursor, kMenuChoiceSoundPriority);
     }
 
 bool GameplayOperations::requestWeaponSwitchSound() {
@@ -3132,9 +3143,12 @@ void GameplayOperations::blendDebrisImpactLane(int target, uint16_t word, int& v
         lezac::gameplay::writeDamageLaneWord(memory, 0x2078, 1);
         lezac::gameplay::writeDamageLaneWord(memory, 0x659a, static_cast<uint16_t>(target * 2));
         uint8_t seededClass = 0;
-        lezac::gameplay::blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,
-            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
-            {services_.forwardDebrisObserver, sourceSlot, false});
+        DamageLaneTransfer transfer;
+        const auto& observe = services_.damageLaneObserver;
+        const bool stored = blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,
+            [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); }, observe ? &transfer : nullptr);
+        if (stored && observe)
+            observe(DamageLaneTransfer::Caller::Fragment, sourceSlot, transfer, reverse ? vy : vx);
     }
 
 void GameplayOperations::explode(const Bomb& bomb) {
@@ -3467,31 +3481,30 @@ void GameplayOperations::updateDebrisRecords() {
             auto laneGlobals = damageLaneMemory({&vx, &subX, &vy, &subY});
             uint8_t code = debrisQueue_[i].lookup;
             const uint16_t fw = debrisQueue_[i].flaggedWord;
+            const auto physicalSlot = static_cast<uint16_t>(slot);
+            auto observe = [&](FragmentPhase phase) {
+                if (!services_.fragmentObserver) return;
+                services_.fragmentObserver({phase, static_cast<uint16_t>(logicTick_), physicalSlot,
+                    static_cast<uint16_t>(kDebrisRecordIndexBase + debrisQueue_.size()),
+                    pos, fw, code, objectByteAt(pos), objectByteAt(pos + width), wordCellAt(pos),
+                    vx, subX, vy, subY, randomSeed_});
+            };
+            observe(FragmentPhase::Load);
 
-            // Fragile-word auto-shatter 49A4..49C8: raw words 0x7FBD..0x7FFF
-            // shatter even without a landing when still carrying a non-shatter
-            // glyph.
-            if (fw > kDebrisFragileWordFloor && code <= 0x66) {
+            // 49A4..49C8: the fragile start advances again before the first map stamp.
+            if (debrisQueue_[i].startsShattering()) {
                 code = kDebrisShatterFrame;
                 debrisQueue_[i].lookup = code;
                 requestSoundCursor(kDebrisAutoShatterSoundCursor,
                                    kDebrisAutoShatterSoundPriority);
             }
-
-            // Shatter frame stepper 49CB..4A18: one frame per tick; reaching
-            // 0x79 picks the terminal glyph (0x6B+Random(5) for fragile words,
-            // else 0xFF which dissolves through the consume path below); the
-            // object plane is restamped every tick while code >= 0x76.
             if (code >= kDebrisShatterFrame) {
-                code = static_cast<uint8_t>(code + 1);
-                if (code == kDebrisShatterLastStep) {
-                    code = fw > kDebrisFragileWordFloor
-                               ? static_cast<uint8_t>(kDebrisTerminalBase +
-                                                      randomRangeValue(0, 5))
-                               : kDebrisDissolveByte;
-                }
-                debrisQueue_[i].lookup = code;
+                observe(FragmentPhase::Advance);
+                debrisQueue_[i].advanceShatter(randomSeed_);
+                code = debrisQueue_[i].lookup;
+                observe(FragmentPhase::Selected);
                 setObjectByte(pos, code);
+                observe(FragmentPhase::Stamped);
             }
 
             // 0xFF consume 4A1B..4A75: the fragment dissolves (both planes
@@ -3499,9 +3512,10 @@ void GameplayOperations::updateDebrisRecords() {
             // (guard 4A5B is word > 0 only; the seeder rejects the rest).
             if (objectByteAt(pos) == kDebrisDissolveByte) {
                 setObjectByte(pos, 0);   // 4A31
-                setWordCell(pos, 0);     // 4A49
                 debrisQueue_.erase(debrisQueue_.begin() +
                                    static_cast<std::ptrdiff_t>(i));  // 4A39 -> 458D
+                setWordCell(pos, 0);     // 4A49
+                observe(FragmentPhase::Removed);
                 const int above = pos - width;
                 if (wordCellAt(above) > 0) {                        // 4A5B
                     queuePhysicalTileDamage(static_cast<uint16_t>(above));  // 4A72 -> 370E
@@ -3548,21 +3562,23 @@ void GameplayOperations::updateDebrisRecords() {
                         ++vx;
                     }
                 }
-                // Landing shatter 4AE6..4B32. The dice is
-                // (DS:78C2 + slot) mod 6 â€” a frame counter, not the RNG; the
-                // ADD AX at 4AFD wraps before unsigned DIV 6 at 4B05. The
-                // port's logicTick_ stands in for DS:78C2 (INFERRED @unevidenced:debris_shatter_dice_phase,
-                // equivalence, phase not pinned against the original).
-                if (vy > 0 && vy > kDebrisLandingShatterVyGate && code > 0x66 &&
-                    static_cast<uint16_t>(logicTick_ + static_cast<uint32_t>(slot)) % 6u > 2u) {
-                    setObjectByte(pos, kDebrisShatterFrame);  // 4B16
-                    debrisQueue_[i].lookup = kDebrisShatterFrame;
-                    code = kDebrisShatterFrame;
-                    requestSoundCursor(kDebrisLandingShatterSoundCursor,
-                                       kDebrisLandingShatterSoundPriority);
+                // A landing can restart playback after this same tick stamped 0x77.
+                // Broad clock equivalence outside the observed routes remains
+                // INFERRED @unevidenced:debris_shatter_dice_phase.
+                if (debrisQueue_[i].checksLanding(vy)) {
+                    observe(FragmentPhase::Landing);
+                    if (DebrisRecord::landingPhase(logicTick_, physicalSlot)) {
+                        setObjectByte(pos, kDebrisShatterFrame);  // 4B16
+                        debrisQueue_[i].lookup = kDebrisShatterFrame;
+                        code = kDebrisShatterFrame;
+                        observe(FragmentPhase::Restart);
+                        requestSoundCursor(kDebrisLandingShatterSoundCursor,
+                                           kDebrisLandingShatterSoundPriority);
+                    }
                 }
             }
 
+            observe(FragmentPhase::Move);
             // Move 4B35..4CB5.
             if (delta != 0) {
                 const int dest = static_cast<uint16_t>(pos + delta);
@@ -3613,13 +3629,13 @@ void GameplayOperations::updateDebrisRecords() {
                     if (destWord == 0) {
                         vx = 0;  // 4CAE
                     } else {
-                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false,
-                                              static_cast<uint16_t>(slot));  // 4C96
+                        const auto sourceSlot = static_cast<uint16_t>(slot);
+                        blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false, sourceSlot);  // 4C96
                         // X may have seeded the target. The original forces
                         // its flag for the Y matcher at 4C99 before 4CA9.
                         blendDebrisImpactLane(
                             dest, static_cast<uint16_t>(destWord | kDamagedWordBit),
-                            vx, subX, vy, subY, true);
+                            vx, subX, vy, subY, true, sourceSlot);
                     }
                 }
             }
@@ -3656,10 +3672,14 @@ void GameplayOperations::blendCollapseContacts(const std::vector<DamageContact>&
         // The collapse caller passes SS:BP-0B / SS:BP-0C, not a DS address.
         // The helper's SS seed-class local survives every contact in this call.
         uint8_t seededClass = 0;
-        const auto phase = lezac::gameplay::blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),
+        DamageLaneTransfer transfer;
+        const auto& observe = services_.damageLaneObserver;
+        const auto phase = blendDamageLaneValue(memory, static_cast<uint8_t>(velocity),
             ownWeight, reverse, [&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); },
-            {services_.forwardDebrisObserver, sourceSlot, true});
-        if (phase) velocity = lezac::gameplay::damageLaneSignedByte(*phase);
+            observe ? &transfer : nullptr);
+        if (!phase) return;
+        velocity = damageLaneSignedByte(*phase);
+        if (observe) observe(DamageLaneTransfer::Caller::Collapse, sourceSlot, transfer, velocity);
     }
 
 void GameplayOperations::updateCollapseRecords() {
@@ -3749,8 +3769,7 @@ void GameplayOperations::updateCollapseRecords() {
                 return result;
             };
             auto blend = [&](const Scan& result, int& velocity, bool reverse) {
-                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse,
-                                      static_cast<uint16_t>(slot + 1));
+                blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse, static_cast<uint16_t>(remaining));
             };
             auto integrate = [](int velocity, int8_t& fraction) {
                 int sum = fraction + velocity;
@@ -3816,7 +3835,7 @@ void GameplayOperations::updateCollapseRecords() {
             actorSlots_.setSharedResult(magnitudeDelta);  // 1000:556E
             const bool fracture = magnitudeDelta > 63;
             if (fracture) {
-                requestSoundOffset(0xea74, 3);
+                requestSoundOffset(kCollapseFractureSoundCursor, kCollapseFractureSoundPriority);
                 for (int cell : cells()) {
                     // 1000:4FFF..5028 commits the two plane writes and counters in order.
                     setMapWord(cell, nextCollapseFragmentWord_);
@@ -3913,7 +3932,11 @@ void GameplayOperations::initializeGameplayView() {
 void GameplayOperations::buildBackdropBuffer() {
         if (playfieldConfiguredCount_ != playerCount_) initializeGameplayView();
         lezac::core::TurboRandom random(randomSeed_);
-        presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        const auto skyline = presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        // 7806/7829: the last building aliases the previous clock's seconds
+        // and minutes, leaving the hundredths byte from the previous sample.
+        fixture_.frameClock_.previous.minute = skyline.top;
+        fixture_.frameClock_.previous.second = skyline.left;
         randomSeed_ = random.seed();
     }
 
@@ -3950,9 +3973,11 @@ lezac::rendering::HudView GameplayOperations::hudView() const {
     }
 
 lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
-        const auto progress = ui_.mainMenuProgress(presentationMilliseconds());
+        const auto now = presentationMilliseconds();
+        const auto progress = ui_.mainMenuProgress(now);
         return {ui_.snapshot().page, ui_.snapshot().italian, recordStore_.records(), recordStore_.pending().player, recordStore_.pending().score,
-                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}}, progress.fade, progress.steps, endScreenPattern_};
+                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}},
+                progress.fade, progress.steps, endScreenPattern_, levelFlow_.endTextElapsed(now), ui_.levelTypingDelay()};
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)

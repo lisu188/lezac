@@ -32,17 +32,17 @@ int main() {
         };
         actions.recordPromptSound = [&] { events.push_back("prompt"); };
         actions.recordCommitSound = [&] { events.push_back("commit"); };
-        actions.recordsPageSound = [&] { events.push_back("records"); };
+        actions.menuChoiceSound = [&] { events.push_back("choice"); };
         actions.firePlayer = [&](int player) { events.push_back("fire" + std::to_string(player)); };
         actions.adjustViewWidth = [&](int delta) { events.push_back("width" + std::to_string(delta)); };
         bool running = true;
         ui.onKey(Key::Two, running, 4, 1, records, actions);
-        require(events == std::vector<std::string>({"prepare2", "clear", "level0"}),
+        require(events == std::vector<std::string>({"choice", "prepare2", "clear", "level0"}),
                 "new-game callback order changed");
         require(!ui.snapshot().menu, "new game must leave menu");
         ui.onKey(Key::P, running, 0, 2, records, actions);
         ui.onKey(Key::Space, running, 0, 2, records, actions);
-        require(events.size() == 3, "pause leaked a fire key");
+        require(events.size() == 4, "pause leaked a fire key");
         ui.onKey(Key::P, running, 0, 2, records, actions);
         ui.onKey(Key::Insert, running, 0, 2, records, actions);
         require(events.back() == "fire2", "player-two fire mapping changed");
@@ -99,16 +99,25 @@ int main() {
         require(randomCalls == std::vector<std::pair<int, int>>({
             {1, 80}, {1, 80}, {0, 19}, {0, 19}, {0, 19}, {0, 29}, {0, 29}, {0, 29}}),
             "intro shared RNG draw order changed");
-        flow.beginIntro(0, pattern, UINT32_MAX - 40);
-        require(flow.visibleLevelIntroCharacters(40) == 2, "intro clock rollover changed");
-        const uint32_t introDuration = static_cast<uint32_t>(levelIntroCaption(0).size()) * kLevelIntroCharacterDelayMs;
-        require(!flow.introWaitingForKey(40) &&
-                !flow.introWaitingForKey(UINT32_MAX - 40 + introDuration - 1) &&
-                flow.introWaitingForKey(UINT32_MAX - 40 + introDuration), "intro final delay boundary changed");
-        flow.skipIntroTyping();
-        require(flow.intro().active && flow.introWaitingForKey(40) &&
-                flow.visibleLevelIntroCharacters(40) == levelIntroCaption(0).size(), "intro skip ended blocking wait");
-        flow.beginIntro(1, pattern, 100);
+        for (const bool italian : {true, false}) {
+            const uint32_t start = UINT32_MAX - 40;
+            flow.beginIntro(0, pattern, start, italian);
+            const auto& intro = flow.intro();
+            const uint32_t steps = italian ? 31 : 25;
+            require(intro.caption.text == (italian ? "PREPARATI PER IL LIVELLO 1" : "NOW ENTERING LEVEL 1"),
+                    "caption did not follow the selected language");
+            for (uint32_t i = 0; i < steps; ++i) {
+                const uint32_t now = start + i * 81;
+                require(intro.typingSteps(now) == i + 1 && intro.typingSteps(now + 80) == i + 1 &&
+                        !flow.introWaitingForKey(now + 80), "intro trail or rollover boundary changed");
+            }
+            require(flow.introWaitingForKey(start + steps * 81), "intro final delay boundary changed");
+            flow.beginIntro(0, pattern, start, italian);
+            flow.skipIntroTyping();
+            require(intro.active && flow.introWaitingForKey(40) && intro.typingSteps(40) == steps,
+                    "intro skip did not settle the caption and retain the blocking wait");
+        }
+        flow.beginIntro(1, pattern, 100, true);
         require(!flow.intro().typingSkipped && !flow.introWaitingForKey(100), "intro skip leaked to next level");
         flow.beginOutro(0, 10, {{true, true}}, {{{{0, 2, 0, 0}}, {{0, 3, 0, 0}}}}, {{0, 0}}, {});
         const auto schedule = flow.levelOutroSchedule(true);

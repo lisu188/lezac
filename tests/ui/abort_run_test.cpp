@@ -23,6 +23,7 @@ int main() {
                 std::vector<std::string> events;
                 uint32_t score = qualifies ? 100 : 0, score2 = qualifies ? 200 : 0;
                 UiActions actions;
+                actions.menuChoiceSound = [&] { events.push_back("choice"); };
                 actions.clearScores = [&] { score = score2 = 0; events.push_back("clear"); };
                 actions.prepareNewGame = [&](int count) { events.push_back("prepare" + std::to_string(count)); };
                 actions.beginLevel = [&](int index) { events.push_back("level" + std::to_string(index)); };
@@ -79,7 +80,8 @@ int main() {
                 }
                 require(running && ui.snapshot().page == MenuPage::Main, "abort flow did not return to menu");
                 ui.onKey(Key::Two, running, 4, players, records, actions, 104);
-                require(!ui.snapshot().menu && events[events.size() - 3] == "prepare2" &&
+                require(!ui.snapshot().menu && events[events.size() - 4] == "choice" &&
+                        events[events.size() - 3] == "prepare2" &&
                         events[events.size() - 2] == "clear" && events.back() == "level0",
                         "new game after abort did not use the existing startup sequence");
                 ++cases;

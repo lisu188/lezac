@@ -245,6 +245,32 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(session.restored, [2])
         self.assertEqual(session.memory[2], b"second")
 
+    def test_calibrated_app_typing(self):
+        if EXE is None:
+            self.skipTest("no compiled C++ executable supplied")
+        # Boot time controls the DOS timing profile, not the later RNG sample.
+        # Hold the latter fixed to isolate a one-millisecond character change.
+        first = pinned()["samples"][0]
+        cwd = EXE.parent if ISOLATED_PACKAGE else ROOT
+        env = startup_environment(ISOLATED_PACKAGE)
+        screens = {}
+        with tempfile.TemporaryDirectory(prefix="lezac-cadence-", dir=OUT) as work:
+            for seconds, delay, second in [(7259, 81, 59), (18001, 82, 1)]:
+                output = Path(work) / str(seconds)
+                run = subprocess.run([str(EXE), "--debug-startup-rng", str(output),
+                                      str(first["clock_cx"]), str(first["clock_dx"]), str(seconds)],
+                                     cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(f"startup_calibration=ok delay={delay} auxiliary=16 minimum=2 "
+                              f"minute=0 second={second} hundredth=61", run.stdout.splitlines())
+                screens[delay] = [fidelity.read_ppm(output / f"typing-{t}.ppm") for t in (809, 810, 819, 820)]
+                for name in ("intro.ppm", "first-present.ppm"):
+                    self.assertEqual(fidelity.read_ppm(output / name), fidelity.read_ppm(FIXTURE / name))
+        before, after = screens[81][:2]
+        self.assertNotEqual(before, after)
+        self.assertEqual(screens[81], [before, after, after, after])
+        self.assertEqual(screens[82], [before, before, before, after])
+
     def test_production_startup_boundary_and_original_pixels(self):
         if EXE is None:
             self.skipTest("no compiled C++ executable supplied")

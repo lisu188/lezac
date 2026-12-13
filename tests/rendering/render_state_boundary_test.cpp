@@ -2,6 +2,8 @@
 #include "rendering/presentation_state.hpp"
 #include "resources/asset_catalog.hpp"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 
@@ -30,7 +32,8 @@ int main() {
     if (presentation.hudDestructionPercent() != 0)
         throw std::runtime_error("HUD destruction sampled outside its 30-tick boundary");
     presentation.prepareHudObjectives(30, 1, 75, 1, 100);
-    presentation.updateHudScores(2, {{123, 999}}, {{false, true}}, {{0, 0}});
+    presentation.updateHudScore(0, 123, true, 0);
+    presentation.updateHudScore(1, 999, false, 180);
     presentation.updateHudEnergy(0, 73, 1);
     presentation.updateHudEnergy(0, 11, 2);
     presentation.updateHudEnergy(1, 41, 0);
@@ -72,7 +75,8 @@ int main() {
             throw std::runtime_error("initial ammunition icon/count did not consume dirty=2");
         // Native Level 3 reentry refills 8 to 10 without dirtying the panel.
         first.counts[1] = 10;
-        for (uint8_t state : {2, 0, 1}) ammo.sampleHudInventory(0, first, state);
+        for (const auto state : std::array<std::uint8_t, 3>{2, 0, 1})
+            ammo.sampleHudInventory(0, first, state);
         if (first.hudDirty != 0 || ammo.hudAmmoPanels()[0].count != 8)
             throw std::runtime_error("clean reentry refill repainted ammunition");
         first.selected = gameplay::BombType::Large;

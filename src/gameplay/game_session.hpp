@@ -67,21 +67,21 @@ public:
     using GameplayOperations::remainingPlayerCount;
     using GameplayOperations::requestRecordNameCommitSound;
     using GameplayOperations::requestRecordNamePromptSound;
-    using GameplayOperations::requestRecordsPageSound;
+    using GameplayOperations::requestMenuChoiceSound;
     using GameplayOperations::requestSoundCursor;
     using GameplayOperations::requestSoundOffset;
     using GameplayOperations::resetLevel;
     using GameplayOperations::scoreQualifies;
     using GameplayOperations::serviceSoundClock;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::uiActions;
-    using GameplayOperations::updateHudScores;
+    using GameplayOperations::updateHudScore;
     using GameplayOperations::updateLevelCompletion;
     using GameplayOperations::updateLevelIntro;
     using GameplayOperations::updateLevelOutro;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::worldRenderView;
     using GameplayOperations::writeViewportDestinations;
 private:

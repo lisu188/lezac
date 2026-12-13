@@ -224,12 +224,25 @@ if(BUILD_TESTING)
     target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
-    set_tests_properties(gameplay_owned_fixture_api PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    add_test(NAME flame_physical_planes_original COMMAND lezac_gameplay_api_test --flame-planes)
+    set_tests_properties(flame_physical_planes_original PROPERTIES
+        PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=32 natural_gameplay=0")
+    set_tests_properties(gameplay_owned_fixture_api flame_physical_planes_original PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_test(NAME gameplay_live_no_fixture_bridge COMMAND lezac_cpp --debug-gameplay-live-ownership
         ${CMAKE_CURRENT_BINARY_DIR}/live-session-ownership)
     set_tests_properties(gameplay_live_no_fixture_bridge PROPERTIES TIMEOUT 15
         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR} ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_test(NAME flame_patterns_original COMMAND lezac_gameplay_api_test --flame-patterns)
+    set_tests_properties(flame_patterns_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "flame_patterns=ok capacities=796 overlapping_passes=280 natural_gameplay=0")
+    add_executable(lezac_frame_iteration_test tests/core/frame_iteration_test.cpp)
+    target_link_libraries(lezac_frame_iteration_test PRIVATE lezac_core)
+    add_test(NAME frame_iteration_unit COMMAND lezac_frame_iteration_test)
+    set_tests_properties(frame_iteration_unit PROPERTIES
+        PASS_REGULAR_EXPRESSION "frame_iteration_unit=ok state_rejections=144 phase_boundaries=3 computed_irq_cases=3 irq_instructions=108 entry_rejections=4 full_entry_admission=1 post_render_admission=1 zero_budget=1 terminal_no_work=1 full_frame_claim=0 post_render_phases=4 post_render_irq_cases=1 post_render_irq_instructions=36 post_render_restart_controls=1")
     add_executable(lezac_frame_transient_queues_test tests/core/frame_transient_queues_test.cpp)
     target_link_libraries(lezac_frame_transient_queues_test PRIVATE lezac_core)
     add_test(NAME frame_transient_queues_unit COMMAND lezac_frame_transient_queues_test)
@@ -252,6 +265,23 @@ if(BUILD_TESTING)
     add_test(NAME frame_tail_unit COMMAND lezac_frame_tail_test)
     set_tests_properties(frame_tail_unit PROPERTIES
         PASS_REGULAR_EXPRESSION "frame_tail_unit=ok state_rejections=1401 entry_rejection=1 masked_irq=1 nested_irq=1 zero_budget=1 terminal_no_work=1 divide_control=1")
+    add_executable(lezac_frame_actor_pass_test tests/core/frame_actor_pass_test.cpp)
+    target_link_libraries(lezac_frame_actor_pass_test PRIVATE lezac_core)
+    add_test(NAME frame_actor_pass_unit COMMAND lezac_frame_actor_pass_test)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+            AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        add_executable(lezac_actor_copy_control tools/actor_copy_control.cpp)
+        target_link_libraries(lezac_actor_copy_control PRIVATE lezac_core)
+        target_compile_options(lezac_actor_copy_control PRIVATE -O1)
+        add_test(NAME actor_copy_words_control COMMAND lezac_actor_copy_control 200000 words)
+        set_tests_properties(actor_copy_words_control PROPERTIES TIMEOUT 30
+            PASS_REGULAR_EXPRESSION "actor_copy_control=ok iterations=200000 words=259 copies=400000")
+        add_test(NAME actor_copy_variant_control COMMAND lezac_actor_copy_control 200000 variant)
+        set_tests_properties(actor_copy_variant_control PROPERTIES TIMEOUT 30
+            PASS_REGULAR_EXPRESSION "actor_variant_control=ok iterations=200000 snapshot_bytes=.*phases=3 mutable_callee=1")
+    endif()
+    set_tests_properties(frame_actor_pass_unit PROPERTIES
+        PASS_REGULAR_EXPRESSION "frame_actor_pass_unit=ok state_rejections=8350 phase_controls=3 entry_rejection=1 masked_irq=1 zero_budget=1 terminal_controls=2 caller_boundaries=50 skipped_post_controls=4 boss_boundaries=443 boss_irq_controls=2 nonplayer_return_controls=8 boss_history_controls=1335 caller_history_controls=157 actor_history_controls=1 player_setup_controls=22 player_cap_controls=5 caller_stack_controls=401 timer_history_controls=9")
     add_executable(lezac_player_post_test tests/core/player_post_test.cpp)
     target_link_libraries(lezac_player_post_test PRIVATE lezac_core)
     add_test(NAME player_post_unit COMMAND lezac_player_post_test)
@@ -352,6 +382,12 @@ if(BUILD_TESTING)
     add_executable(lezac_frame_prefix_live_test tests/core/frame_active_live_test.cpp)
     target_link_libraries(lezac_frame_prefix_live_test PRIVATE lezac_core)
     target_compile_definitions(lezac_frame_prefix_live_test PRIVATE LEZAC_TEST_FRAME_PREFIX=1)
+    add_executable(lezac_frame_iteration_live_test tests/core/frame_active_live_test.cpp)
+    target_link_libraries(lezac_frame_iteration_live_test PRIVATE lezac_core)
+    target_compile_definitions(lezac_frame_iteration_live_test PRIVATE LEZAC_TEST_FRAME_ITERATION=1)
+    add_executable(lezac_vga_dac_writer_test tests/core/vga_dac_writer_test.cpp)
+    target_link_libraries(lezac_vga_dac_writer_test PRIVATE lezac_core)
+    add_test(NAME vga_dac_writer_unit COMMAND lezac_vga_dac_writer_test)
     add_executable(lezac_frame_active_test tests/core/frame_active_test.cpp)
     target_link_libraries(lezac_frame_active_test PRIVATE lezac_core)
     add_test(NAME frame_active_unit COMMAND lezac_frame_active_test)
@@ -482,6 +518,16 @@ if(BUILD_TESTING)
     set_tests_properties(crt_delay_original PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "crt_delay_original=ok cases=17 snapshots=758 replay_modes=2 original_dispatches=13273201 natural_clock=0")
+    add_executable(lezac_crt_calibration_test tests/core/crt_calibration_test.cpp)
+    target_link_libraries(lezac_crt_calibration_test PRIVATE lezac_core)
+    add_test(NAME crt_calibration_original COMMAND lezac_crt_calibration_test)
+    set_tests_properties(crt_calibration_original PROPERTIES
+        TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_executable(lezac_crt_startup_clock_test tests/core/crt_startup_clock_test.cpp)
+    target_link_libraries(lezac_crt_startup_clock_test PRIVATE lezac_core)
+    add_test(NAME crt_startup_clock_original COMMAND lezac_crt_startup_clock_test)
+    set_tests_properties(crt_startup_clock_original PROPERTIES
+        TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_executable(lezac_frame_pacing_test tests/core/frame_pacing_test.cpp)
     target_link_libraries(lezac_frame_pacing_test PRIVATE lezac_resources)
     add_test(NAME frame_pacing_original COMMAND lezac_frame_pacing_test
@@ -894,6 +940,46 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_windows_sdl_companion.py ${CMAKE_COMMAND})
         add_test(NAME gameplay_ownership_guards COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_gameplay_ownership.py)
+        add_test(NAME frame_post_render_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_post_render_fixture.py
+            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render.bin
+            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render-fixture.json)
+        set_tests_properties(frame_post_render_fixture_contract PROPERTIES FIXTURES_SETUP frame_post_render_corpus)
+        add_test(NAME frame_post_render_original COMMAND lezac_frame_iteration_test
+            ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render.bin ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(frame_post_render_original PROPERTIES FIXTURES_REQUIRED frame_post_render_corpus TIMEOUT 600
+            PASS_REGULAR_EXPRESSION "frame_post_render_original=ok cases=1348 replays=8088 .*post_render_prefix_executed=1 end_run_ui=16")
+        add_test(NAME frame_post_render_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_post_render_fixture.py)
+        set_tests_properties(frame_post_render_fixture_rejections PROPERTIES TIMEOUT 600
+            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            add_test(NAME frame_post_render_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_post_render_mutations.py
+                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render-mutations)
+            set_tests_properties(frame_post_render_mutations PROPERTIES TIMEOUT 1800
+                PASS_REGULAR_EXPRESSION "frame_post_render_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
+        endif()
+        add_test(NAME frame_iteration_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_iteration_fixture.py
+            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration.bin
+            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration-fixture.json)
+        set_tests_properties(frame_iteration_fixture_contract PROPERTIES FIXTURES_SETUP frame_iteration_corpus)
+        add_test(NAME frame_iteration_original COMMAND lezac_frame_iteration_test
+            ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration.bin ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(frame_iteration_original PROPERTIES FIXTURES_REQUIRED frame_iteration_corpus TIMEOUT 300
+            PASS_REGULAR_EXPRESSION "frame_iteration_original=ok cases=1102 replays=6612 comparisons=237846 dispatches=21968850 writes=675918 ports=480 dense_cases=64 caller_flag_checks=253 next_frames=952 restarts=30 completion=53 escape=9 view_change=16 runtime_errors=24 divide_errors=18 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 rendering_prefix_executed=0 actual_app_integration=0 full_frame_claim=0 actor_pass_hold_cleared=0")
+        add_test(NAME frame_iteration_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_fixture.py)
+        set_tests_properties(frame_iteration_fixture_rejections PROPERTIES TIMEOUT 600
+            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            add_test(NAME frame_iteration_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_mutations.py
+                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration-mutations)
+            set_tests_properties(frame_iteration_mutations PROPERTIES TIMEOUT 1200
+                PASS_REGULAR_EXPRESSION "frame_iteration_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
+        endif()
         add_test(NAME frame_transient_queues_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_transient_queues_fixture.py
             --out ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues.bin
@@ -1011,6 +1097,15 @@ if(BUILD_TESTING)
         add_test(NAME active_live_trace_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_active_live_probe.py)
         if(UNIX AND NOT APPLE)
+            add_test(NAME frame_iteration_memory_stream COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_stream.py -v)
+            set_tests_properties(frame_iteration_memory_stream PROPERTIES TIMEOUT 60
+                ENVIRONMENT "TMPDIR=/dev/shm;SDL_AUDIODRIVER=dummy")
+            add_test(NAME vga_dac_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_vga_dac_mutations.py
+                --cxx ${CMAKE_CXX_COMPILER} --out /dev/shm)
+            set_tests_properties(vga_dac_mutations PROPERTIES TIMEOUT 180
+                PASS_REGULAR_EXPRESSION "vga_dac_mutations=ok detected=7 baseline=1 production_source_preserved=1")
             add_test(NAME active_observer_builder_rejections COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_active_observer_builder.py)
             add_test(NAME frame_active_mutations COMMAND ${Python3_EXECUTABLE} -S -B
@@ -1087,6 +1182,72 @@ if(BUILD_TESTING)
                 --out ${CMAKE_CURRENT_BINARY_DIR}/frame-tail-mutations)
             set_tests_properties(frame_tail_mutations PROPERTIES FIXTURES_REQUIRED frame_tail_corpus TIMEOUT 600
                 PASS_REGULAR_EXPRESSION "frame_tail_mutations=ok faults=28 positive_baseline=1 sources_preserved=1")
+        endif()
+        add_test(NAME frame_actor_pass_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_actor_pass_fixture.py
+            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass.bin
+            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass-fixture.json)
+        set_tests_properties(frame_actor_pass_fixture_contract PROPERTIES FIXTURES_SETUP frame_actor_pass_corpus TIMEOUT 180)
+        add_test(NAME oracle_failure_report_contract COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_oracle_failure_report.py -v)
+        set_tests_properties(oracle_failure_report_contract PROPERTIES TIMEOUT 180
+            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+        add_test(NAME frame_actor_pass_original COMMAND lezac_frame_actor_pass_test
+            ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass.bin ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(frame_actor_pass_original PROPERTIES FIXTURES_REQUIRED frame_actor_pass_corpus TIMEOUT 600
+            PASS_REGULAR_EXPRESSION "frame_actor_pass_original=ok cases=876 replays=7884 comparisons=10432263 dispatches=29521980 writes=590096 actor_calls=3398 actor_returns=3370 nonplayer_calls=2244 player_calls=1154 post_calls=1152 post_returns=1152 both_players=540 boss_calls=36 prefix_skips=460 queues=806 restarts=30 runtime_errors=22 divide_errors=18 computed_irq_cases=19 irq_instructions=684 partial_copy_irqs=3 full_memory=1 canonical_mz=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        add_test(NAME frame_actor_pass_cli COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_actor_pass_cli.py
+            --exe $<TARGET_FILE:lezac_frame_actor_pass_test>
+            --fixture ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass.bin
+            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass-cli)
+        set_tests_properties(frame_actor_pass_cli PROPERTIES FIXTURES_REQUIRED frame_actor_pass_corpus TIMEOUT 900
+            PASS_REGULAR_EXPRESSION "frame_actor_pass_cli=ok negative_controls=8 canonical_mz_bound=1 protected_inputs_preserved=1")
+        add_test(NAME frame_actor_pass_case_cli COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_actor_pass_case_cli.py
+            --exe $<TARGET_FILE:lezac_frame_actor_pass_test>
+            --fixture ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass.bin
+            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass-case-cli)
+        set_tests_properties(frame_actor_pass_case_cli PROPERTIES FIXTURES_REQUIRED frame_actor_pass_corpus TIMEOUT 300
+            PASS_REGULAR_EXPRESSION "frame_actor_pass_case_cli=ok positive_cases=3 negative_controls=11 authenticated_cases=876 full_corpus_execution_claim=0")
+        add_test(NAME frame_actor_pass_probe_contracts COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_pass_probe_contracts.py -v)
+        set_tests_properties(frame_actor_pass_probe_contracts PROPERTIES TIMEOUT 30
+            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+            if(TARGET lezac_actor_copy_control)
+                add_test(NAME actor_copy_control_cli COMMAND ${Python3_EXECUTABLE} -S -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_copy_control_cli.py
+                    --exe $<TARGET_FILE:lezac_actor_copy_control>)
+                set_tests_properties(actor_copy_control_cli PROPERTIES TIMEOUT 60
+                    PASS_REGULAR_EXPRESSION "actor_copy_control_cli=ok positive_controls=4 negative_controls=12 sources_preserved=1")
+            endif()
+            add_test(NAME frame_actor_pass_diagnostic_reports COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_pass_diagnostic_reports.py -v)
+            set_tests_properties(frame_actor_pass_diagnostic_reports PROPERTIES TIMEOUT 30
+                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+            add_test(NAME frame_actor_pass_supervision COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_pass_supervision.py -v)
+            set_tests_properties(frame_actor_pass_supervision PROPERTIES TIMEOUT 30)
+            add_test(NAME frame_actor_pass_contact_operands COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_pass_contact_operands.py -v)
+            set_tests_properties(frame_actor_pass_contact_operands PROPERTIES TIMEOUT 30)
+            add_test(NAME frame_actor_pass_entry_operands COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_pass_entry_operands.py -v)
+            set_tests_properties(frame_actor_pass_entry_operands PROPERTIES TIMEOUT 30)
+        endif()
+        add_test(NAME frame_actor_pass_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_actor_pass_fixture.py -v)
+        set_tests_properties(frame_actor_pass_fixture_rejections PROPERTIES TIMEOUT 600
+            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+        if(NOT WIN32)
+            add_test(NAME frame_actor_pass_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_actor_pass_mutations.py --cxx ${CMAKE_CXX_COMPILER}
+                --fixture ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass.bin
+                --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-pass-mutations)
+            set_tests_properties(frame_actor_pass_mutations PROPERTIES FIXTURES_REQUIRED frame_actor_pass_corpus TIMEOUT 1800
+                ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+                PASS_REGULAR_EXPRESSION "frame_actor_pass_mutations=ok faults=45 positive_baseline=1 sources_preserved=1")
         endif()
         add_test(NAME player_post_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_player_post_fixture.py
@@ -2306,7 +2467,7 @@ if(BUILD_TESTING)
         add_test(NAME clocked_sound_routing
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing PROPERTIES PASS_REGULAR_EXPRESSION
-            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=15 native_timing_claim=0")
+            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=19 native_timing_claim=0")
         add_test(NAME clocked_sound_routing_mutations
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing_mutations PROPERTIES
@@ -2514,7 +2675,7 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:lezac_cpp> --debug-buffered-menu-repeat)
     set_tests_properties(buffered_menu_repeat_dummy PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1")
+        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2 prompt_skips=4 field_bounds=1")
 
     foreach(render_mode IN ITEMS single split)
         if(render_mode STREQUAL "single")
@@ -4400,7 +4561,7 @@ if(BUILD_TESTING)
 
             foreach(sound_callsite_scenario
                     bomb_object_sound
-                    bomb_place_sound
+                    collapse_fracture_sound
                     monster_death_sound
                     portal_teleport_sound
                     tile_trigger_sound
@@ -4676,7 +4837,7 @@ if(BUILD_TESTING)
         set_tests_properties(sound_compatibility_hooks PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION
-                "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=7 helpers=40 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1")
+                "^sound_compatibility_hooks=ok live_hooks=2 recovered_hooks=8 helpers=42 docs=3 rejected_objective_candidates=3 capture_blockers=2 runtime_capture_handoffs=4 runtime_route_classifications=3 live_diagnostic=1")
 
         add_test(NAME debug_capture_summary_expectations
             COMMAND ${Python3_EXECUTABLE}
@@ -4860,13 +5021,13 @@ if(BUILD_TESTING)
                 "^port_completion_status_checker=ok subsystems=23 open_items=3 ctest=3 docs=3")
 
         add_test(NAME livels_debris_sites
-            COMMAND ${Python3_EXECUTABLE}
-                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/scan_livels_debris_sites.py
+            COMMAND ${Python3_EXECUTABLE} -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_livels_fragment_words.py
                     ${CMAKE_CURRENT_SOURCE_DIR}/LIVELS.SCH)
         set_tests_properties(livels_debris_sites PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION
-                "^livels_debris_sites=ok levels=7 total_tiles=47700 bomb_objects=5,30,54,60,102,142,65 bomb_objects_total=458 seedable=0,6,10,14,12,30,15 seedable_total=87 level1_seedable=0 level1_capture_viable=0 visual_claim=0")
+                "^livels_debris_sites=ok levels=7 total_tiles=47700 bomb_objects=5,30,54,60,102,142,65 bomb_objects_total=458 seedable=0,6,10,14,12,30,15 seedable_total=87 level1_seedable=0 scope=initial_above_cell ordinary_ids=475 fragile_ids=26 visual_claim=0")
 
         add_test(NAME livels_debris_sites_selfcheck
             COMMAND ${Python3_EXECUTABLE}
@@ -5389,7 +5550,7 @@ if(BUILD_TESTING)
     set_tests_properties(static_sound_requests PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^static_sound_requests=ok writes=27 image_base=0x0770 latch=0x165a latch_candidates=21 latch_refs=22 priority_candidates=21 direct_sweep=5 mapped=17 unresolved=10 record_prompt=0x1857:0x0078/p11 record_commit=0x1a44:0x0008/p11 records_page=0x2083:0x0024/p2 bomb_place=0x557b:0xea74/p3 monster_death=0x5c9e:0x003d/p12 weapon_switch=0x6844:0x0024/p2 launch_pad=0x6924:0x0035/p5 mapped_labels=0x1857:record_name_prompt,0x1a44:record_name_commit,0x2083:records_page,0x30b1:player_death,0x41a9:explosion_small,0x41ed:explosion_medium,0x4231:explosion_large,0x431d:explosion_super,0x557b:bomb_place,0x575d:tile_trigger,0x5a0e:portal_teleport,0x5c9e:monster_death,0x6844:weapon_switch,0x6924:launch_pad,0x6e34:bomb_object_high,0x6f82:bonus_pickup,0x7f84:player_damage unresolved_candidates=0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c unresolved_labels=0x1d9c:post_end_flow_record_region,0x202d:record_table_cursor_only,0x2c04:cursor_0078_priority11,0x49bd:cursor_0027_priority5,0x4b2c:collapse_playback_rejected,0x4d3c:cursor_2710,0x4dd3:cursor_2710,0x5e81:cursor_0069_priority4,0x7386:cursor_0021_priority1,0x789c:cursor_0001_no_latch remaining_compat_hooks=objective_pickup,level_complete capture_blockers=objective_pickup:rejected_static_candidates,level_complete:no_static_candidate rejected_objective_candidates=0x4b2c:collapse_playback,0x6d75:bomb_object_high_gate,0x6924:non_objective_tile_gate")
+            "^static_sound_requests=ok writes=27 image_base=0x0770 latch=0x165a latch_candidates=21 latch_refs=22 priority_candidates=21 direct_sweep=5 mapped=18 unresolved=9 record_prompt=0x1857:0x0078/p11 record_commit=0x1a44:0x0008/p11 records_page=0x2083:0x0024/p2 level_intro=0x2c04:0x0078/p11 collapse_fracture=0x557b:0xea74/p3 monster_death=0x5c9e:0x003d/p12 weapon_switch=0x6844:0x0024/p2 launch_pad=0x6924:0x0035/p5 mapped_labels=0x1857:record_name_prompt,0x1a44:record_name_commit,0x2083:records_page,0x2c04:level_intro,0x30b1:player_death,0x41a9:explosion_small,0x41ed:explosion_medium,0x4231:explosion_large,0x431d:explosion_super,0x557b:collapse_fracture,0x575d:tile_trigger,0x5a0e:portal_teleport,0x5c9e:monster_death,0x6844:weapon_switch,0x6924:launch_pad,0x6e34:bomb_object_high,0x6f82:bonus_pickup,0x7f84:player_damage unresolved_candidates=0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c unresolved_labels=0x1d9c:post_end_flow_record_region,0x202d:record_table_cursor_only,0x49bd:cursor_0027_priority5,0x4b2c:collapse_playback_rejected,0x4d3c:cursor_2710,0x4dd3:cursor_2710,0x5e81:cursor_0069_priority4,0x7386:cursor_0021_priority1,0x789c:cursor_0001_no_latch remaining_compat_hooks=objective_pickup,level_complete capture_blockers=objective_pickup:rejected_static_candidates,level_complete:no_static_candidate rejected_objective_candidates=0x4b2c:collapse_playback,0x6d75:bomb_object_high_gate,0x6924:non_objective_tile_gate")
 
     add_test(NAME input_fire_key_model
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-input-fire-key-model)
@@ -5417,7 +5578,7 @@ if(BUILD_TESTING)
     set_tests_properties(static_sound_unresolved_contexts PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^static_sound_unresolved_contexts=ok writes=10 image_base=0x0770 latch=0x165a local_latch=7 local_latch_refs=7 inline_priority=4 preceding_priority=2 no_priority=4 no_latch=3 direct_sweep=0 cursor_2710=2 region_counts=actor_update:1,contact_scanner:1,effect_extent_scan:2,explosion_playback:2,post_actor_update_no_latch:1,pre_new_game_setup:1,record_ui:2 capture_classes=actor_contact_runtime:2,effect_extent_static:2,explosion_static:2,post_actor_update_no_latch:1,pre_new_game_static:1,record_ui_static:2 actor_contact_capture_candidates=0x5e81:contact_scanner,0x7386:actor_update contexts=0x1d9c:0x003d/p10:inline:latch1:record_ui:post_end_flow_record_region,0x202d:0x0021/no_priority:none:latch1:record_ui:record_table_cursor_only,0x2c04:0x0078/p11:inline:latch1:pre_new_game_setup:cursor_0078_priority11,0x49bd:0x0027/p5:inline:latch1:explosion_playback:cursor_0027_priority5,0x4b2c:0x0021/p2:preceding:latch1:explosion_playback:collapse_playback_rejected,0x4d3c:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x4dd3:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x5e81:0x0069/p4:inline:latch1:contact_scanner:cursor_0069_priority4,0x7386:0x0021/p1:preceding:latch1:actor_update:cursor_0021_priority1,0x789c:0x0001/no_priority:none:latch0:post_actor_update_no_latch:cursor_0001_no_latch")
+            "^static_sound_unresolved_contexts=ok writes=9 image_base=0x0770 latch=0x165a local_latch=6 local_latch_refs=6 inline_priority=3 preceding_priority=2 no_priority=4 no_latch=3 direct_sweep=0 cursor_2710=2 region_counts=actor_update:1,contact_scanner:1,effect_extent_scan:2,explosion_playback:2,post_actor_update_no_latch:1,record_ui:2 capture_classes=actor_contact_runtime:2,effect_extent_static:2,explosion_static:2,post_actor_update_no_latch:1,record_ui_static:2 actor_contact_capture_candidates=0x5e81:contact_scanner,0x7386:actor_update contexts=0x1d9c:0x003d/p10:inline:latch1:record_ui:post_end_flow_record_region,0x202d:0x0021/no_priority:none:latch1:record_ui:record_table_cursor_only,0x49bd:0x0027/p5:inline:latch1:explosion_playback:cursor_0027_priority5,0x4b2c:0x0021/p2:preceding:latch1:explosion_playback:collapse_playback_rejected,0x4d3c:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x4dd3:0x2710/no_priority:none:latch0:effect_extent_scan:cursor_2710,0x5e81:0x0069/p4:inline:latch1:contact_scanner:cursor_0069_priority4,0x7386:0x0021/p1:preceding:latch1:actor_update:cursor_0021_priority1,0x789c:0x0001/no_priority:none:latch0:post_actor_update_no_latch:cursor_0001_no_latch")
 
     add_test(NAME sound_runtime_capture_queue
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-sound-runtime-capture-queue)
@@ -5453,7 +5614,7 @@ if(BUILD_TESTING)
     set_tests_properties(bomb_place_sound PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^bomb_place_sound=ok cursor=0xea74 priority=3 direct_sweep=1 placed=1 pumped=1 ghidra=1000:557b latch=1000:165a")
+            "^bomb_place_sound=ok placed=1 placement_requests=0 fracture_cursor=0xea74 priority=3 direct_sweep=1 pumped=1 fracture=1000:557b latch=1000:165a")
 
     add_test(NAME monster_death_sound
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-monster-death-sound)
@@ -6535,6 +6696,15 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION
             "^debris_shatter_playback=ok level=2 chain=0x76,0x77,0x78,0xff ticks_per_glyph=1 terminal=dissolve word=0xc007 port_stepper_matches=1 rest_lifetime_claim=0 stale_slots_not_liveness=1 visual_claim=0")
 
+    add_test(NAME natural_fragment_playback
+        COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_fragment_playback.py
+                --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_fragment_playback_out)
+    set_tests_properties(natural_fragment_playback PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        TIMEOUT 300 LABELS "level1;level2;original;fullframe;natural-route"
+        PASS_REGULAR_EXPRESSION
+            "natural_fragment_playback=ok visits=5322 events=10772 stamps=34 landing_writes=12 restarts=4 fragile_terminals=2 removals=8 map_bytes=10949880 frames=585 observer_neutral=1 whole_game_claim=0")
+
     add_test(NAME natural_forward_debris_writeback
         COMMAND $<TARGET_FILE:lezac_cpp> --debug-natural-forward-debris-writeback
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/natural_forward_debris_writeback_original_level2.txt)
@@ -6696,7 +6866,7 @@ if(BUILD_TESTING)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_contacts_original.py --self-check)
     set_tests_properties(collapse_contacts_contract PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=24 compiled_cpp=0 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "^collapse_contacts_contract=ok source_mutants=37 compiled_cpp=0 natural_gameplay=0")
     add_test(NAME collapse_seed_history_fixture
         COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_seed_history.py)
     add_test(NAME collapse_seed_history_checker
@@ -8378,6 +8548,24 @@ if(BUILD_TESTING)
         set_tests_properties(bios_menu_window_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
             PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=20 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+        add_test(NAME level_intro_trail_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_level_intro_trail.py
+                    $<TARGET_FILE:lezac_cpp>)
+        set_tests_properties(level_intro_trail_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 90
+            PASS_REGULAR_EXPRESSION "^level_intro_trail=ok italian=31 english=25 waits=2 skip=5 wrong_ink_rejected=1")
+        add_test(NAME end_text_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_end_text.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(end_text_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^end_text=ok italian=36 english=31 skip=27 rgb_pixels=6016000")
+        add_test(NAME record_prompt_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_record_prompt.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(record_prompt_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^record_prompt=ok italian=192 english_skip=181 rgb_pixels=23872000 saves=4")
         add_test(NAME intro_frame_contract
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_intro_frame.py)
         set_tests_properties(intro_frame_contract PROPERTIES
@@ -8434,6 +8622,13 @@ if(BUILD_TESTING)
         set_tests_properties(natural_explosion_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
+        add_test(NAME natural_forward_debris_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_forward_debris.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_forward_debris_out)
+        set_tests_properties(natural_forward_debris_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 240 LABELS "level1;level2;original;fullframe;natural-route"
+            PASS_REGULAR_EXPRESSION "^natural_forward_debris=ok writes=219 ticks=117 frames=585 observer_neutral=1 storage_samples=1168 storage_bytes=25182080 calls=451 targets=461 vertical_writes=240 multi_target=7 whole_game_claim=0")
         add_test(NAME natural_campaign_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_campaign.py replay
@@ -8816,6 +9011,12 @@ if(BUILD_TESTING)
         set_tests_properties(boss_effect_playback_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level6;level7;campaign;evidence-guard")
+        add_test(NAME natural_final_score_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_final_score.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_final_score_out)
+        set_tests_properties(natural_final_score_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+            TIMEOUT 600 LABELS "level7;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture
@@ -8984,7 +9185,7 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 240
             LABELS "level1;replay;fidelity-infrastructure"
-            PASS_REGULAR_EXPRESSION "level1_replay_tests=ok tests=16 integration=1 original_fidelity_claim=0")
+            PASS_REGULAR_EXPRESSION "level1_replay_tests=ok tests=17 integration=1 original_fidelity_claim=0")
     endif()
 
     find_program(BASH_EXECUTABLE bash)

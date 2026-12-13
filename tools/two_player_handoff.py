@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import struct
 import tempfile
 
 import campaign_actor_backing as backing
@@ -14,6 +15,8 @@ require = fidelity.require
 ROUTE = campaign.ROOT / 'tests/routes/two_player_handoff.route'
 ROUTE_SHA = '7e7da09b41929384dd5caed985819184c036e086bebccdddbb686d381d7d8f46'
 FIRST, CLEAR, RESULTS, INTRO, LAST = 4, 384, 660, 730, 932
+# Counter, unsplit dispatches, REP words and normal-core work (7A13..7A57).
+RASTER_SHA = '5015ad343205064a6aad6adb1e4f40b595386de9de803fbab19b73572da95f95'
 # Per interval: unmasked RGB, typed state, physical actor backing and live tables.
 # The two native ReadKey boundaries are single samples, not fixed-rate gameplay.
 EXPECTED = {
@@ -50,6 +53,8 @@ def check_case(route, run):
     route_hash = fidelity.fnv1a64(route.read_bytes())
     digests = {key: [hashlib.sha256() for _ in values] for key, values in EXPECTED.items()}
     frames = boundaries = checkpoints = 0
+    raster = hashlib.sha256()
+    draws = 0
 
     with (run / 'trace.jsonl').open(encoding='ascii') as main, \
             (run / 'actor_storage.jsonl').open(encoding='ascii') as storage:
@@ -74,6 +79,15 @@ def check_case(route, run):
                     require(r['kind'] == 'checkpoint' and (r['tick'], r['phase'], r['seq']) ==
                             (tick, phase, 10 + checkpoints), f'{tick} {phase}: phase order differs')
                 checkpoints += 1
+                if playing and phase == 'present':
+                    work = row.get('raster_work')
+                    require(isinstance(work, dict) and set(work) == {'dispatches', 'words', 'credits'}
+                            and all(type(v) is int and 0 <= v <= 0xffffffff for v in work.values()),
+                            f'{tick}: missing or invalid raster work')
+                    draws += 1
+                    raster.update(struct.pack('<IIII', draws, work['dispatches'], work['words'], work['credits']))
+                else:
+                    require('raster_work' not in row, f'{tick} {phase}: stale raster work')
                 state = row['state']
                 require(row['events'] == events.get(tick - 1, []) and state['player_count'] == 2
                         and state['level'] == (1 if tick <= RESULTS else 2), f'{tick}: controls or level differ')
@@ -109,6 +123,7 @@ def check_case(route, run):
                     'incomplete handoff trace')
         require(not main.read() and not storage.read(), 'unexpected trailing samples')
     require((frames, boundaries) == (585, 1168), 'wrong handoff observation counts')
+    require(draws == 583 and raster.hexdigest() == RASTER_SHA, 'DOS raster work differs')
     differences = [f'{key} {field}' for key, group in digests.items()
                    for field, digest, expected in zip(('RGB', 'state', 'storage', 'live tables'),
                                                       group, EXPECTED[key], strict=True)

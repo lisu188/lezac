@@ -144,8 +144,13 @@ class ReplayTests(unittest.TestCase):
     def test_production_input_fire_pause_and_clock(self):
         self.assertEqual(self.post[6]["state"]["players"][0]["vx8"], 64)
         self.assertEqual(len(self.post[24]["state"]["bombs"]), 1)
-        self.assertEqual(self.post[24]["state"]["sound_latch"][:3], [1, 3, 0xea74])
-        self.assertEqual(self.post[25]["state"]["sound_latch"][:3], [1, 3, 0xea74])
+        # Skipping the caption does not interrupt the cue at 1000:2C04.
+        # The placement path itself must not request the collapse-fracture sweep.
+        self.assertEqual(self.post[1]["state"]["sound_latch"][:3], [1, 11, 120])
+        self.assertEqual(self.post[24]["state"]["sound_latch"][:3], [1, 11, 128])
+        self.assertEqual(self.post[25]["state"]["sound_latch"][:3], [1, 11, 128])
+        self.assertEqual(self.post[40]["state"]["sound_latch"][:3], [1, 11, 129])
+        self.assertEqual(self.post[41]["state"]["sound_latch"][:3], [0, 11, 130])
         self.assertEqual(len(self.post[25]["state"]["bombs"]), 2)
         self.assertEqual(self.post[25]["state"]["players"][0]["inventory"][0], 198)
         self.assertEqual(self.post[51]["state"]["logic_tick"], self.post[54]["state"]["logic_tick"])
@@ -153,6 +158,22 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual([self.post[t]["time_ms"] for t in (1, 2, 3, 4)], [0, 40, 81, 122])
         self.assertFalse(self.rows[-1]["level1_route_complete"])
         self.assertEqual(self.assets_before, {name: fidelity.sha256(ROOT / name) for name in fidelity.ASSETS})
+
+    def test_fire_after_intro_sound(self):
+        route = self.root / "after-intro.route"
+        route.write_bytes(
+            b"LEZAC_LEVEL1_ROUTE_V1\nseed 305441741\nticks 46\nstep_us 40800\n"
+            b"event 0 down 1\nevent 1 up 1\nevent 1 down return\nevent 2 up return\n"
+            b"event 3 down return\nevent 4 up return\nevent 25 down x\n"
+            b"event 43 down n\nevent 44 repeat n\nevent 45 up n\nevent 45 up x\nend\n")
+        out = self.root / "after-intro"
+        fidelity.record(EXE, ROOT, route, out)
+        rows = (json.loads(line) for line in (out / "trace.jsonl").read_text().splitlines())
+        post = {r["tick"]: r["state"] for r in rows if r.get("phase") == "post_update"}
+        self.assertEqual(post[43]["sound_latch"][:3], [0, 11, 130])
+        for tick in (44, 45):
+            self.assertEqual(len(post[tick]["bombs"]), tick - 43)
+            self.assertEqual(post[tick]["sound_latch"], post[43]["sound_latch"])
 
     def test_first_state_divergence(self):
         bundle = self.clone("motion-mutated")

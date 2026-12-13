@@ -143,8 +143,13 @@ def observe(exe, output, choice, held, expected):
             key("key", "Escape")
             time.sleep(.15)
             capture("game-over-before-acknowledgement")
-            key("key", "Return")
-            capture("returned-main-menu", wait(full_menu, 3))
+            # One held key must skip the title and score heading, then
+            # acknowledge 1CF8 using future repeats, not a second keydown.
+            key("keydown", "Return")
+            try:
+                capture("returned-main-menu", wait(full_menu, 3))
+            finally:
+                key("keyup", "Return")
             time.sleep(.15)
             key("key", "Escape")
             require(child.wait(timeout=5) == 0, "interactive app did not exit cleanly")

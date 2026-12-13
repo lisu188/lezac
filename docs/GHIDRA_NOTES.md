@@ -1343,12 +1343,12 @@ across these address notes, the C++ request sites, and the CTest scenario names.
   leaves `DS:2074 = 0x0000`; high object tiles write `DS:2074 = 0x0012`
   before the `1000:165a` call. The C++ `explode` path mirrors this with
   `requestBombObjectScoreSound`.
-- The bomb-placement path around `1000:5530..5687` stages the bomb runtime
-  record and, on the successful placement branch, writes `DS:2074 = 0xea74`,
-  `DS:799f = 3`, and calls `1000:165a` at `1000:557b..5586`. The C++
-  `placeBombAt` path mirrors this with `requestBombPlaceSound`, using the
-  direct-sweep cursor at priority `3` instead of a compatibility
-  `playSound(index)` call.
+- The level initializer at `1000:2c04..2c11` requests cursor `0x0078` at
+  priority 11 before the font check. The request at `1000:557b..5586`
+  (cursor `0xea74`, priority 3) follows a magnitude comparison against the
+  15-byte collapse record, not a successful bomb placement. The placement
+  block at `1000:6bdf..6cb2` does not call the sound latch. See the
+  [original instruction comparisons](recovery/level_intro_sound.md).
 - The portal record helper at `1000:5999..5a72` scans the 7-byte portal records
   at `0x7717 + 7 * n` for a matching word-layer key, copies the destination
   coordinates into the actor frame, writes `DS:2074 = 0x001a`,
@@ -1400,7 +1400,7 @@ the player hurt request and remains `visual_claim=0`; original fixtures should
 only be promoted after a real DOSBox-debug stop supplies those bytes.
 `tools/capture_original_sound_callsite_debug.sh <out_dir> [asset_dir]
 <scenario>` stages that original debugger pass for `bomb_object_sound`,
-`bomb_place_sound`, `monster_death_sound`, `portal_teleport_sound`,
+`collapse_fracture_sound`, `monster_death_sound`, `portal_teleport_sound`,
 `tile_trigger_sound`, `bonus_pickup_sound`, `player_damage_sound`, and
 `player_death_sound`. It also stages record/menu UI captures for
 `record_name_prompt_sound`, `record_name_commit_sound`,
@@ -1422,27 +1422,27 @@ plan `BP 01ED:2083`, `BP 01ED:165A`, `D 01DD:2070`, `D 01DD:78C0`,
 `--debug-static-sound-requests` separately
 pins all 27 static `DS:2074` immediate writes found in the shipped
 `LEZAC.EXE`; the mapped set now includes the four explosion direct sweeps,
-bomb placement, monster death/reward, the bomb-object high-cursor branch,
+level intro, collapse fracture, weapon switch, launch pad, monster death/reward, the bomb-object high-cursor branch,
 portal, trigger, bonus, player hurt, player death, name-entry prompt/commit,
 and records-page callsites. The command prints a mapped-label ledger and keeps
 the remaining unresolved offsets explicit:
-`0x1d9c,0x202d,0x2c04,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x6844,0x6924,0x7386,0x789c`.
+`0x1d9c,0x202d,0x49bd,0x4b2c,0x4d3c,0x4dd3,0x5e81,0x7386,0x789c`.
 Those unresolved writes are also pinned by factual labels:
 `post_end_flow_record_region`, `record_table_cursor_only`,
-`cursor_0078_priority11`, `cursor_0027_priority5`,
+`cursor_0027_priority5`,
 `collapse_playback_rejected`, two `cursor_2710` entries,
 `cursor_0069_priority4`, `cursor_0021_priority1`, and
 `cursor_0001_no_latch`. The
 bomb-object default cue is covered by the surrounding scan that leaves
-`DS:2074 = 0x0000`; 10 immediate-write candidates remain unpromoted static
+`DS:2074 = 0x0000`; 9 immediate-write candidates remain unpromoted static
 recovery targets.
 `--debug-static-sound-unresolved-contexts` narrows that queue further by
 checking each unpromoted write's exact shipped byte window and local request
-shape. It currently pins seven local `1000:165a` calls, four inline priority
+shape. It currently pins six local `1000:165a` calls, three inline priority
 writes, two preceding priority writes, four no-local-priority cases, three
 no-latch cases, and the two `0x2710` cursor writes. The diagnostic also buckets
 the unresolved writes by static region: `record_ui:2`,
-`pre_new_game_setup:1`, `explosion_playback:2`, `effect_extent_scan:2`,
+`explosion_playback:2`, `effect_extent_scan:2`,
 `contact_scanner:1`, `actor_update:1`, and
 `post_actor_update_no_latch:1`. It also separates the two unresolved actor/contact
 runtime-capture candidates as

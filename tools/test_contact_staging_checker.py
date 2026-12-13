@@ -58,13 +58,24 @@ def source_contract(source):
         raise ValueError('contact index is not the zero-based staging slot')
     impact = compact(body(source, 'blendDebrisImpactLane'))
     stage = compact('writeContactWordGuardAlias(0, word);')
-    gate = compact('lezac::gameplay::blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,')
-    lifetime = compact('uint8_t seededClass = 0;')
-    callback = compact('[&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); }')
-    if (impact.count(stage) != 1 or impact.count(gate) != 1 or impact.count(callback) != 1
-            or impact.count(lifetime) != 1 or impact.index(stage) > impact.index(lifetime)
-            or impact.index(lifetime) > impact.index(gate)):
-        raise ValueError('single-target staging is not before seeder admission')
+    blend = compact(
+        'uint8_t seededClass = 0; DamageLaneTransfer transfer;'
+        'const auto& observe = services_.damageLaneObserver;'
+        'const bool stored = blendDamageLaneBytes(memory, reverse ? 0x78d4 : 0x78d2, 1, reverse,'
+        '[&](uint16_t cell) { return seedDamageLaneContact(cell, seededClass); }, observe ? &transfer : nullptr);'
+        'if (stored && observe) observe(DamageLaneTransfer::Caller::Fragment, sourceSlot, transfer, reverse ? vy : vx);')
+    if (impact.count(stage) != 1 or impact.count(blend) != 1 or impact.index(stage) > impact.index(blend)
+            or impact.count('blendDamageLaneBytes(') != 1 or impact.count('seedDamageLaneContact(') != 1
+            or impact.count('seededClass=') != 1):
+        raise ValueError('single-target staging, seeder admission or fragment observation differs')
+    update = compact(body(source, 'updateDebrisRecords'))
+    axes = compact(
+        'const auto sourceSlot = static_cast<uint16_t>(slot);'
+        'blendDebrisImpactLane(dest, destWord, vx, subX, vy, subY, false, sourceSlot);'
+        'blendDebrisImpactLane(dest, static_cast<uint16_t>(destWord | kDamagedWordBit),'
+        'vx, subX, vy, subY, true, sourceSlot);')
+    if update.count(axes) != 1 or update.count('blendDebrisImpactLane(') != 2:
+        raise ValueError('fragment impact axes or physical source slot differ')
 
 
 class ContactTests(unittest.TestCase):
@@ -165,12 +176,26 @@ class ContactTests(unittest.TestCase):
                 source_contract(source.replace(old, new, 1))
         impact = body(source, 'blendDebrisImpactLane')
         for old, new in (('uint8_t seededClass = 0;', ''),
+                         ('reverse ? 0x78d4 : 0x78d2', 'reverse ? 0x78d2 : 0x78d4'),
+                         ('observe ? &transfer : nullptr', 'nullptr'),
+                         ('stored && observe', 'observe'),
+                         ('Caller::Fragment, sourceSlot', 'Caller::Collapse, sourceSlot'),
+                         ('sourceSlot, transfer', '0, transfer'),
+                         ('reverse ? vy : vx', 'reverse ? vx : vy'),
                          ('seedDamageLaneContact(cell, seededClass)', 'seedDamageLaneContact(cell)'),
                          ('seedDamageLaneContact(cell, seededClass)',
                           'seededClass = 0; return seedDamageLaneContact(cell, seededClass)')):
             self.assertEqual(impact.count(old), 1)
-            with self.subTest(seed_class_mutation=old), self.assertRaises(ValueError):
+            with self.subTest(impact_mutation=old), self.assertRaises(ValueError):
                 source_contract(source.replace(impact, impact.replace(old, new, 1), 1))
+        update = body(source, 'updateDebrisRecords')
+        for old, new in (('sourceSlot = static_cast<uint16_t>(slot)', 'sourceSlot = 0'),
+                         ('false, sourceSlot', 'true, sourceSlot'),
+                         ('destWord | kDamagedWordBit', 'destWord'),
+                         ('true, sourceSlot', 'true, 0')):
+            self.assertEqual(update.count(old), 1)
+            with self.subTest(axis_mutation=old), self.assertRaises(ValueError):
+                source_contract(source.replace(update, update.replace(old, new, 1), 1))
 
     def invoke(self, root, spec, offset=None, bad_marker=False):
         expected = spec.output_magic + struct.pack('<II', spec.cases, spec.state_bytes) + bytes(spec.state_bytes * 2)

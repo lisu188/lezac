@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/constants.hpp"
 #include "gameplay/actor_storage.hpp"
 #include "rendering/render_views.hpp"
 #include "resources/asset_catalog.hpp"
@@ -44,7 +45,7 @@ private:
     };
     static constexpr uint16_t Game = 0x1000, Data = 0x1aa2, Stack = 0x3000;
     static constexpr uint16_t Map = 0x4800, Buffer = 0x6000, Backdrop = 0x7800, Sprites = 0xd000;
-    static constexpr uint16_t TileBase = 0x7f74, MaskDelta = 0x2136;
+    static constexpr uint16_t TileBase = core::kOriginalTileBase, MaskDelta = 0x2136;
     const resources::AssetCatalog& assets_;
     bool assetsReady_ = false;
     std::vector<uint8_t> data_ = std::vector<uint8_t>(65537);

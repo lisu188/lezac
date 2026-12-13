@@ -64,17 +64,18 @@ public:
     void clearHudScores() { hudScores_ = {}; }
     void beginOriginalPlay(bool fromMenu);
     void prepareHudObjectives(uint16_t frame, int collected, int destructionPercent,
-                              int requiredBonus, int requiredDestruction, const HudWordWriter& writeShared = {});
-    void updateHudScores(int playerCount, const std::array<uint32_t, 2>& scores,
-                         const std::array<bool, 2>& dead, const std::array<int, 2>& deathTimers,
-                         const HudWordWriter& writeShared = {}, std::array<uint16_t, 2> hudX = {0, 180});
+                              int requiredBonus, int requiredDestruction, const HudWordWriter& writeShared = {},
+                              const HudWordWriter& writeSource = {});
+    void updateHudScore(size_t player, uint32_t score, bool active, uint16_t hudX,
+                        const HudWordWriter& writeShared = {}, const HudWordWriter& writeSource = {});
     void updateHudEnergy(size_t player, uint16_t value, uint8_t globalState);
     void updateHudEnergy(size_t player, uint16_t value, uint8_t globalState, uint8_t& physicalCache);
     void sampleHudInventory(size_t player, gameplay::BombInventory& inventory, uint8_t globalState);
     void requestSuperFlash();
     void advanceHudPalette();
     void beginResultScore(size_t player, uint32_t value);
-    void advanceScoreReel(size_t player, uint16_t hudX, const HudWordWriter& writeShared);
+    void advanceScoreReel(size_t player, uint16_t hudX, const HudWordWriter& writeShared,
+                          const HudWordWriter& writeSource = {});
     void freezeOutroBackdrop(const Canvas& canvas);
     std::vector<uint32_t> resolveOutroBackdrop() const;
     const std::vector<uint32_t>& outroBackdrop() const { return outroBackdrop_; }

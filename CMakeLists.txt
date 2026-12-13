@@ -8815,7 +8815,7 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_boss_effect_playback.py)
         set_tests_properties(boss_effect_playback_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-            TIMEOUT 30 LABELS "level7;campaign;evidence-guard")
+            TIMEOUT 30 LABELS "level6;level7;campaign;evidence-guard")
         add_test(NAME natural_level6_terrain_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture

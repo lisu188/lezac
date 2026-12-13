@@ -164,6 +164,7 @@
         "src/gameplay/collapse_rectangle.hpp",
         "src/gameplay/collapse_removal.hpp",
         "src/gameplay/collapse_seed.hpp",
+        "src/gameplay/explosion_profile.hpp",
         "src/gameplay/frame_controls.hpp",
         "src/gameplay/falling_fragment.hpp",
         "src/gameplay/jolly_cloud_rain.hpp",

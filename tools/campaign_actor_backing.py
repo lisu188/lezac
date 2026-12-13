@@ -89,6 +89,12 @@ def open_storage(case, first, checkpoints):
                 'owned actor footer differs')
 
 
+def cpp_typed_digest(state, actors):
+    # Corpses retain their physical rows but no longer run the movement AI.
+    live = monsters.cpp_rows(dict(monsters=[m for m in state['monsters'] if m['identity'][0] != 12]))
+    return typed_digest([k for _, k in actors], state['spawners'], bombs.cpp_bombs(state), live)
+
+
 @contextmanager
 def open_sidecar(case, first, last, expected):
     require(len(expected) == last-first+1, 'owned reference interval differs')
@@ -98,8 +104,6 @@ def open_sidecar(case, first, last, expected):
             ph,t = row['phase'],row['tick']
             if ph in PHASES:
                 state = row['state']
-                live = monsters.cpp_rows(dict(monsters=[m for m in state['monsters'] if m['identity'][0] != 12]))
-                actual = [hashlib.sha256(raw).hexdigest(),typed_digest([k for _,k in actors],state['spawners'],
-                          bombs.cpp_bombs(state),live)]
+                actual = [hashlib.sha256(raw).hexdigest(), cpp_typed_digest(state, actors)]
                 require(actual == expected[t-first][PHASES.index(ph)], f'{t} {ph}: owned or typed actor state differs')
         yield check

@@ -7,10 +7,9 @@ from pathlib import Path
 import struct
 import zipfile
 
-from boss_effect_playback import DOS_CLOCK, DOS_DAMAGE_SHA
 from campaign_actor_backing import original_backing
 from level1_fidelity import require
-from natural_campaign_clear import CLEAR, DOS_BACKING_SHA, DOS_RGB_SHA, FIRST
+from natural_campaign_clear import CLEAR, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA, DOS_RGB_SHA, FIRST
 
 ARCHIVE_SHA = '674e3c632ce30c3bbcc4d27eb1414374a5231bf7cd6ef7caf3a66784aa6810d7'
 

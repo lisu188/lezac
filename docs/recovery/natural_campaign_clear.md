@@ -84,7 +84,7 @@ C++ replay. The full damage SHA-256 is
 
 ### Why the physical rows matter
 
-The [typed comparison](../../tools/boss_effect_playback.py) checks the
+The [typed comparison](../../tools/campaign_effect_playback.py) checks the
 presentation and post-update state at every tick from 22120 through 23812:
 
 - 56 ordinary placements give 5064 bomb observations at three inventory
@@ -106,8 +106,9 @@ presentation and post-update state at every tick from 22120 through 23812:
   48-flame peak occurs during cleanup, not during the initial hit.
 
 Run `ctest --test-dir build -R '^boss_effect_playback_guard$'` for negative
-controls. The route does not establish Super-bomb parity, every animation
-on other maps, all writes between observations or physical input timing.
+controls. For the fourth inventory type see the [Level 6 Super comparison](natural_level6_flash.md#super-playback).
+These routes do not establish every animation on other maps, all writes
+between observations or physical input timing.
 
 ## First differences
 

@@ -68,6 +68,7 @@
 
 #include "diagnostics/level1_trace.hpp"
 #include "diagnostics/actor_storage_trace.hpp"
+#include "diagnostics/damage_storage_trace.hpp"
 #include "core/constants.hpp"
 #include "core/fixed_point.hpp"
 #include "core/actor_steering_vector.hpp"
@@ -147,7 +148,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign };
+enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback };
 
 class App {
     GameplayServices gameplayServices() {
@@ -258,7 +259,8 @@ public:
                            uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
         const bool campaign = detail == ReplayDetail::Campaign;
-        const bool captureOwnedActors = campaign || detail == ReplayDetail::OwnedActors;
+        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback;
+        const bool captureOwnedActors = campaign || captureDamage || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
         const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
         if (scoutStartTick > route.ticks)
@@ -357,6 +359,8 @@ public:
             header["actor_storage_mode"] = trace::quote("production-owned");
             header["legacy_actor_seed_adapter"] = "false";
         }
+        if (captureDamage)
+            header["damage_storage"] = trace::quote("retained-damage-v1");
         if (captureHud)
             header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
@@ -382,8 +386,10 @@ public:
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
                 {"time_ms", std::to_string(replayMilliseconds_)}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
-            if (captureHud &&
-                (std::string_view(phase) == "present" || std::string_view(phase) == "post_update")) {
+            const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
+            if (boundary && captureDamage)
+                row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
+            if (boundary && captureHud) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
             }
@@ -30167,6 +30173,13 @@ int lezac::app::runApplication(int argc, char** argv) {
             if (argc != 5 || std::string_view(argv[4]) != "--original-intro-wait")
                 throw std::runtime_error("usage: --replay-forward-debris ROUTE OUTPUT_DIR --original-intro-wait");
             app.debugLevel1Replay(argv[2], argv[3], true, false, false, 0, ReplayDetail::ForwardDebris);
+            return 0;
+        }
+        if (argc > 1 && std::string_view(argv[1]) == "--replay-explosion-scout") {
+            if (argc != 6 || std::string_view(argv[5]) != "--original-intro-wait")
+                throw std::runtime_error("usage: --replay-explosion-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait");
+            const auto first = lezac::diagnostics::level1::decimal(argv[4], 20000);
+            app.debugLevel1Replay(argv[2], argv[3], true, false, false, first, ReplayDetail::ExplosionPlayback);
             return 0;
         }
         if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {

@@ -14,12 +14,16 @@ def check_hud_completion(actual, expected, tick, phase):
 
 
 def compare_window(case, *, first, last, settings, events, expected, asset_root, compare_state,
-                   hud_completion=None, actor_reference=None):
+                   hud_completion=None, actor_reference=None, explosion=None):
     require(fidelity.integer(first, 1, last), 'natural window range differs')
     frames = count = boundaries = 0
     previous = footer = None
     sidecar = nullcontext()
-    if actor_reference is not None:
+    if explosion is not None:
+        from campaign_actor_backing import open_storage
+        require(actor_reference is None, 'duplicate actor storage consumer')
+        sidecar = open_storage(case, first, 4 * (last - first + 1))
+    elif actor_reference is not None:
         from campaign_actor_backing import open_sidecar
         sidecar = open_sidecar(case, first, last, actor_reference)
     with (case / 'run/trace.jsonl').open(encoding='utf-8') as stream, sidecar as check_owned:
@@ -27,11 +31,14 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
         require(bool(first_line), 'natural window header missing')
         header = fidelity.strict_json(first_line)
         header_keys = fidelity.HEADER_KEYS | {'capture_from_tick', 'candidate_only'}
+        if explosion is not None:
+            header_keys.add('damage_storage')
         if hud_completion is not None:
             header_keys.add('hud_completion_source')
         if check_owned is not None:
             header_keys.update(('actor_storage_mode','legacy_actor_seed_adapter'))
         require(isinstance(header, dict) and set(header) == header_keys and
+            (explosion is None or header['damage_storage'] == 'retained-damage-v1') and
             (hud_completion is None or header['hud_completion_source'] == 'live-presentation-state-v1') and
             (check_owned is None or (header['actor_storage_mode'] == 'production-owned' and
                                      header['legacy_actor_seed_adapter'] is False)) and
@@ -73,6 +80,8 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
             observe_hud = hud_completion is not None and phase in ('present', 'post_update')
             if observe_hud:
                 keys.add('hud_completion')
+            if explosion is not None and phase in ('present', 'post_update'):
+                keys.add('damage_storage_hex')
             require(set(row) == keys and row['kind'] == 'checkpoint' and
                 (row['tick'], row['phase']) == (tick, phase) and tick <= last and
                 type(row['tick']) is int and type(row['time_ms']) is int and
@@ -83,7 +92,9 @@ def compare_window(case, *, first, last, settings, events, expected, asset_root,
                 'natural window C++ phase/input/time differs')
             fidelity.validate_state(row['state'])
             if check_owned is not None:
-                check_owned(row)
+                owned = check_owned(row)
+                if explosion is not None and phase in ('present', 'post_update'):
+                    explosion(row, *owned)
             if observe_hud:
                 check_hud_completion(row['hud_completion'], hud_completion(tick), tick, phase)
             if phase in ('present', 'post_update'):

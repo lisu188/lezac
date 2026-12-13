@@ -678,6 +678,9 @@ if(BUILD_TESTING)
     add_test(NAME actor_storage_trace_unit COMMAND lezac_actor_storage_trace_test)
     set_tests_properties(actor_storage_trace_unit PROPERTIES
         PASS_REGULAR_EXPRESSION "actor_storage_trace=ok boundary_counts=3 bytes_per_sample=1608 read_only=1 inactive_tail=1 corpse=1 compaction=1 player1=1")
+    add_executable(lezac_damage_storage_trace_test tests/diagnostics/damage_storage_trace_test.cpp)
+    target_include_directories(lezac_damage_storage_trace_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME damage_storage_trace_unit COMMAND lezac_damage_storage_trace_test)
     add_executable(lezac_transient_storage_probe tests/gameplay/transient_storage_probe.cpp)
     target_include_directories(lezac_transient_storage_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     add_executable(lezac_marker_storage_probe tests/gameplay/marker_storage_probe.cpp)
@@ -8417,6 +8420,18 @@ if(BUILD_TESTING)
         add_test(NAME natural_forward_writes_guard
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_forward_writes.py)
         set_tests_properties(natural_forward_writes_guard PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
+        add_test(NAME natural_explosion_playback
+            COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+                    ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_explosion_playback.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_explosion_out)
+        set_tests_properties(natural_explosion_playback PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 240 LABELS "level2;original;fullframe;natural-route")
+        add_test(NAME natural_explosion_guard
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_explosion_playback.py)
+        set_tests_properties(natural_explosion_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level2;original;evidence-guard;natural-route")
         add_test(NAME natural_campaign_original

@@ -157,11 +157,41 @@ void replay(const char* corpus,const std::filesystem::path& root,const std::file
             while(!op.finished()) {const auto used=op.advance(budget.instructions,bus,grant);require(used && used<=budget.instructions,"Render dispatch budget differs");steps+=used;require(steps<4000000,"Render did not finish");op=Operation(op.snapshot());}
             require(op.returned()!=s.error,"Render outcome differs");require(renderState(op).registers==s.final,"Render endpoint registers/flags differ");
             require(renderState(op).transferredWords==s.transfers,"Render REP transfer count differs");
+            require(renderState(op).normalCoreCredits + s.repStops == s.steps,
+                    "Render credits changed with dispatch or transfer grants");
             require(m.writes==s.writes,"Render original write sequence differs");require(m.fingerprint()==s.finalFingerprint,"Render complete final memory differs");
             if(budget.words==1) require(steps+s.repStops==s.steps,"Render single-word dispatch count differs");
             if(!dump.empty() && budget.instructions==4096) dumpMemory(dump/(std::to_string(index)+"-final.ram"),m);
             const auto final=op.snapshot();require(op.advance(100,bus,grant)==0 && op.snapshot()==final,"Finished render changed state");
             ++replays;writes+=m.writes.size();errors+=s.error;
+        }
+        if constexpr (std::is_same_v<Operation, FrameRenderOperation>) {
+            auto m = initialMemory(s, assets);
+            const auto bus = m.bus();
+            FrameRenderOperation op(s.initial, 0x1000);
+            const auto initial = op.snapshot();
+            require(op.advanceWork(0, bus) == 0 && op.snapshot() == initial && m.writes.empty(),
+                    "Zero work grant changed render state");
+            uint64_t total = 0;
+            size_t slice = 0;
+            constexpr std::array<uint64_t, 6> grants{1, 17, 3, 73, 601, 6000};
+            while (!op.finished()) {
+                const auto grant = grants[slice++ % grants.size()];
+                const auto used = op.advanceWork(grant, bus);
+                require(used && used <= grant && (used == grant || op.finished()),
+                        "Render ran past or stopped short of its work grant");
+                total += used;
+                require(total == op.snapshot().normalCoreCredits && total <= s.steps,
+                        "Resuming render lost work credits");
+                op = FrameRenderOperation(op.snapshot());
+            }
+            const auto final = op.snapshot();
+            require(total + s.repStops == s.steps && final.transferredWords == s.transfers &&
+                    final.registers == s.final && op.returned() != s.error &&
+                    op.advanceWork(1, bus) == 0 && op.snapshot() == final,
+                    "Work-limited render endpoint differs");
+            require(m.writes == s.writes && m.fingerprint() == s.finalFingerprint,
+                    "Work-limited render memory differs");
         }
     }
     require(r.at==r.bytes.size(),"Render corpus tail differs");

@@ -258,6 +258,7 @@ protected:
     ActorAnimation conversionBackup(uint64_t order, ActorAnimation legacy = {0, 0, 0, 0, 0, 0, 0}) const;
     void updateOrderedActors(float dt);
     size_t sharedActorCount();
+    void advanceFrameTail();
     void updateCameraShake();
     size_t pickupActorCount() const;
     TransientActor* spawnTransientActor(int x, int y, ActorVelocity8 velocity, uint8_t sprite,

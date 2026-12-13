@@ -253,8 +253,8 @@ void PresentationState::requestSuperFlash() {
     hudPaletteQueue_.request(0, {40, 20, 30}, {0, 0, 0});
 }
 
-void PresentationState::advanceHudPalette() {
-    hudPaletteQueue_.advance([&](uint8_t index, const std::array<uint8_t, 3>& color) {
+core::HudPaletteQueue::Progress PresentationState::advanceHudPalette() {
+    return hudPaletteQueue_.advance([&](uint8_t index, const std::array<uint8_t, 3>& color) {
         palette_[index] = {vga6To8(color[0] & 63), vga6To8(color[1] & 63), vga6To8(color[2] & 63)};
     });
 }

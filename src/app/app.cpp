@@ -29840,6 +29840,7 @@ void initSdl() {
 
     size_t sharedActorCount() { return gameplayReplay_.sharedActorCount(); }
 
+    void advanceFrameTail() { return gameplayReplay_.advanceFrameTail(); }
     void updateCameraShake() { return gameplayReplay_.updateCameraShake(); }
 
     size_t pickupActorCount() const { return gameplayReplay_.pickupActorCount(); }

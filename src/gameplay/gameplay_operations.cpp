@@ -1731,31 +1731,26 @@ void GameplayOperations::updateBossHead(ActiveMonster& monster) {
     }
 
 void GameplayOperations::damageBossHeadFromFlames(ActiveMonster& monster) {
-        int damage = 0, lastCell = 0;
-        const int headTileX = monster.x / kTileSize;
-        const int headTileY = monster.y / kTileSize;
-        for (int dy = 0; dy < monster.bossBoxH; ++dy) {
-            for (int dx = 0; dx < monster.bossBoxW; dx += 2) {
-                if (tileAt(headTileX + dx, headTileY + dy) != 0x75) continue;
-                ++damage;
-                lastCell = (headTileY + dy) * level_.width + headTileX + dx;
-            }
+        auto hit = BossFlameContact::scan(monster, static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
+            return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
+        });
+        damageLaneData_[0x661e] = hit.amount;
+        if (hit.lastCell) actorSlots_.setSharedResult(*hit.lastCell);
+        if (hit.active()) {
+            auto memory = damageLaneMemory();
+            const auto owner = hit.owner(static_cast<uint16_t>(flameRecords_.size()), sound_.requestCursor(),
+                                         [&](uint16_t address) { return memory.read(address); });
+            sound_.writeSharedCursor(owner);
+            hit.apply(monster, memory.read(static_cast<uint16_t>(0x78d5 + owner)));
+            damageLaneData_[0x661e] = hit.amount;
+            // 5A75 replaces the descriptor and hotspot, not collision-space Y.
+            monster.animFrame = 0x2f - 1;
+            monster.hotspotY = static_cast<int8_t>(16 - altSprites_.sprites.at(monster.animFrame).height);
+            if (!legacyActorSeedsEnabled_ || actorSlots_.find(monster.actorOrder))
+                actorSlots_.writeBossDamage(monster.actorOrder, monster.bossHpByte, monster.bossLives,
+                    actorSpriteDescriptor(static_cast<uint16_t>(monster.animFrame) + 1));
         }
-        if (damage == 0) return;
-        const auto ray = std::find_if(flameRecords_.rbegin(), flameRecords_.rend(),
-            [lastCell](const FlameRecord& item) { return item.cell == lastCell; });
-        if (ray != flameRecords_.rend() && ray->mass > 1) damage *= 2;
-        if (damage > monster.bossHpByte) {
-            --monster.bossLives;
-        }
-        monster.bossHpByte = static_cast<uint8_t>(monster.bossHpByte - damage);
-        // 1000:5A75 replaces the visible descriptor and signed hotspot only.
-        // The caller still holds collision-space Y until its final writeback.
-        monster.animFrame = 0x2f - 1;
-        monster.hotspotY = static_cast<int8_t>(16 - altSprites_.sprites.at(monster.animFrame).height);
-        if (!legacyActorSeedsEnabled_ || actorSlots_.find(monster.actorOrder))
-            actorSlots_.writeBossDamage(monster.actorOrder,monster.bossHpByte,monster.bossLives,
-                actorSpriteDescriptor(static_cast<uint16_t>(monster.animFrame)+1));
+        // 5FB3 checks even when the flame scan skipped the damage call.
         if (monster.bossLives == 0xff) bossDeathChain(monster);
     }
 

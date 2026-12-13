@@ -154,6 +154,8 @@ struct ContactCoverage {
     unsigned bosses = 0;
     unsigned otherTargets = 0;
     unsigned bothInactive = 0;
+    unsigned flameBoxes = 0;
+    unsigned emptySearches = 0;
 };
 
 // Direct inputs start at 6053, before the game computes its deltas or reads
@@ -205,9 +207,10 @@ void checkGameplayContact(const Memory& initial, const Memory& expected, const D
     head.vy8 = static_cast<int16_t>(initial.word(segment, static_cast<uint16_t>(offset + 8)));
     head.bossBoxW = field(14);
     head.bossBoxH = field(15);
-    const auto contact = BossHeadContact::scan(head, word(0xc204), [&](uint16_t cell) {
+    const auto object = [&](uint16_t cell) {
         return initial.bytes[Memory::address(word(0xc1e2), static_cast<uint16_t>(word(0xc1e0) + cell))];
-    });
+    };
+    const auto contact = BossHeadContact::scan(head, word(0xc204), object);
     const auto edgeMatches = [&](int i, bool solid) {
         return expected.bytes[Memory::address(entry.ss, local(i))] == static_cast<uint8_t>(solid);
     };
@@ -234,6 +237,33 @@ void checkGameplayContact(const Memory& initial, const Memory& expected, const D
         if (it->address == ds + 0x2074 && it->value == 105) ++originalRoars;
     }
     require(random.seed() == originalSeed && roars == originalRoars, "Gameplay boss draw order differs");
+
+    head.bossHpByte = field(36);
+    head.bossLives = field(2);
+    auto hit = lezac::gameplay::detail::BossFlameContact::scan(head, word(0xc204), object);
+    auto owner = roars ? uint16_t{105} : word(0x2074);
+    if (hit.lastCell) {
+        ++coverage.flameBoxes;
+        require(expected.word(entry.ds, 0x2072) == *hit.lastCell, "Gameplay boss flame cell differs");
+    }
+    if (hit.active()) {
+        owner = hit.owner(word(0x2076), owner, data);
+        hit.apply(head, data(static_cast<uint16_t>(0x78d5 + owner)));
+        if (word(0x2076) == 0) {
+            require(owner == 0xfffd, "Gameplay boss empty search differs");
+            ++coverage.emptySearches;
+        }
+    }
+    require(expected.bytes[ds + 0x661e] == hit.amount, "Gameplay boss damage counter differs");
+    const auto output = [&](int i) {
+        return expected.bytes[Memory::address(segment, static_cast<uint16_t>(offset + i))];
+    };
+    // 5BCC replaces lives with a 60-tick timer and requests sound 61.
+    const bool fatal = head.bossLives == 0xff;
+    require(output(36) == head.bossHpByte && output(2) == (fatal ? 60 : head.bossLives) &&
+            (output(0) == 14) == fatal, "Gameplay boss health or conversion differs");
+    require(expected.word(entry.ds, 0x2074) == (fatal ? 61 : owner), "Gameplay boss damage cursor differs");
+
     contact.finish(head);
     require(head.vx8 == static_cast<int16_t>(result(-12)) && head.vy8 == static_cast<int16_t>(result(-14)),
             "Gameplay boss velocity differs");
@@ -320,6 +350,7 @@ void replay(const char* path,const char* root,bool oneGrant) {
         for (size_t i=0;i<targets.size();++i) if (!irqSeen[i]) std::cerr << std::hex << targets[i][0] << ':' << targets[i][1] << ' ';
         std::cerr << std::dec << '\n';
     }
+    require(coverage.flameBoxes == 443 && coverage.emptySearches == 48, "Boss flame coverage differs");
     require(coverage.bosses == 2405 && coverage.otherTargets == 1591 && coverage.bothInactive == 64,
             "Gameplay contact comparison coverage differs");
     require(input.at==input.bytes.size() && irqTargetSensitive>0 && soundIrqs>0 &&
@@ -345,6 +376,16 @@ void unit() {
     const BossHeadContact ceiling{0, true, false, false, false};
     ceiling.finish(head);
     require(head.vy8 == 16384, "Boss ceiling tested before gravity wrapped");
+    const lezac::gameplay::detail::BossFlameContact hit{uint16_t{648}, 1};
+    for (unsigned index = 0; index < 4; ++index) {
+        const auto address = static_cast<uint16_t>(0x2093 - 11 * index);
+        const auto read = [address](uint16_t at) -> uint8_t {
+            if (at == address) return 0x88;
+            if (at == address + 1) return 0x02;
+            return 0;
+        };
+        require(hit.owner(0, 7, read) == static_cast<uint16_t>(0u - index), "Boss wrapped search order differs");
+    }
 
     DosGetTimeRegisters r;r.cs=0x1000;r.ds=0x1aa2;r.ss=0x7000;r.sp=0x3f9e;r.bp=0x3fdc;r.ip=0x654e;r.flags=2;
     unsigned rejected=0;

@@ -84,6 +84,21 @@ frame clocks, RGB, actor backing and complete damage stream without loading a
 C++ replay. The full damage SHA-256 is
 `b6b5817838d11db9bebd0c657fb7a4a4c84e291f7848dca10a09dec5469992fa`.
 
+### Boss hit cells
+
+A separate digest checks the C++ `after_nonplayers` result on the 123
+ticks when the head loses HP. Later player updates reuse DS:2072, so the
+four recorded streams above cannot check this intermediate word on their
+own. The expected cell is **derived**, not a direct mid-frame DOS sample:
+the archive audit uses the original presentation's head position, signed
+hotspot, 5 by 4 box and object plane. It takes the final flame in the
+[original scan order](gran_resource_layout.md#head-damage). The App side
+selects ticks independently, by comparing the two recorded boundary HP
+bytes. Hash each tick and cell as consecutive little-endian 16-bit words,
+including the fatal hit. The SHA-256 of the resulting 492 bytes is
+`a23b1b5b62b80e8055a41d05b28a74c262714b1d39d0a8f585db199ba00aff4c`.
+The previous build passed the four boundary checks but failed this one.
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

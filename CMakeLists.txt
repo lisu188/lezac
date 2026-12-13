@@ -1210,7 +1210,7 @@ if(BUILD_TESTING)
         add_test(NAME nonplayer_motion_original COMMAND lezac_actor_motion_prefix_test
             ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
         set_tests_properties(nonplayer_motion_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "nonplayer_motion_original=ok cases=6569 continuous_actor_cases=54 real_caller_cases=54 divide_faults=30 instructions=6120333.*terrain_executed=0 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "nonplayer_motion_original=ok cases=6569 continuous_actor_cases=54 real_caller_cases=54 divide_faults=30 instructions=6120333.*terrain_executed=0 full_frame_claim=0 native_flyers=1660 flyer_instructions=5826116")
         add_test(NAME nonplayer_motion_app_original COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
             $<TARGET_FILE:lezac_cpp> --debug-nonplayer-motion-original ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
         set_tests_properties(nonplayer_motion_app_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
@@ -1234,7 +1234,7 @@ if(BUILD_TESTING)
                 --out ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion-mutations)
             set_tests_properties(nonplayer_motion_mutations PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 1800
                 ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=9 sources_preserved=1")
+                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=16 sources_preserved=1")
         endif()
         add_test(NAME actor_motion_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_motion_fixture.py

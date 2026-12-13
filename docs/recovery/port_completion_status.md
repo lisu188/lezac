@@ -868,6 +868,9 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   adds 3467 paired kind-4 updates, including five starts with delays of
   0, 13, 1, 7 and 13 ticks. It checks full frames for that route, not
   whole-game parity; `visual_claim=0` remains unchanged.
+  The [native movement check](native_flyer_motion.md) also covers the five
+  first updates and checks the RNG, player position and both map planes.
+
 ## Guardrails
 
 - `tools/check_port_completion_status.py` fails when the source tables, this

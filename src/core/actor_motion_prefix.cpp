@@ -1,12 +1,98 @@
 #include "core/actor_motion_prefix.hpp"
 #include "core/actor_motion.hpp"
+#include "core/actor_steering_vector.hpp"
+#include "core/random.hpp"
 
 #include <bit>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace lezac::core {
 
+namespace {
+
+// Count the original instructions on each taken path. The counts are part
+// of the prefix contract, not host CPU time or a replacement for IRQ delivery.
+void applyFlyerFloor(const ActorMotionPrefixInput& input, ActorMotionPrefixResult& result) {
+    auto& work = result.instructions;
+    const auto solid = [&](uint8_t tile) {
+        work += tile == 0 ? 2 : 4;
+        return tile >= 1 && tile <= 0x4c;
+    };
+    // 7062..708E short-circuits the two center tiles. Platforms 4D..52
+    // set the ordinary bottom edge but do not reflect a flyer.
+    const bool floor = solid(input.tiles[1]) || solid(input.tiles[2]);
+    work += (floor ? 2 : 1) + 4;  // Store flag, then test it twice.
+    if (!floor) return;
+    work += 4;  // Test ceiling and signed vertical velocity.
+    if (input.edges[0]) {
+        result.vy8 = 0;
+        work += 2;
+    } else if (result.vy8 > 0) {
+        result.vy8 = static_cast<int16_t>(-result.vy8 / 2);
+        work += 6;
+    }
+}
+
+ActorMotionPrefixResult flyerMotion(const ActorMotionPrefixInput& input) {
+    const auto parameter = [&](size_t offset) {
+        return static_cast<uint16_t>(input.actor[offset] | (uint16_t{input.actor[offset + 1]} << 8));
+    };
+    const auto period = parameter(14);
+    const auto speed = parameter(16);
+    const auto threshold = parameter(18);
+    // 70B9..70D7 stores all three words before DIV, even on a fault.
+    ActorMotionPrefixResult result{
+        .actor = input.actor, .x = input.x, .y = input.y, .vx8 = input.vx8, .vy8 = input.vy8,
+        .shared = {period, threshold, speed}, .randomSeed = input.randomSeed,
+        .facingRequest = input.facingRequest, .stopIp = 0x732c, .instructions = 4,
+    };
+    applyFlyerFloor(input, result);
+    result.instructions += 12;  // Three argument copies and the unsigned clock division.
+    if (!period) {
+        result.outcome = ActorMotionPrefixOutcome::DivideError;
+        result.stopIp = 0x70dc;
+        return result;
+    }
+    result.instructions += 3;
+    if (input.tick % period == 0) {
+        // 70EC..710B sign-extends the wrapped sum, but zero-extends the threshold.
+        const auto distance = static_cast<int16_t>(std::abs(int{input.dx}) + std::abs(int{input.dy}));
+        result.instructions += distance < 0 ? 19 : 22;
+        if (distance < threshold) {
+            const auto steering = executeActorSteering(input.dx, input.dy, speed, {result.vx8, result.vy8});
+            result.vx8 = steering.velocity.vx8;
+            result.vy8 = steering.velocity.vy8;
+            result.instructions += steering.instructions;
+            if (steering.runtimeError) {
+                result.outcome = ActorMotionPrefixOutcome::RuntimeError;
+                result.stopIp = 0xe2;
+                return result;
+            }
+        } else {
+            // 712B..714C draws X, then Y. A wrapped zero span still advances
+            // the generator, but skips the three division-path instructions.
+            const auto span = static_cast<uint16_t>(speed * 2u);
+            TurboRandom random(input.randomSeed);
+            result.vx8 = static_cast<int16_t>(random.range(0, span) - speed);
+            result.vy8 = static_cast<int16_t>(random.range(0, span) - speed);
+            result.randomSeed = random.seed();
+            result.instructions += 2 * (span == 0 ? 35 : 38);
+        }
+    }
+    ++result.instructions;  // 714F: jump to the common terrain pass.
+    return result;
+}
+
+} // namespace
+
 ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
+        std::span<const uint8_t,512> animationBytes) {
+    if (input.actor[21] == 4) return flyerMotion(input);
+    return interpretActorMotionPrefix(input, animationBytes);
+}
+
+ActorMotionPrefixResult interpretActorMotionPrefix(const ActorMotionPrefixInput& input,
         std::span<const uint8_t,512> animationBytes) {
     constexpr uint16_t game=0x1000,data=0x1aa2,stackSegment=0x7000,actorSegment=0x5000;
     constexpr uint16_t bp=0x3fdc,sp=bp-58,actorOffset=0x1bd4;

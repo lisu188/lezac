@@ -106,8 +106,9 @@ Each delay equals the distance to the next divisible clock, including the
 current update. The four delayed starts hold pixel (488,344) with zero
 fraction words and velocity until then. Check velocity rather than integer
 displacement: both components can be below one pixel on the first step.
-The typed digest covers these rows, not which individual RNG calls produced
-them or which contact flags were set between the two observations.
+The separate [motion audit](native_flyer_motion.md#level-6-observation)
+checks the RNG stream, player target and terrain against these endpoints.
+It infers consistent draw pairs, not individual call sites.
 
 ## Slot 828
 

@@ -7,6 +7,7 @@ import unittest
 
 import campaign_effect_playback as effects
 import natural_explosion_playback as blast
+import level6_flyer_motion as flyers
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
 
@@ -83,7 +84,48 @@ class BossEffectTests(unittest.TestCase):
             with self.subTest(offset=offset):
                 self.assertNotEqual(clean, observe(changed))
 
+class Level6FlyerTests(unittest.TestCase):
+    def test_two_sides_suppress_push(self):
+        # 21063: a unique random pair is still identifiable from Y alone.
+        old = (416, 268, 0, -83, 102, 4)
+        after = (416, 269, 0, 315, 102, 63)
+        plane = bytearray(180 * 64)
+        plane[33*180 + 51] = plane[33*180 + 54] = 0x47
+        edges = flyers.contacts(plane, *old[:2])
+        self.assertEqual(edges, (False, False, True, True))
+        pair = [45585, 27419]
+        self.assertEqual(flyers.random_pair(pair, 0, 352, old, edges, after), (0, (177, 315)))
+        for words, first in ((pair + pair, 0), (pair, 1), ([], 0), (pair[::-1], 0)):
+            with self.assertRaises(EvidenceError):
+                flyers.random_pair(words, first, 352, old, edges, after)
+
+    def test_steer_then_reflect(self):
+        # 21094: ceiling clamp and side reflection affect the same new velocity.
+        old = (484, 339, 51, 228, 125, 202)
+        edges = (True, False, True, False)
+        after = (485, 339, 66, 1, 191, 203)
+        self.assertEqual(flyers.random_pair([37310, 50984], 0, 386, old, edges, after), (0, (-132, -354)))
+        # 21009: -159/2 truncates toward zero, followed by a left push.
+        self.assertEqual(flyers.resolve((405, 274, 44, -302, 52, 166), (159, -120),
+                                        (False, False, False, True)), (403, 274, -79, -120, 229, 46))
+
+    def test_paired_near_targets(self):
+        # 20181: same target, different profiles and signs.
+        self.assertEqual(flyers.homing(4, 77, 352), (18, 351))
+        self.assertEqual(flyers.homing(-38, -54, 385), (-221, -314))
+
+
 class Level6EffectTests(unittest.TestCase):
+    def test_motion_context(self):
+        state = dict(random_seed=0x1234abcd, players=[dict(x=201.0, y=232.0)], dimensions=[180, 64],
+                     tiles_hex='47' * 11520, words_hex='0102' * 11520)
+        expected = bytes.fromhex('cdab3412c900e800') + bytes([71])*11520 + bytes([1, 2])*11520
+        self.assertEqual(flash.motion_context(state), expected)
+        for override in (dict(random_seed=True), dict(players=[dict(x=201.25, y=232)]),
+                         dict(dimensions=[64, 180]), dict(tiles_hex='47', words_hex='00'*34559)):
+            with self.assertRaises(EvidenceError):
+                flash.motion_context(dict(state, **override))
+
     def test_inactive_slot_is_not_app_state(self):
         for original in (False, True):
             ds = bytearray(65536)

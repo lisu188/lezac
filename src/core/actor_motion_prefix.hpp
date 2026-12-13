@@ -32,10 +32,14 @@ struct ActorMotionPrefixResult {
     bool operator==(const ActorMotionPrefixResult&) const = default;
 };
 
-// Execute actual 7018..732C instructions on a private live stack. Terrain,
-// common integration, target selection and IRQ/work-clock scheduling are owned
-// by the caller. Animation bytes are a live view of DS:0058..0257.
+// Behavior 4 runs native floor, clock and steering decisions. Other behaviors
+// use the instruction path. The caller owns target selection, terrain contact,
+// integration and IRQ delivery. Animation bytes are a live view of DS:0058..0257.
 ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
+    std::span<const uint8_t,512> animationBytes);
+
+// Retain the full instruction path for differential tests, including behavior 4.
+ActorMotionPrefixResult interpretActorMotionPrefix(const ActorMotionPrefixInput& input,
     std::span<const uint8_t,512> animationBytes);
 
 } // namespace lezac::core

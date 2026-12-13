@@ -21,6 +21,7 @@ struct GameplayServices {
     std::function<uint32_t()> milliseconds;
     std::function<sound::PlaybackTimeline::Time()> soundTime;
     std::function<void()> flushMenuKeys;
+    std::function<core::DosClockSample()> readDosClock;
     std::function<void()>& present;
     std::function<void()>& presentPalette;
     std::function<void(size_t)>& resultReelObserver;
@@ -167,7 +168,6 @@ protected:
     LevelIntroPattern capturedLevelIntroPattern() const;
     void beginLevelForPlay(int index);
     void finishLevelIntro();
-    size_t visibleLevelIntroCharacters(uint32_t now) const;
     void updateLevelIntro(uint32_t now);
     std::optional<size_t> ownedPlayerIndex(const Player& player) const;
     void writePlayerHealth(uint8_t marker, int health);
@@ -180,6 +180,8 @@ protected:
     UiActions uiActions();
     void onUiKey(Key domainKey, bool& running);
     void tryActivePlayerFireAt(const Player& player, int x, int y, uint8_t playerIndex);
+    void startFrameClock();
+    void startFrameClock(const core::StartupCalibration& calibration);
     void startClockedSound();
     void serviceSoundClock();
     bool latchSoundRequest(uint16_t cursor, uint8_t selector);
@@ -221,7 +223,7 @@ protected:
     void spawnLaunchPadMarker(int playerX, int localY);
     void spawnPortalMarker(int x, int y);
     void updateLaunchPadMarkers(uint64_t onlyOrder = 0);
-    std::vector<OutroLine> levelOutroLines() const;
+    std::vector<TypingLine> levelOutroLines() const;
     std::vector<OutroSegment> levelOutroSchedule() const;
     void beginLevelOutro();
     void updateLevelOutro(uint32_t now);

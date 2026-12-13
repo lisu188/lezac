@@ -11,6 +11,7 @@ struct DosClockSample {
     uint8_t minute = 0;
     uint8_t second = 0;
     uint8_t hundredth = 0;
+    bool operator==(const DosClockSample&) const = default;
 };
 
 struct StartupTimingWords {
@@ -18,6 +19,12 @@ struct StartupTimingWords {
     uint16_t auxiliaryDelay = 0; // DS:78d0
     uint16_t minimumWord = 0; // DS:78ca
     bool operator==(const StartupTimingWords&) const = default;
+};
+
+struct StartupCalibration {
+    StartupTimingWords words;
+    DosClockSample previous; // First GetTime of the accepted measurement, DS:79A4/79A8/79A9.
+    bool operator==(const StartupCalibration&) const = default;
 };
 
 constexpr uint16_t startupElapsedWord(DosClockSample first, DosClockSample second) {

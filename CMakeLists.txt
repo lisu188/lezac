@@ -490,6 +490,16 @@ if(BUILD_TESTING)
     set_tests_properties(crt_delay_original PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "crt_delay_original=ok cases=17 snapshots=758 replay_modes=2 original_dispatches=13273201 natural_clock=0")
+    add_executable(lezac_crt_calibration_test tests/core/crt_calibration_test.cpp)
+    target_link_libraries(lezac_crt_calibration_test PRIVATE lezac_core)
+    add_test(NAME crt_calibration_original COMMAND lezac_crt_calibration_test)
+    set_tests_properties(crt_calibration_original PROPERTIES
+        TIMEOUT 120 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_executable(lezac_crt_startup_clock_test tests/core/crt_startup_clock_test.cpp)
+    target_link_libraries(lezac_crt_startup_clock_test PRIVATE lezac_core)
+    add_test(NAME crt_startup_clock_original COMMAND lezac_crt_startup_clock_test)
+    set_tests_properties(crt_startup_clock_original PROPERTIES
+        TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_executable(lezac_frame_pacing_test tests/core/frame_pacing_test.cpp)
     target_link_libraries(lezac_frame_pacing_test PRIVATE lezac_resources)
     add_test(NAME frame_pacing_original COMMAND lezac_frame_pacing_test
@@ -2522,7 +2532,7 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:lezac_cpp> --debug-buffered-menu-repeat)
     set_tests_properties(buffered_menu_repeat_dummy PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1")
+        PASS_REGULAR_EXPRESSION "^buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1 modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1 queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2 prompt_skips=4 field_bounds=1")
 
     foreach(render_mode IN ITEMS single split)
         if(render_mode STREQUAL "single")
@@ -8395,6 +8405,24 @@ if(BUILD_TESTING)
         set_tests_properties(bios_menu_window_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
             PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=20 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+        add_test(NAME level_intro_trail_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_level_intro_trail.py
+                    $<TARGET_FILE:lezac_cpp>)
+        set_tests_properties(level_intro_trail_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 90
+            PASS_REGULAR_EXPRESSION "^level_intro_trail=ok italian=31 english=25 waits=2 skip=5 wrong_ink_rejected=1")
+        add_test(NAME end_text_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_end_text.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(end_text_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^end_text=ok italian=36 english=31 skip=27 rgb_pixels=6016000")
+        add_test(NAME record_prompt_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_record_prompt.py
+                    $<TARGET_FILE:lezac_gameplay_api_test>)
+        set_tests_properties(record_prompt_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60
+            PASS_REGULAR_EXPRESSION "^record_prompt=ok italian=192 english_skip=181 rgb_pixels=23872000 saves=4")
         add_test(NAME intro_frame_contract
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_intro_frame.py)
         set_tests_properties(intro_frame_contract PROPERTIES
@@ -8840,6 +8868,12 @@ if(BUILD_TESTING)
         set_tests_properties(boss_effect_playback_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "level6;level7;campaign;evidence-guard")
+        add_test(NAME natural_final_score_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_final_score.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_final_score_out)
+        set_tests_properties(natural_final_score_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+            TIMEOUT 600 LABELS "level7;campaign;original;fullframe;natural-route")
         add_test(NAME natural_level6_terrain_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_terrain.py)
         add_test(NAME natural_level6_monster_projection_fixture

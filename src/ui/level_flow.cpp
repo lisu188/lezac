@@ -1,4 +1,5 @@
 #include "ui/level_flow.hpp"
+#include "ui/record_store.hpp"
 #include "resources/palette.hpp"
 #include <algorithm>
 #include <utility>
@@ -6,10 +7,17 @@
 namespace lezac::ui {
 using resources::vga6To8;
 
-std::vector<OutroLine> LevelFlow::gameOverLines(bool italian, const std::array<uint32_t, 2>& scores) {
-    std::vector<OutroLine> lines{
-        {"GAME OVER", 11, 31, 25, 77, -1},
-        {italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1}};
+std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
+                                              const std::array<uint32_t, 2>& scores, TypingDelay delay) {
+    std::vector<TypingLine> lines;
+    if (reason == EndReason::CompletedGame) {
+        // 1B8C..1BC1 uses two fixed Italian strings, then the localized score block.
+        lines.push_back({"ECCELLENTE!!!", 11, 31, 25, 55, -1, true});
+        lines.push_back({"HAI COMPLETATO IL GIOCO", 11, 31, 25, 66, -1});
+    } else {
+        lines.push_back({"GAME OVER", 11, 31, 25, 77, -1});
+    }
+    lines.push_back({italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1});
     int y = 121;
     for (size_t p = 0; p < scores.size(); ++p) {
         // 1C4B treats the stored score as a signed long and omits nonpositive values.
@@ -19,7 +27,61 @@ std::vector<OutroLine> LevelFlow::gameOverLines(bool italian, const std::array<u
                          9, 244, 25, y, static_cast<int>(p)});
         y += 11;
     }
+    for (auto& line : lines) line.delay = delay;
     return lines;
+}
+
+std::vector<TypingLine> LevelFlow::recordPromptLines(uint8_t player, uint32_t score,
+        std::span<const resources::Record> records, TypingDelay delay) {
+    const auto rank = RecordStore::insertionIndex(records, score) + 1;
+    // 18E6..1959 uses the same four Italian strings in both languages.
+    return {{"GIOCATORE " + std::to_string(player), 11, 31, 25, 10, -1, true, delay},
+            {"HAI OTTENUTO IL " + std::to_string(rank) + " POSTO", 11, 31, 25, 21, -1, true, delay},
+            {"NEI RECORDS !!!", 11, 31, 25, 32, -1, true, delay},
+            {"INSERISCI IL TUO NOME:", 11, 31, 25, 43, -1, true, delay}};
+}
+
+void LevelFlow::beginEndText(uint32_t now, std::span<const TypingLine> lines) {
+    endText_.reset();
+    if (lines.empty()) return;
+    auto& text = endText_.emplace(EndText{now, lines.front().delay});
+    uint32_t elapsed = 0;
+    for (const auto& line : lines) {
+        elapsed += line.durationMs();
+        text.lineEnds.push_back(elapsed);
+    }
+}
+
+bool LevelFlow::endTextTyping(uint32_t now) const {
+    const auto elapsed = endTextElapsed(now);
+    return elapsed && *elapsed < endText_->lineEnds.back();
+}
+
+std::optional<uint32_t> LevelFlow::endTextElapsed(uint32_t now) const {
+    if (!endText_) return std::nullopt;
+    const auto& text = *endText_;
+    const uint32_t elapsed = now - text.startedAt;
+    return elapsed < text.skipAt ? elapsed : text.skipTo + (elapsed - text.skipAt);
+}
+
+bool LevelFlow::skipEndLine(uint32_t now) {
+    const auto elapsed = endTextElapsed(now);
+    if (!elapsed) return false;
+    auto& text = *endText_;
+    if (*elapsed < text.skipAt) return true;
+    for (const auto end : text.lineEnds) {
+        if (*elapsed < end) {
+            // 1619 polls after Delay. 1622 zeroes this call's remaining delays
+            // only; the next line gets a fresh delay and 1CF8 still reads a key.
+            text.startedAt = now - *elapsed;
+            const auto delay = text.delay.ms();
+            text.skipAt = *elapsed + (delay - *elapsed % delay);
+            text.skipTo = end;
+            return true;
+        }
+    }
+    endText_.reset();
+    return false;
 }
 
 LevelIntroPattern LevelFlow::makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive) {
@@ -60,18 +122,6 @@ LevelIntroPattern LevelFlow::capturedLevelIntroPattern() {
     return pattern;
 }
 
-size_t LevelFlow::visibleLevelIntroCharacters(uint32_t now) const {
-    if (!levelIntro_.active) return 0;
-    const size_t captionSize =
-        levelIntroCaption(levelIntro_.levelIndex).size();
-    if (levelIntro_.typingSkipped) return captionSize;
-    const uint32_t elapsed = now - levelIntro_.startedAt;
-    return std::min(captionSize,
-                    static_cast<size_t>(elapsed /
-                                        kLevelIntroCharacterDelayMs) +
-                        1);
-}
-
 void LevelFlow::updateLevelIntro(uint32_t now) {
     // Text typing is time-based; original 1000:2C72 then blocks for a key.
     (void)now;
@@ -79,15 +129,15 @@ void LevelFlow::updateLevelIntro(uint32_t now) {
 
 bool LevelFlow::introWaitingForKey(uint32_t now) const {
     return levelIntro_.active && (levelIntro_.typingSkipped ||
-        now - levelIntro_.startedAt >= levelIntroCaption(levelIntro_.levelIndex).size() * kLevelIntroCharacterDelayMs);
+        now - levelIntro_.startedAt >= levelIntro_.caption.durationMs());
 }
 
 void LevelFlow::skipIntroTyping() {
     if (levelIntro_.active) levelIntro_.typingSkipped = true;
 }
 
-std::vector<OutroLine> LevelFlow::levelOutroLines(bool italian) const {
-    std::vector<OutroLine> lines;
+std::vector<TypingLine> LevelFlow::levelOutroLines(bool italian) const {
+    std::vector<TypingLine> lines;
     const bool it = italian;
     lines.push_back({it ? "LIVELLO COMPLETATO" : "LEVEL COMPLETED",
                      11, 31, 25, 60, -1});
@@ -107,17 +157,16 @@ std::vector<OutroLine> LevelFlow::levelOutroLines(bool italian) const {
                          9, 31, 13, y, i});
         y += 11;
     }
+    for (auto& line : lines) line.delay = levelOutro_.delay;
     return lines;
 }
 
 std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     std::vector<OutroSegment> segs;
-    const std::vector<OutroLine> lines = levelOutroLines(italian);
+    const std::vector<TypingLine> lines = levelOutroLines(italian);
     uint32_t t = 500;
     for (size_t k = 0; k < lines.size(); ++k) {
-        const uint32_t dur =
-            (static_cast<uint32_t>(lines[k].text.size()) + kLevelOutroColorSpan) *
-            kLevelIntroCharacterDelayMs;
+        const uint32_t dur = lines[k].durationMs();
         segs.push_back({t, t + dur, static_cast<int>(k), -1, true});
         t += dur;
         if (lines[k].player >= 0) {
@@ -132,22 +181,25 @@ std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     return segs;
 }
 
-void LevelFlow::beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now) {
+void LevelFlow::beginIntro(int levelIndex, LevelIntroPattern pattern, uint32_t now, bool italian, TypingDelay delay) {
     levelIntro_ = {};
     levelIntro_.active = true;
     levelIntro_.startedAt = now;
     levelIntro_.levelIndex = levelIndex;
     levelIntro_.pattern = std::move(pattern);
+    levelIntro_.caption = levelIntroCaption(levelIndex, italian);
+    levelIntro_.caption.delay = delay;
 }
 
 void LevelFlow::beginOutro(uint32_t now, int destroyedCount,
                           std::array<bool, 2> active,
                           std::array<std::array<int, 4>, 2> bombCounts,
                           const std::array<uint32_t, 2>& scores,
-                          const std::array<core::HudScoreReel, 2>& reels) {
+                          const std::array<core::HudScoreReel, 2>& reels, TypingDelay delay) {
     levelOutro_ = {};
     levelOutro_.active = true;
     levelOutro_.startedAt = now;
+    levelOutro_.delay = delay;
     levelOutro_.destBonus = static_cast<uint16_t>(static_cast<uint32_t>(destroyedCount) * 10u);
     levelOutro_.playerActive = active;
     for (size_t p = 0; p < 2; ++p) {
@@ -191,11 +243,11 @@ void LevelFlow::updateOutro(uint32_t now, bool italian,
         if (elapsed < seg.start) continue;
         if (seg.typing) {
             const size_t line = static_cast<size_t>(seg.line);
-            const uint32_t steps = std::min((seg.end - seg.start) / kLevelIntroCharacterDelayMs,
-                (elapsed - seg.start) / kLevelIntroCharacterDelayMs + 1);
+            const uint32_t delay = levelOutro_.delay.ms();
+            const uint32_t steps = std::min((seg.end - seg.start) / delay, (elapsed - seg.start) / delay + 1);
             while (levelOutro_.typingSteps[line] < steps) {
                 const uint32_t step = ++levelOutro_.typingSteps[line];
-                if (typingBoundary) typingBoundary(line, step, seg.start + (step - 1) * kLevelIntroCharacterDelayMs);
+                if (typingBoundary) typingBoundary(line, step, seg.start + (step - 1) * delay);
             }
             continue;
         }

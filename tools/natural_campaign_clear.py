@@ -18,8 +18,9 @@ DOS_STATE_SHA = '020b98d7e9182b9dd9ca7f25eab860c981c691fe2415629e604e2acdc30efd7
 DOS_BACKING_SHA = '27666ba461ac22083a6a8ec66e87fb5ea3d608a0c6a173b5b900df81c5dbe63a'
 DOS_DAMAGE_SHA = 'b6b5817838d11db9bebd0c657fb7a4a4c84e291f7848dca10a09dec5469992fa'
 DOS_CLOCK = 18237
-# The final score count-up is unchanged from the prior C++ baseline, not a DOS reference.
-CPP_RESULTS_SHA = 'd81996d87ee186b467225ed1797f19e2a9518c69662492e791510ad95ce54bba'
+# C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
+# The final HUD advance is visible under the result text at ticks 23813..23996.
+CPP_RESULTS_SHA = '27c57567c649998073d2c9c49435b3e548c8213bc4a7c2fa688b0b6187b3154a'
 FIRST, DEFEAT, CLEANUP, PICKUP, CLEAR, LAST = 22120, 23547, 23666, 23758, 23812, 24165
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))

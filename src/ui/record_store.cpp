@@ -21,11 +21,17 @@ bool RecordStore::insertRecord(std::vector<Record>& records, Record record, size
     return insertRecordWithAdjacent(records, std::move(record), maxRecords, nullptr);
 }
 
+size_t RecordStore::insertionIndex(std::span<const Record> records, uint32_t score, size_t maxRecords) {
+    // 1845 scans upward from slot seven and stops at the last equal score.
+    size_t position = std::min(records.size(), maxRecords);
+    while (position > 0 && scoreLess(records[position - 1].score, score)) --position;
+    return position;
+}
+
 bool RecordStore::insertRecordWithAdjacent(std::vector<Record>& records, Record record,
                                          size_t maxRecords, RecordAdjacentMemory* adjacent) {
     std::vector<Record> before = records;
-    size_t position = std::min(records.size(), maxRecords);
-    while (position > 0 && scoreLess(records[position - 1].score, record.score)) --position;
+    const auto position = insertionIndex(records, record.score, maxRecords);
     if (position == maxRecords) {
         if (adjacent && maxRecords == 7) adjacent->retainRankEight(record);
         return false;
@@ -71,8 +77,10 @@ bool RecordStore::startNextPendingRecord() {
     return false;
 }
 
-void RecordStore::appendNameCharacter(char character) {
-    if (character != '\0' && pending_.name.size() < 8) pending_.name.push_back(character);
+bool RecordStore::appendNameCharacter(char character) {
+    if (character == '\0' || pending_.name.size() >= 8) return false;
+    pending_.name.push_back(character);
+    return true;
 }
 void RecordStore::eraseNameCharacter() { if (!pending_.name.empty()) pending_.name.pop_back(); }
 

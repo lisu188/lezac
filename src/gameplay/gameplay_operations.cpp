@@ -39,8 +39,7 @@ void loadLevelEntities(GameplayFixture& game) {
 } // namespace
 
 void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
-        levelFlow_.restoreIntro({});
-        levelFlow_.restoreOutro({});
+        levelFlow_.reset();
         ++levelResetGeneration_;
         // FreeMem leaves the previous map's rounded size in its alignment gap.
         // The word plane is freed first, so both frees retract the heap top.
@@ -172,7 +171,8 @@ void GameplayOperations::beginLevelForPlay(int index) {
         requestSoundCursor(kLevelIntroSoundCursor, kLevelIntroSoundPriority);
         actorSlots_.setSpriteBankTag(1);
         LevelIntroPattern pattern = makeLevelIntroPattern();
-        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds());
+        levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(),
+                              ui_.snapshot().italian, ui_.levelTypingDelay());
         if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
         if (!levelFlow_.interactiveEnabled()) finishLevelIntro();
     }
@@ -199,10 +199,6 @@ void GameplayOperations::finishLevelIntro() {
         noActivePlayerTicks_ = fallback;
         player_.animation = ActorAnimation::initialize(2, 9, 1, 1);
         buildBackdropBuffer();
-    }
-
-size_t GameplayOperations::visibleLevelIntroCharacters(uint32_t now) const {
-        return levelFlow_.visibleLevelIntroCharacters(now);
     }
 
 void GameplayOperations::updateLevelIntro(uint32_t now) {
@@ -289,8 +285,14 @@ UiActions GameplayOperations::uiActions() {
             [this] {
                 presentation_.setPalette(assets_.palette());
                 endScreenPattern_ = makeLevelIntroPattern();
+                if (levelFlow_.interactiveEnabled()) {
+                    const auto& pending = recordStore_.pending();
+                    levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::recordPromptLines(
+                        pending.player, pending.score, recordStore_.records(), ui_.levelTypingDelay()));
+                }
             },
             [this] { return remainingPlayerCount() == 1; },
+            [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
     }
 
@@ -309,6 +311,9 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
             return;
         }
         const uint32_t now = presentationMilliseconds();
+        const auto& state = ui_.snapshot();
+        if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
+                           state.page == MenuPage::NameEntry) && levelFlow_.skipEndLine(now)) return;
         const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
                               !ui_.mainMenuProgress(now).waitingForKey;
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
@@ -321,6 +326,16 @@ void GameplayOperations::tryActivePlayerFireAt(const Player& player, int x, int 
         launch.x = static_cast<float>(x);
         launch.y = static_cast<float>(y);
         placeBombAt(launch, playerIndex == 2 ? bombInventory2_ : bombInventory_, playerIndex);
+    }
+
+void GameplayOperations::startFrameClock() {
+        fixture_.frameClock_ = {.previous = services_.readDosClock()};
+    }
+
+void GameplayOperations::startFrameClock(const core::StartupCalibration& calibration) {
+        ui_.setTypingDelay(ui::TypingDelay{calibration.words.characterDelay});
+        fixture_.frameClock_ = {.previous = calibration.previous, .delay = calibration.words.auxiliaryDelay,
+                                .step = calibration.words.minimumWord};
     }
 
 void GameplayOperations::startClockedSound() {
@@ -552,6 +567,10 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
             return;
         }
         ++logicTick_;
+        // 7903..79DC precedes the HUD, which may reuse DS:2074 on this same frame.
+        if (core::framePacingSampleDue(static_cast<uint16_t>(logicTick_))) {
+            sound_.writeSharedCursor(fixture_.frameClock_.sample(services_.readDosClock()));
+        }
         prepareHudObjectives();
         if (gameplayPresentation_) gameplayPresentation_();
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
@@ -717,7 +736,7 @@ void GameplayOperations::updateLaunchPadMarkers(uint64_t onlyOrder ) {
             launchPadMarkers_.end());
     }
 
-std::vector<OutroLine> GameplayOperations::levelOutroLines() const {
+std::vector<TypingLine> GameplayOperations::levelOutroLines() const {
         return levelFlow_.levelOutroLines(ui_.snapshot().italian);
     }
 
@@ -726,10 +745,14 @@ std::vector<OutroSegment> GameplayOperations::levelOutroSchedule() const {
     }
 
 void GameplayOperations::beginLevelOutro() {
+        // The last HUD pass advances the reels after the world is presented.
+        // Preserve those digit writes under the result text without another actor draw.
+        gameRenderer_.drawResultScores(hudView(), presentation_.hudColumnReady());
         presentation_.freezeOutroBackdrop(canvas_);
         levelFlow_.beginOutro(presentationMilliseconds(), destroyed_,
             {{!playerDead_ || lives_ >= 0, playerCount_ > 1 && (!player2Dead_ || lives2_ >= 0)}},
-            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores());
+            {{bombInventory_.counts, bombInventory2_.counts}}, {{score_, score2_}}, presentation_.hudScores(),
+                              ui_.levelTypingDelay());
     }
 
 void GameplayOperations::updateLevelOutro(uint32_t now) {
@@ -2429,6 +2452,8 @@ void GameplayOperations::finalizePendingLifeLoss(bool& dead, int& lives, int& ti
         --lives;  // The original reserve byte marks out at FF, not at zero.
         actorSlots_.setPlayerReserve(startMarker - 1, static_cast<uint8_t>(lives));
         if (lives < 0) {
+            auto& delay = fixture_.frameClock_.delay;
+            delay = static_cast<uint16_t>(delay + 6u); // 7CC7: reserve underflow, independent of 78CA.
             dead = true;
             timer = 0;
             state2VisualCursorFor(startMarker).active = false;
@@ -2597,12 +2622,23 @@ void GameplayOperations::abortRun() {
         // The next beginLevelForPlay owns freeing and replacing that allocation.
         actions.resetAfterEndRun = [] {};
         ui_.beginEndRun(EndReason::GameOver, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                EndReason::GameOver, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::beginEndRun(EndReason reason) {
         actorSlots_.setSpriteBankTag(1);
-        if (reason == EndReason::GameOver) endScreenPattern_ = makeLevelIntroPattern();
-        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, uiActions());
+        endScreenPattern_ = makeLevelIntroPattern();
+        const bool victory = reason == EndReason::CompletedGame && levelFlow_.interactiveEnabled();
+        auto actions = uiActions();
+        // 2051 advances the level byte past seven, but 829B branches to the
+        // ending instead of loading another map. Keep the last valid map index.
+        if (victory) actions.resetAfterEndRun = [] {};
+        ui_.beginEndRun(reason, levelIndex_, playerCount_, score_, score2_, recordStore_, actions);
+        if (levelFlow_.interactiveEnabled())
+            levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::endRunLines(
+                reason, ui_.snapshot().italian, {score_, score2_}, ui_.levelTypingDelay()));
     }
 
 void GameplayOperations::finalizePendingRecord() {
@@ -3896,7 +3932,11 @@ void GameplayOperations::initializeGameplayView() {
 void GameplayOperations::buildBackdropBuffer() {
         if (playfieldConfiguredCount_ != playerCount_) initializeGameplayView();
         lezac::core::TurboRandom random(randomSeed_);
-        presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        const auto skyline = presentation_.buildBackdropBufferForPitch(viewportLayout_.pitch, random);
+        // 7806/7829: the last building aliases the previous clock's seconds
+        // and minutes, leaving the hundredths byte from the previous sample.
+        fixture_.frameClock_.previous.minute = skyline.top;
+        fixture_.frameClock_.previous.second = skyline.left;
         randomSeed_ = random.seed();
     }
 
@@ -3933,9 +3973,11 @@ lezac::rendering::HudView GameplayOperations::hudView() const {
     }
 
 lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
-        const auto progress = ui_.mainMenuProgress(presentationMilliseconds());
+        const auto now = presentationMilliseconds();
+        const auto progress = ui_.mainMenuProgress(now);
         return {ui_.snapshot().page, ui_.snapshot().italian, recordStore_.records(), recordStore_.pending().player, recordStore_.pending().score,
-                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}}, progress.fade, progress.steps, endScreenPattern_};
+                recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}},
+                progress.fade, progress.steps, endScreenPattern_, levelFlow_.endTextElapsed(now), ui_.levelTypingDelay()};
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)

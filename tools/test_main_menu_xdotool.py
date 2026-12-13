@@ -203,7 +203,10 @@ def main():
                 time.sleep(.15)
                 key("Escape")
                 time.sleep(.12)
-                key("Return")
+                # Game Over and the score heading each consume a typing skip.
+                for _ in range(3):
+                    key("Return")
+                    time.sleep(.2)
                 _, frame = wait_frame(["italian-full"], 3)
                 capture(name + "-game-return-menu", frame)
                 time.sleep(.15)

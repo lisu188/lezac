@@ -3,6 +3,7 @@
 #include "ui/models.hpp"
 #include "ui/record_adjacent_memory.hpp"
 #include "resources/records.hpp"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,9 +28,11 @@ public:
     void clearPendingRecord();
     void clearQueue();
     bool startNextPendingRecord();
-    void appendNameCharacter(char character);
+    bool appendNameCharacter(char character);
     void eraseNameCharacter();
     CommitResult finalizePendingRecord();
+    static size_t insertionIndex(std::span<const resources::Record> records, uint32_t score,
+                                 size_t maxRecords = 7);
     static bool insertRecord(std::vector<resources::Record>& records,
                              resources::Record record, size_t maxRecords = 7);
 private:

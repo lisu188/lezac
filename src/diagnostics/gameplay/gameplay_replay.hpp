@@ -194,6 +194,7 @@ public:
     using GameplayOperations::spawnPortalMarker;
     using GameplayOperations::spawnTransientActor;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::state2EffectEntryFor;
     using GameplayOperations::state2VisualCursorFor;
@@ -239,7 +240,6 @@ public:
     using GameplayOperations::updateWaitingPlayerPlacement;
     using GameplayOperations::updateWeaponSwitch;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::wordAt;
     using GameplayOperations::wordRef;
     using GameplayOperations::worldRenderView;

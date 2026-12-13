@@ -97,8 +97,10 @@ def main():
                     captures.append((f"p{player}_jump", rows[-1]["file"]))
                     print(f"key_ownership_live_case=ok name=p{player}_jump ticks={len(rows)}", flush=True)
                 subprocess.run(["xdotool", "keyup", *KEYS], check=True, env=env)
-                # Acknowledge Game Over, skip the menu fade/text, then use a fresh exit key.
-                subprocess.run(["xdotool", "key", "--delay", "100", "Escape", "Return", "Escape", "Escape", "Escape"], check=True, env=env)
+                # Skip each end line separately, acknowledge, then exit the settled title.
+                for key in ("Escape", "Return", "Return", "Return", "Escape"):
+                    subprocess.run(["xdotool", "key", key], check=True, env=env, timeout=5)
+                    time.sleep(.2)
                 if child.wait(timeout=10) != 0:
                     raise RuntimeError((path / "process.log").read_text())
             finally:

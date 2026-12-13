@@ -33,6 +33,7 @@
 #include <chrono>
 #include "app/sdl_runtime.hpp"
 #include "app/startup_clock.hpp"
+#include "core/crt_startup_profile.hpp"
 #include "app/governed_loop.hpp"
 #include "rendering/canvas.hpp"
 #include "rendering/color.hpp"
@@ -159,6 +160,7 @@ class App {
                 debugFragmentObserver_,
                 [this] { return presentationMilliseconds(); }, [this] { return soundTime(); },
                 [this] { flushBufferedMenuKeys(); },
+                [this] { return readGameplayClock(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
                 debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugDamageLaneObserver_};
@@ -435,6 +437,7 @@ public:
         try {
             load();
             initSdl();
+            startFrameClock();
             startClockedSound();
             resetLevel(0);
             if (captureFragments) {
@@ -496,7 +499,7 @@ public:
                     if (!levelFlow_.intro().active)
                         throw std::runtime_error("original replay prelude did not reach the intro");
                     // Original captures wait for the full caption before their tick-3 acknowledgement.
-                    const uint32_t duration = static_cast<uint32_t>(levelIntroCaption(levelFlow_.intro().levelIndex).size()) * kLevelIntroCharacterDelayMs;
+                    const uint32_t duration = levelFlow_.intro().caption.durationMs();
                     const uint32_t elapsed = presentationMilliseconds() - levelFlow_.intro().startedAt;
                     if (elapsed < duration) replayPresentationOffset_ += duration - elapsed;
                 }
@@ -666,7 +669,8 @@ public:
     // second copy of it that could drift out of agreement.
     template <typename StopFn, typename ReadyFn>
     long runInteractive(StopFn stop, ReadyFn onReady,
-                        const std::function<uint32_t()>& readStartupClock = lezac::app::sampleStartupRandomSeed) {
+                        const std::function<uint32_t()>& readStartupClock = lezac::app::sampleStartupRandomSeed,
+                        const std::function<lezac::core::DosTimeFields()>& bootTime = lezac::app::sampleLocalDosTime) {
         const bool diagnostic = diagnosticMode_;
         const bool previousObservation = observeLiveDiagnostics_;
         struct RestoreMode {
@@ -678,10 +682,12 @@ public:
         diagnosticMode_ = false;
         observeLiveDiagnostics_ = diagnostic;
         if (diagnostic) gameplay_.configureDiagnosticActorSeeds(gameplayReplay_.fixture().legacyActorSeedsEnabled_);
+        const auto calibration = lezac::core::runStartupCalibration(bootTime());
         // Original 25B1 seeds once before the menu; no city draws precede play.
         load(false);
         withGameplay([&](auto& game) { game.setRandomSeed(readStartupClock()); });
         initSdl();
+        startFrameClock(calibration);
         startClockedSound();
         // Original startup leaves map pointers empty until play is selected.
         resetLevel(0, false);
@@ -2143,7 +2149,8 @@ public:
             if (animation(p, 22).packed() != deathAnimation || animation(p, 29).packed() != player_.animationBackup.packed()) fail("boundary animation");
             ++boundaryCounts[phase];
             if (std::string(phase) == "intro_wait" && !outDir.empty()) {
-                gameRenderer_.drawLevelIntro(levelFlow_.intro().levelIndex, levelFlow_.intro().pattern, levelIntroCaption(levelFlow_.intro().levelIndex).size());
+                const auto& intro = levelFlow_.intro();
+                gameRenderer_.drawLevelIntro(intro.pattern, intro.caption, intro.caption.stepCount());
                 writeArgbPpm(joinPath(outDir, name + "_intro.ppm"), fb_, kScreenW, kScreenH);
             }
         };
@@ -10596,8 +10603,12 @@ public:
         for (int scenario = 0; scenario < 3; ++scenario) {
             const int count = scenario == 0 ? 1 : 2;
             if (ui_.snapshot().page == MenuPage::GameOver) {
+                // This diagnostic restarts after the end-page typing has settled.
+                replayTime_ = std::chrono::milliseconds{presentationMilliseconds() + 10000u};
+                replayClockEnabled_ = true;
                 pushKeyDown(SDLK_RETURN);
                 processEvents(running);
+                replayClockEnabled_ = false;
             }
             pushKeyDown(count == 1 ? SDLK_1 : SDLK_2);
             processEvents(running);
@@ -15164,6 +15175,93 @@ public:
         if (ui_.snapshot().menu || !levelFlow_.intro().active || playerCount_ != 1)
             throw std::runtime_error("queued typing skip lost still-held Alt accumulation");
         levelFlow_.restoreIntro({});
+        // Exercise SDL filtering, not just the domain-key dispatcher. Holding
+        // Return must be able to skip later lines and then acknowledge the page.
+        ui_.setItalian(true);
+        uiActions().clearScores();
+        lezac::resources::Record cutoff{};
+        cutoff.score = 1;
+        recordStore_.replaceRecords(std::vector<lezac::resources::Record>(7, cutoff));
+        const auto delay = ui_.levelTypingDelay().ms();
+        int ignoredModifiers = 0;
+        int repeatedSkips = 0;
+        int acknowledgements = 0;
+        for (const auto reason : {EndReason::GameOver, EndReason::CompletedGame}) {
+            const bool victory = reason == EndReason::CompletedGame;
+            const auto page = victory ? MenuPage::CompletedGame : MenuPage::GameOver;
+            beginEndRun(reason);
+            for (const auto key : {SDLK_LSHIFT, SDLK_RCTRL, SDLK_CAPSLOCK, SDLK_LGUI}) {
+                pushKeyDown(key);
+                pushKeyDown(key, true);
+            }
+            processEvents(running);
+            replayTime_ += std::chrono::milliseconds{delay};
+            if (levelFlow_.endTextElapsed(presentationMilliseconds()) == delay) ++ignoredModifiers;
+
+            beginEndRun(reason);
+            pushKeyDown(SDLK_RETURN);
+            processEvents(running);
+            replayTime_ += std::chrono::milliseconds{delay};
+            const uint32_t first = victory ? 18u : 14u;
+            if (levelFlow_.endTextElapsed(presentationMilliseconds()) != first * delay)
+                throw std::runtime_error("initial end-page Return did not skip just one line");
+            // Later repeats arrive after the initial skip, while the next
+            // line is still typing. Check each resulting boundary separately.
+            const auto repeat = [&](uint32_t expectedSteps) {
+                replayTime_ += std::chrono::milliseconds{5 * delay};
+                pushKeyDown(SDLK_RETURN, true);
+                processEvents(running);
+                replayTime_ += std::chrono::milliseconds{delay};
+                if (ui_.snapshot().page == page &&
+                    levelFlow_.endTextElapsed(presentationMilliseconds()) == expectedSteps * delay)
+                    ++repeatedSkips;
+            };
+            if (victory) repeat(46);
+            repeat(victory ? 67u : 35u);
+            inspectRenderedFrame(victory ? "buffered-victory" : "buffered-game-over");
+            pushKeyDown(SDLK_RETURN, true);
+            processEvents(running);
+            if (running && ui_.snapshot().page == MenuPage::Main &&
+                !levelFlow_.endTextElapsed(presentationMilliseconds())) ++acknowledgements;
+        }
+        if (ignoredModifiers != 2 || repeatedSkips != 3 || acknowledgements != 2)
+            throw std::runtime_error("end-page SDL modifiers ignored=" + std::to_string(ignoredModifiers) +
+                " repeated skips=" + std::to_string(repeatedSkips) +
+                " acknowledgements=" + std::to_string(acknowledgements));
+        // A held Return skips each prompt line, but cannot commit the empty field.
+        recordStore_.replaceRecords(std::vector<lezac::resources::Record>(7));
+        recordStore_.setPath("");
+        beginEndRun(EndReason::GameOver);
+        replayTime_ += std::chrono::milliseconds{35 * delay};
+        pushKeyDown(SDLK_RETURN);
+        processEvents(running);
+        pushKeyDown(SDLK_LSHIFT);
+        processEvents(running);
+        replayTime_ += std::chrono::milliseconds{delay};
+        if (levelFlow_.endTextElapsed(presentationMilliseconds()) != delay)
+            throw std::runtime_error("modifier advanced the name prompt");
+        for (const auto end : {16u, 44u, 64u, 91u}) {
+            pushKeyDown(SDLK_RETURN, true);
+            processEvents(running);
+            replayTime_ += std::chrono::milliseconds{delay};
+            if (ui_.snapshot().page != MenuPage::NameEntry ||
+                levelFlow_.endTextElapsed(presentationMilliseconds()) != end * delay)
+                throw std::runtime_error("repeated Return missed a name prompt line");
+        }
+        pushKeyDown(SDLK_RETURN, true);
+        processEvents(running);
+        sound_.setRequestAttemptCounting(true);
+        sound_.clearRequestAttemptCount();
+        for (int i = 0; i < 9; ++i) pushKeyDown(SDLK_a, true);
+        processEvents(running);
+        if (!running || recordStore_.pending().player != 1 || recordStore_.pending().name != "aaaaaaaa" ||
+            sound_.requestAttemptCount() != 8 || sound_.requestCursor() != 0 || sound_.requestSelector() != 9)
+            throw std::runtime_error("record field repeat, capacity or character sound differs");
+        sound_.setRequestAttemptCounting(false);
+        inspectRenderedFrame("buffered-name-entry");
+        recordStore_.clearPendingRecord();
+        recordStore_.clearQueue();
+        ui_.setPage(MenuPage::Main);
         ui_.setMenu(true);
         ui_.beginMainMenu(0);
         pushKeyDown(SDLK_ESCAPE, true);
@@ -15176,7 +15274,8 @@ public:
         replayClockEnabled_ = false;
         std::cout << "buffered_menu_repeat=ok players=2 consumed_menu_skip=1 consumed_intro_skip=1 later_repeat_ack=1"
                   << " modifiers_ignored=1 gameplay_commands_unchanged=1 escape_repeat=1 frame_inspection=1"
-                  << " queued_alt_release_consumed=1 pending_alt_preserved=1\n";
+                  << " queued_alt_release_consumed=1 pending_alt_preserved=1 end_modifiers=2 end_repeats=3 end_acknowledgements=2"
+                  << " prompt_skips=4 field_bounds=1\n";
     }
 
     void debugHeldFireLive(const std::string& outDir, SDL_Keycode observedKey = SDLK_n) {
@@ -28021,7 +28120,7 @@ public:
     }
 
     void debugStartupRng(const std::string& outDir, uint16_t cx, uint16_t dx, bool naturalClock,
-                         bool captureMapMemory = false) {
+                         bool captureMapMemory = false, std::optional<uint32_t> bootSeconds = std::nullopt) {
         if (std::filesystem::exists(outDir)) throw std::runtime_error("startup RNG output already exists");
         std::filesystem::create_directories(outDir);
         uint32_t sampledSeed = 0;
@@ -28035,7 +28134,25 @@ public:
             ++clockCalls;
             sampledSeed = naturalClock ? lezac::app::sampleStartupRandomSeed() : uint32_t(cx) | (uint32_t(dx) << 16);
             return sampledSeed;
+        }, [&] {
+            if (!bootSeconds) return lezac::app::sampleLocalDosTime();
+            const uint32_t t = *bootSeconds;
+            return lezac::core::DosTimeFields{static_cast<uint8_t>(t / 3600u),
+                static_cast<uint8_t>(t / 60u % 60u), static_cast<uint8_t>(t % 60u), 0};
         });
+        if (bootSeconds) {
+            const auto& clock = gameplayReplay_.fixture().frameClock_;
+            const auto& state = ui_.snapshot();
+            const uint32_t textStart = state.mainMenu.startedAt + state.mainMenu.fadeEnd;
+            const auto delay = ui_.levelTypingDelay().ms();
+            if (!state.calibratedDelay || ui_.mainMenuProgress(textStart + delay - 1).steps != 1 ||
+                ui_.mainMenuProgress(textStart + delay).steps != 2)
+                throw std::runtime_error("startup menu typing delay differs");
+            std::cout << "startup_calibration=ok delay=" << delay << " auxiliary=" << clock.delay
+                      << " minimum=" << clock.step << " minute=" << unsigned(clock.previous.minute)
+                      << " second=" << unsigned(clock.previous.second)
+                      << " hundredth=" << unsigned(clock.previous.hundredth) << '\n';
+        }
         auto dumpMapMemory = [&](const char* name) {
             if (!captureMapMemory) return;
             if (!mapPlaneMemory_.hasLevelAllocation())
@@ -28064,6 +28181,19 @@ public:
         onKey(SDLK_1, running);
         dumpMapMemory("map-intro.bin");
         const uint32_t introSeed = randomSeed_;
+        if (bootSeconds) {
+            // Fixed observation times straddle the tenth advance for both
+            // direct startup profiles. Keep the rendering clock independent.
+            for (const uint32_t elapsed : {809u, 810u, 819u, 820u}) {
+                replayTime_ = std::chrono::milliseconds{elapsed};
+                draw();
+                writeArgbPpm(joinPath(outDir, "typing-" + std::to_string(elapsed) + ".ppm"),
+                             fb_, kScreenW, kScreenH);
+            }
+            const auto end = levelFlow_.intro().caption.durationMs();
+            if (levelFlow_.introWaitingForKey(end - 1) || !levelFlow_.introWaitingForKey(end))
+                throw std::runtime_error("startup intro wait boundary differs");
+        }
         replayTime_ = std::chrono::milliseconds{4000};
         draw();
         writeArgbPpm(joinPath(outDir, "intro.ppm"), fb_, kScreenW, kScreenH);
@@ -28120,6 +28250,7 @@ public:
                 throw std::runtime_error("gameplay Escape skipped Game Over");
             if (randomSeed_ != expectedRandom.seed())
                 throw std::runtime_error("Game Over did not consume eight shared RNG draws");
+            replayTime_ += std::chrono::milliseconds{4000}; // Wait for both zero-score lines before acknowledgement.
             capture("game-over-" + std::to_string(cycle));
             draw();
             if (randomSeed_ != expectedRandom.seed())
@@ -28166,10 +28297,10 @@ public:
         }
 
         const LevelIntroPattern fixture = capturedLevelIntroPattern();
-        const std::string level1Caption = levelIntroCaption(0);
+        const auto level1Caption = levelIntroCaption(0, true);
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
-        gameRenderer_.drawLevelIntro(0, fixture, level1Caption.size());
+        gameRenderer_.drawLevelIntro(fixture, level1Caption, level1Caption.stepCount());
         FrameInspection exactFrame;
         const uint32_t first = fb_.front();
         exactFrame.hash = 1469598103934665603ull;
@@ -28202,7 +28333,8 @@ public:
         }
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
-        gameRenderer_.drawLevelIntro(2, fixture, levelIntroCaption(2).size());
+        const auto level3Caption = levelIntroCaption(2, true);
+        gameRenderer_.drawLevelIntro(fixture, level3Caption, level3Caption.stepCount());
         if (!frameInspector_.regionChanged(level1Pixels, 16, 93, 282, 9)) {
             throw std::runtime_error("level intro caption did not change with level");
         }
@@ -28258,7 +28390,7 @@ public:
         pushKeyDown(SDLK_1);
         processEvents(running);
         if (!levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 0 ||
-            visibleLevelIntroCharacters(levelFlow_.intro().startedAt) != 1) {
+            levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt) != 1) {
             throw std::runtime_error("interactive menu start did not begin level intro");
         }
         requireInventory(BombInventory{}.counts, BombInventory{}.counts);
@@ -28270,12 +28402,11 @@ public:
         if (logicTick_ != logicBefore) {
             throw std::runtime_error("gameplay advanced while level intro was active");
         }
-        const uint32_t duration =
-            static_cast<uint32_t>(level1Caption.size()) * kLevelIntroCharacterDelayMs;
+        const uint32_t duration = level1Caption.durationMs();
         updateLevelIntro(levelFlow_.intro().startedAt + duration - 1);
         if (!levelFlow_.intro().active ||
-            visibleLevelIntroCharacters(levelFlow_.intro().startedAt + duration - 1) !=
-                level1Caption.size()) {
+            levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt + duration - 1) !=
+                level1Caption.stepCount() || levelFlow_.introWaitingForKey(levelFlow_.intro().startedAt + duration - 1)) {
             throw std::runtime_error("level intro reveal timing ended early");
         }
         updateLevelIntro(levelFlow_.intro().startedAt + duration);
@@ -28875,6 +29006,14 @@ private:
         return replayClockEnabled_ ? replayMilliseconds() + replayPresentationOffset_ : SDL_GetTicks();
     }
 
+    lezac::core::DosClockSample readGameplayClock() const {
+        if (!replayClockEnabled_) return lezac::app::sampleLocalDosTime().gameClockSample();
+        const auto hundredths = presentationMilliseconds() / 10u;
+        return {static_cast<uint8_t>(hundredths / 6000u % 60u),
+                static_cast<uint8_t>(hundredths / 100u % 60u),
+                static_cast<uint8_t>(hundredths % 100u)};
+    }
+
     std::string level1TraceState() const {
         namespace trace = lezac::diagnostics::level1;
         using trace::numbers;
@@ -29270,7 +29409,11 @@ void initSdl() {
     }
 
     bool usesBufferedMenuInput() const {
-        return (ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main) || levelFlow_.intro().active;
+        const auto& state = ui_.snapshot();
+        return levelFlow_.intro().active ||
+               (state.menu && (state.page == MenuPage::Main || state.page == MenuPage::GameOver ||
+                               state.page == MenuPage::CompletedGame ||
+                               (state.page == MenuPage::NameEntry && levelFlow_.endTextTyping(presentationMilliseconds()))));
     }
 
     void flushBufferedMenuKeys() {
@@ -29316,7 +29459,6 @@ void initSdl() {
 
     void finishLevelIntro() { return withGameplay([&](auto& game) -> decltype(auto) { return game.finishLevelIntro(); }); }
 
-    size_t visibleLevelIntroCharacters(uint32_t now) const { return withGameplay([&](auto& game) -> decltype(auto) { return game.visibleLevelIntroCharacters(now); }); }
 
     void updateLevelIntro(uint32_t now) { return withGameplay([&](auto& game) -> decltype(auto) { return game.updateLevelIntro(now); }); }
 
@@ -29340,8 +29482,9 @@ void initSdl() {
 
     void onKey(SDL_Keycode key, bool& running, uint16_t modifiers = KMOD_NONE) {
         const auto character = inputMapper_.bufferedMenuKeyDown(key, modifiers);
-        if (usesBufferedMenuInput() && !character) return;
-        onUiKey(usesBufferedMenuInput() ? *character : InputMapper::key(key), running);
+        const bool buffered = usesBufferedMenuInput();
+        if (buffered && !character) return;
+        onUiKey(buffered ? *character : InputMapper::key(key), running);
     }
 
     void onUiKey(Key domainKey, bool& running) { return withGameplay([&](auto& game) -> decltype(auto) { return game.onUiKey(domainKey, running); }); }
@@ -29364,6 +29507,9 @@ void initSdl() {
         return UiController::recordCharForKey(InputMapper::key(key));
     }
 
+
+    void startFrameClock() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startFrameClock(); }); }
+    void startFrameClock(const lezac::core::StartupCalibration& calibration) { return withGameplay([&](auto& game) -> decltype(auto) { return game.startFrameClock(calibration); }); }
 
     void startClockedSound() { return withGameplay([&](auto& game) -> decltype(auto) { return game.startClockedSound(); }); }
 
@@ -29490,7 +29636,7 @@ void initSdl() {
     // as ':' through the original glyph set. English variants from the
     // language table at file 0xCB1A/0xCA1A/0xC91A ("bomba bonus" is an inline
     // code constant shared by both languages).
-    std::vector<OutroLine> levelOutroLines() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.levelOutroLines(); }); }
+    std::vector<TypingLine> levelOutroLines() const { return withGameplay([&](auto& game) -> decltype(auto) { return game.levelOutroLines(); }); }
 
     // Sequential phase boundaries in ms since the outro started: an initial
     // 500ms pause, each line typed at the original 81ms/char, and after each
@@ -30272,8 +30418,8 @@ void initSdl() {
 
     void draw() {
         if (levelFlow_.intro().active) {
-            gameRenderer_.drawLevelIntro(levelFlow_.intro().levelIndex, levelFlow_.intro().pattern,
-                           visibleLevelIntroCharacters(presentationMilliseconds()));
+            const auto& intro = levelFlow_.intro();
+            gameRenderer_.drawLevelIntro(intro.pattern, intro.caption, intro.typingSteps(presentationMilliseconds()));
         } else if (ui_.snapshot().menu) gameRenderer_.drawMenu(menuRenderView());
         else drawGame();
         display_.present(canvas_);
@@ -31199,14 +31345,16 @@ int lezac::app::runApplication(int argc, char** argv) {
             app.debugAbortMapMemory(argv[2]);
             return 0;
         }
-        if ((argc == 3 || argc == 5) && (std::string(argv[1]) == "--debug-startup-rng" ||
-                                      std::string(argv[1]) == "--debug-startup-map-memory")) {
-            const uint16_t cx = argc == 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[3], 65535)) : 0;
-            const uint16_t dx = argc == 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[4], 65535)) : 0;
-            if (argc == 5 && ((cx >> 8) >= 24 || (cx & 255) >= 60 || (dx >> 8) >= 60 || (dx & 255) >= 100))
+        if (((argc == 3 || argc == 5 || argc == 6) && std::string(argv[1]) == "--debug-startup-rng") ||
+            ((argc == 3 || argc == 5) && std::string(argv[1]) == "--debug-startup-map-memory")) {
+            const uint16_t cx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[3], 65535)) : 0;
+            const uint16_t dx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[4], 65535)) : 0;
+            if (argc >= 5 && ((cx >> 8) >= 24 || (cx & 255) >= 60 || (dx >> 8) >= 60 || (dx & 255) >= 100))
                 throw std::runtime_error("startup RNG clock fields out of range");
+            std::optional<uint32_t> bootSeconds;
+            if (argc == 6) bootSeconds = lezac::diagnostics::level1::decimal(argv[5], 86399);
             app.debugStartupRng(argv[2], cx, dx, argc == 3,
-                                std::string(argv[1]) == "--debug-startup-map-memory");
+                                std::string(argv[1]) == "--debug-startup-map-memory", bootSeconds);
             return 0;
         }
         if (argc > 3 && std::string(argv[1]) == "--export-level-world") {

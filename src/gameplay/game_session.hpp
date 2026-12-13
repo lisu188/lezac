@@ -74,6 +74,7 @@ public:
     using GameplayOperations::scoreQualifies;
     using GameplayOperations::serviceSoundClock;
     using GameplayOperations::startClockedSound;
+    using GameplayOperations::startFrameClock;
     using GameplayOperations::startNextPendingRecord;
     using GameplayOperations::uiActions;
     using GameplayOperations::updateHudScore;
@@ -81,7 +82,6 @@ public:
     using GameplayOperations::updateLevelIntro;
     using GameplayOperations::updateLevelOutro;
     using GameplayOperations::updateWithControls;
-    using GameplayOperations::visibleLevelIntroCharacters;
     using GameplayOperations::worldRenderView;
     using GameplayOperations::writeViewportDestinations;
 private:

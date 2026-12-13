@@ -22,6 +22,7 @@ struct UiActions {
     std::function<void()> prepareRecordsPage;
     std::function<void()> prepareNameEntryPage;
     std::function<bool()> canAdjustViewWidth;
+    std::function<void(uint8_t)> recordCharacterSound{};
 };
 
 class UiController {
@@ -34,8 +35,13 @@ public:
     void setShowBackground(bool value) { state_.showBackground = value; }
     void setItalian(bool value) { state_.italian = value; }
     void beginMainMenu(uint32_t now) { state_.mainMenu = {true, now, kMainMenuFadeDurationMs, false}; }
+    void setTypingDelay(TypingDelay delay) { state_.calibratedDelay = delay; }
+    TypingDelay levelTypingDelay() const {
+        return state_.calibratedDelay.value_or(TypingDelay{kLevelIntroCharacterDelayMs});
+    }
     MainMenuProgress mainMenuProgress(uint32_t now) const {
-        return ui::mainMenuProgress(state_.mainMenu, now, state_.italian);
+        return ui::mainMenuProgress(state_.mainMenu, now, state_.italian,
+                                    state_.calibratedDelay.value_or(TypingDelay{kMainMenuCharacterDelayMs}));
     }
     void onKey(Key key, bool& running, int levelIndex, int playerCount,
                RecordStore& records, const UiActions& actions, uint32_t now = 0);

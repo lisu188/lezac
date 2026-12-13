@@ -141,6 +141,10 @@ private:
         auto& r = state_.registers;
         if (state_.biosWrapper && r.cs == state_.biosSegment) {
             switch (r.ip) {
+            // The pinned BIOS INT 1Ch callback is still installed before
+            // LEZAC hooks it. The callback and its IRET are two dispatches.
+            case 0x1260: r.ip = 0x1264; return;
+            case 0x1264: iret(bus); return;
             case 0xfea5: {
                 bus.writeDword(0x40, 0x6c, bus.readDword(0x40, 0x6c) + uint32_t{1});
                 const auto motor = bus.readByte(0x40, 0x40);

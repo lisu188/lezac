@@ -42,7 +42,7 @@ void PresentationState::buildBackdropBuffer(int playerCount, core::TurboRandom& 
     buildBackdropBufferForPitch(playerCount > 1 ? 160 : 320, random);
 }
 
-void PresentationState::buildBackdropBufferForPitch(int pitch, core::TurboRandom& random) {
+PresentationState::SkylinePosition PresentationState::buildBackdropBufferForPitch(int pitch, core::TurboRandom& random) {
     initializeBackdropBufferForPitch(pitch);
     // City skyline: the original generates ten buildings from the live
     // Turbo Pascal RNG on each game start (file 0x7f64). Building 1 is
@@ -57,6 +57,7 @@ void PresentationState::buildBackdropBufferForPitch(int pitch, core::TurboRandom
         size_t n = static_cast<size_t>(r) * backdropPitch_ + static_cast<size_t>(c);
         if (n < backdropBuffer_.size()) backdropBuffer_[n] = v;
     };
+    SkylinePosition last{};
     for (int b = 1; b <= 10; ++b) {
         int left = random.range(0, 120);
         int width = random.range(0, 20);
@@ -67,6 +68,7 @@ void PresentationState::buildBackdropBufferForPitch(int pitch, core::TurboRandom
             right = 160;
             top = 130;
         }
+        last = {static_cast<uint8_t>(top), static_cast<uint8_t>(left)};
         for (int r = top; r <= 160; ++r) {
             for (int c = left; c <= right; ++c) put(r, c, 176);
         }
@@ -79,6 +81,7 @@ void PresentationState::buildBackdropBufferForPitch(int pitch, core::TurboRandom
             put(sr, sc, 22);
         }
     }
+    return last;
 }
 
 // Palette lookup for backdrop bytes: DAC 176..214 use the driver's

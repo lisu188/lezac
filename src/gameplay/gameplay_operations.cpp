@@ -1,5 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
-#include "gameplay/explosion_profile.hpp"
+#include "gameplay/flame_pattern.hpp"
 
 namespace lezac::gameplay::detail {
 namespace {
@@ -455,13 +455,11 @@ uint8_t GameplayOperations::explosionDispatcherState(int visualSelector) const {
     }
 
 int GameplayOperations::explosionEffectTicks(int visualType) const {
-        const auto* profile = explosionProfile(visualType);
-        return (profile ? *profile : kExplosionProfiles.front()).ticks;
+        return FlamePattern::forSelector(visualType).lifetime;
     }
 
 uint8_t GameplayOperations::explosionVariantByte(int visualType) const {
-        const auto* profile = explosionProfile(visualType);
-        return (profile ? *profile : kExplosionProfiles.front()).variant;
+        return FlamePattern::forSelector(visualType).initialVariant;
     }
 
 uint16_t GameplayOperations::explosionSoundOffset(int visualType) const {
@@ -2785,22 +2783,8 @@ void GameplayOperations::spawnExplosionEffect(const Bomb& bomb) {
     }
 
 void GameplayOperations::seedFlameRecords(int cell, int type) {
-        const auto* profile = explosionProfile(type);
-        if (!profile) return;
-        for (const auto& ray : profile->rays) {
-            if (flameRecords_.size() >= 198) break;
-            FlameRecord record = flameRecords_.retainedSlot(flameRecords_.size());
-            record.cell = static_cast<uint16_t>(cell + ray.row * level_.width + ray.column);
-            record.vx = ray.vx;
-            record.vy = ray.vy;
-            record.subX = 0;
-            record.subY = 0;
-            record.glyph = 0x75;
-            record.timer = profile->ticks;
-            record.variant = profile->variant;
-            record.mass = profile->mass;
-            flameRecords_.push_back(record);
-        }
+        if (type < 1 || type > 4) return;
+        FlamePattern::forSelector(type).append(flameRecords_, static_cast<uint16_t>(cell), level_.width);
     }
 
 void GameplayOperations::updateFlameRecords() {

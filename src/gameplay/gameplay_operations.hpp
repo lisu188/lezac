@@ -1,5 +1,6 @@
 #pragma once
 #include "gameplay/gameplay_fixture.hpp"
+#include "gameplay/actor_terrain.hpp"
 #include <memory>
 
 namespace lezac::gameplay {
@@ -194,6 +195,9 @@ protected:
     uint8_t& tileRef(int tx, int ty);
     uint16_t& wordRef(int tx, int ty);
     bool solidPixel(float px, float py) const;
+    ActorTerrainWindow actorTerrainWindow(int x, int y) const;
+    ActorTerrainWindow cacheActorTerrain(int x, int y);
+    TerrainDamage scanTerrainDamage(uint16_t origin, TerrainDamage::Subject subject);
     static bool solidTileSide(uint8_t t);
     static bool solidTileBottom(uint8_t t);
     ActiveMonster::EdgeFlags scanActorEdges(int x, int yCollide) const;
@@ -219,6 +223,7 @@ protected:
     void prepareHudObjectives();
     void updateHudScore(size_t player);
     bool activateLaunchPad(Player& player, bool down, int localY);
+    bool launchFromTile(Player& player, int localY, const ActorTerrainWindow& terrain);
     void spawnLaunchPadMarker(int playerX, int localY);
     void spawnPortalMarker(int x, int y);
     void updateLaunchPadMarkers(uint64_t onlyOrder = 0);
@@ -233,6 +238,7 @@ protected:
     void updatePlayer(Player& player, bool left, bool right, bool jump, bool switchWeapon,
                       uint8_t spriteBase, bool down = false);
     void applyPlayerTerrainDamage(Player& player, int& energy);
+    void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin);
     void updateDyingPlayerMotion(Player& player);
     void integratePlayerMotion(Player& player, int x, int y,
                                       const ActiveMonster::EdgeFlags& edges);
@@ -263,6 +269,7 @@ protected:
     void initializePickupTailAnimation();
     void collectObjectiveTiles(const Player& player, uint8_t playerIndex, int originX, int originY);
     bool activatePortal(int& x, int& y, bool down);
+    bool travelFromTile(int& x, int& y, const ActorTerrainWindow& terrain);
     void updatePortalsAndTriggers(Player& player, int& portalCooldown,
                                   int& triggerCooldown, bool down);
     bool applyTileTrigger(uint16_t key);
@@ -281,6 +288,7 @@ protected:
     lezac::core::ActorMotionPrefixResult runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input);
     static void requireMotionTerrain(const lezac::core::ActorMotionPrefixResult& result);
     void updateMonsterMotion(ActiveMonster& monster, float argument1);
+    void updateMonsterMotion(ActiveMonster& monster, const ActorTerrainWindow& terrain);
     void spawnLevel7Boss();
     void spawnLevel7BossFromBank(const GranBank& bank);
     ActiveMonster* findBossActorByVisual(uint8_t visual);

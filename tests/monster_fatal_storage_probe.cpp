@@ -1,5 +1,5 @@
 #include "diagnostics/transient_storage_fixture.hpp"
-#include "gameplay/monster_damage.hpp"
+#include "gameplay/actor_terrain.hpp"
 #include "gameplay/monster_spawners.hpp"
 
 #include <algorithm>
@@ -96,15 +96,18 @@ void scratch(const std::string& path) {
         const uint8_t patch = fixture::byte(input);
         const uint16_t expectedResult = fixture::word(input), expectedCursor = fixture::word(input);
         const int8_t expectedDelta = static_cast<int8_t>(fixture::byte(input));
-        const auto damage = lezac::gameplay::queryMonsterTileDamage((x + 4) >> 3, y >> 3, 60,
-            [&](int column, int row) -> uint8_t {
-                if (column < 0 || column >= 60 || row < 0 || row >= 33) return 0;
+        const auto origin = lezac::gameplay::ActorTerrainWindow::originAt(
+            static_cast<uint16_t>(x), static_cast<uint16_t>(y), 60);
+        using lezac::gameplay::TerrainDamage;
+        const auto damage = TerrainDamage::scan(origin, 60, TerrainDamage::Subject::Monster,
+            [&](uint16_t cell) -> uint8_t {
+                const int column = cell % 60, row = cell / 60;
                 if ((column == 42 || column == 43) && (row == 12 || row == 13)) return patch;
-                return terrain[static_cast<size_t>(row * 60 + column)];
+                return terrain.at(cell);
             });
         lezac::gameplay::ActorSlots slots;
-        slots.setSharedResult(damage.lastFlameCell);
-        if (slots.state().success != expectedResult || damage.footprintCell != expectedCursor || damage.delta != expectedDelta)
+        slots.setSharedResult(damage.lastCell);
+        if (slots.state().success != expectedResult || damage.footprint != expectedCursor || damage.delta != expectedDelta)
             throw std::runtime_error("damage scratch differs case=" + std::to_string(index));
     }
     if (input.peek() != std::char_traits<char>::eof()) throw std::runtime_error("trailing damage scratch data");

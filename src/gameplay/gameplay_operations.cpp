@@ -413,30 +413,40 @@ bool GameplayOperations::solidPixel(float px, float py) const {
                !isPassableObjectCell(tx, ty);
     }
 
-bool GameplayOperations::solidTileSide(uint8_t t) { return t >= 1 && t <= 0x4c; }
+bool GameplayOperations::solidTileSide(uint8_t t) { return ActorTerrainWindow::solid(t); }
 
-bool GameplayOperations::solidTileBottom(uint8_t t) { return t >= 1 && t <= 0x52; }
+bool GameplayOperations::solidTileBottom(uint8_t t) { return ActorTerrainWindow::supports(t); }
+
+ActorTerrainWindow GameplayOperations::actorTerrainWindow(int x, int y) const {
+        return ActorTerrainWindow::sample(static_cast<uint16_t>(x), static_cast<uint16_t>(y),
+            static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
+                return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
+            });
+    }
+
+ActorTerrainWindow GameplayOperations::cacheActorTerrain(int x, int y) {
+        const auto terrain = actorTerrainWindow(x, y);
+        std::copy(terrain.cells.begin(), terrain.cells.end(), damageLaneData_.begin() + 0x2048);
+        return terrain;
+    }
 
 ActiveMonster::EdgeFlags GameplayOperations::scanActorEdges(int x, int yCollide) const {
-        const int C = (x + 4) >> 3;
-        const int R = yCollide >> 3;
-        auto side = [&](int c, int r) { return solidTileSide(static_cast<uint8_t>(tileAt(c, r))); };
-        auto bot = [&](int c, int r) { return solidTileBottom(static_cast<uint8_t>(tileAt(c, r))); };
-        ActiveMonster::EdgeFlags e;
-        e.top = side(C, R - 1) || side(C + 1, R - 1);
-        e.bottom = bot(C, R + 2) || bot(C + 1, R + 2);
-        e.left = side(C - 1, R) || side(C - 1, R + 1);
-        e.right = side(C + 2, R) || side(C + 2, R + 1);
-        return e;
+        return actorTerrainWindow(x, yCollide).edges();
     }
 
 bool GameplayOperations::scanActorStrongBottom(int x, int yCollide) const {
-        const int column = (x + 4) >> 3;
-        const int row = yCollide >> 3;
-        return solidTileSide(
-                   static_cast<uint8_t>(tileAt(column, row + 2))) ||
-               solidTileSide(
-                   static_cast<uint8_t>(tileAt(column + 1, row + 2)));
+        return actorTerrainWindow(x, yCollide).strongBottom();
+    }
+
+TerrainDamage GameplayOperations::scanTerrainDamage(uint16_t origin, TerrainDamage::Subject subject) {
+        const auto hit = TerrainDamage::scan(origin, static_cast<uint16_t>(level_.width), subject,
+            [this](uint16_t cell) { return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer); });
+        actorSlots_.setSharedResult(hit.lastCell);
+        sound_.writeSharedCursor(hit.footprint);
+        damageLaneData_[0x208c] = subject == TerrainDamage::Subject::Player ? 2 : 1;
+        damageLaneData_[0x661e] = static_cast<uint8_t>(hit.delta);
+        monsterTileDamageDelta_ = hit.delta;
+        return hit;
     }
 
 bool GameplayOperations::collides(float x, float y) const {
@@ -668,13 +678,11 @@ void GameplayOperations::updateHudScore(size_t player) {
     }
 
 bool GameplayOperations::activateLaunchPad(Player& player, bool down, int localY) {
-        if (!down) return false;
-        int tx = (static_cast<int>(player.x) + 4) >> 3;
-        int ty = (static_cast<int>(player.y) >> 3) + 2;
-        if (tileAt(tx, ty) != kLaunchPadTile ||
-            scanActorEdges(static_cast<int>(player.x), static_cast<int>(player.y)).top) {
-            return false;
-        }
+        return down && launchFromTile(player, localY, actorTerrainWindow(static_cast<int>(player.x), static_cast<int>(player.y)));
+    }
+
+bool GameplayOperations::launchFromTile(Player& player, int localY, const ActorTerrainWindow& terrain) {
+        if (terrain.lowerLeft() != kLaunchPadTile || terrain.edges().top) return false;
 
         // The original's launch-pad impulse is -2000 in 8.8 (byte-cited as
         // kOriginalLaunchPadVelocity). With the player on the fixed-point
@@ -860,24 +868,25 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
         const uint8_t inputFrame = player.animation.current;
         int x = static_cast<int>(player.x);
         int y = static_cast<int>(player.y);
-        auto edges = scanActorEdges(x, y);
-        const int column = (x + 4) >> 3;
-        const int row = y >> 3;
-        const bool stepLeft = edges.left && !solidTileSide(static_cast<uint8_t>(tileAt(column - 1, row)));
-        const bool stepRight = edges.right && !solidTileSide(static_cast<uint8_t>(tileAt(column + 2, row)));
+        const auto terrain = cacheActorTerrain(x, y);
+        auto edges = terrain.edges();
+        const bool stepLeft = terrain.stepLeft();
+        const bool stepRight = terrain.stepRight();
         left = left && !switchWeapon;
         right = right && !switchWeapon;
 
         updatePlayerGravity(player, edges.bottom, spriteBase, y);
         if (!switchWeapon) {
-            activateLaunchPad(player, down, y);
-            activatePortal(x, y, down);
-            const int bottomLeft = tileAt(column, row + 2);
+            if (down) {
+                launchFromTile(player, y, terrain);
+                travelFromTile(x, y, terrain);
+            }
+            const auto bottomLeft = terrain.lowerLeft();
             const bool specialDown = bottomLeft == 0x45 ||
                 (bottomLeft == kLaunchPadTile && !edges.top);
             if (down && !specialDown) {
                 if (!edges.bottom || player.vy8 != 0 || player.dropTicks != 0 ||
-                    scanActorStrongBottom(x, static_cast<int>(player.y))) {
+                    terrain.strongBottom()) {
                     down = false;
                 } else {
                     selectPlayerPosture(player, spriteBase, true);
@@ -951,21 +960,19 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
         applyPendingBonus(player, spriteBase == 19 ? energy2_ : energy_,
                           spriteBase == 19 ? bombInventory2_ : bombInventory_,
                           spriteBase == 19 ? 2 : 1);
-        applyPlayerTerrainDamage(player, spriteBase == 19 ? energy2_ : energy_);
+        applyPlayerTerrainDamage(player, spriteBase == 19 ? energy2_ : energy_, terrain.origin);
         integratePlayerMotion(player, x, y, edges);
     }
 
 void GameplayOperations::applyPlayerTerrainDamage(Player& player, int& energy) {
-        const auto hit = PlayerTerrainContact::scan(
-            static_cast<uint16_t>(static_cast<int>(player.x)), static_cast<uint16_t>(static_cast<int>(player.y)),
-            static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
-                return mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer);
-            });
-        actorSlots_.setSharedResult(hit.lastCell);
-        sound_.writeSharedCursor(hit.footprint);
-        damageLaneData_[0x208c] = 2;
-        damageLaneData_[0x661e] = static_cast<uint8_t>(hit.delta);
-        monsterTileDamageDelta_ = hit.delta;
+        const auto origin = ActorTerrainWindow::originAt(static_cast<uint16_t>(static_cast<int>(player.x)),
+            static_cast<uint16_t>(static_cast<int>(player.y)), static_cast<uint16_t>(level_.width));
+        applyPlayerTerrainDamage(player, energy, origin);
+    }
+
+void GameplayOperations::applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin) {
+        const auto hit = scanTerrainDamage(origin, TerrainDamage::Subject::Player);
+        // Unlike the boss lookup, a player ignores a last flame at cell zero.
         if (hit.lastCell != 0) {
             auto memory = damageLaneMemory();
             const auto read = [&](uint16_t address) {
@@ -995,7 +1002,7 @@ void GameplayOperations::applyPlayerTerrainDamage(Player& player, int& energy) {
 void GameplayOperations::updateDyingPlayerMotion(Player& player) {
         // Behavior 2 (1000:7018) preserves velocity and fractional carries.
         int x = static_cast<int>(player.x), y = static_cast<int>(player.y);
-        const auto edges = scanActorEdges(x, y);
+        const auto edges = cacheActorTerrain(x, y).edges();
         if (!edges.bottom || player.vy8 < 0) {
             // 1000:7028 wraps the word addition before the signed limit.
             const int16_t accelerated = static_cast<int16_t>(player.vy8 + 0x40);
@@ -1350,12 +1357,16 @@ void GameplayOperations::collectObjectiveTiles(const Player& player, uint8_t pla
     }
 
 bool GameplayOperations::activatePortal(int& x, int& y, bool down) {
-        const int column = (x + 4) >> 3;
-        const int row = (y >> 3) + 2;
-        if (!down || tileAt(column, row) != 0x45) return false;
+        return down && travelFromTile(x, y, actorTerrainWindow(x, y));
+    }
+
+bool GameplayOperations::travelFromTile(int& x, int& y, const ActorTerrainWindow& terrain) {
+        if (terrain.lowerLeft() != 0x45) return false;
         // 1000:5999 clears both physical Down banks before scanning destinations.
         portalDownConsumed_.fill(true);
-        const uint16_t key = static_cast<uint16_t>(wordAt(column, row) & 0x7fffu);
+        const auto cell = static_cast<uint16_t>(terrain.origin + 3 * level_.width + 1);
+        const uint16_t key = static_cast<uint16_t>(mapPlaneMemory_.readWord(
+            cell, level_.tiles, level_.wordLayer) & 0x7fffu);
         for (const LevelPortal& portal : level_.portals) {
             if (portal.key != key) continue;
             // The helper changes the motion locals, preserving velocity and carry.
@@ -1527,7 +1538,11 @@ void GameplayOperations::requireMotionTerrain(const lezac::core::ActorMotionPref
             throw std::domain_error("Original actor motion reached an unrecovered runtime fault");
     }
 
-void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, float argument1) {
+void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, float) {
+        updateMonsterMotion(monster, actorTerrainWindow(monster.x, monster.y));
+    }
+
+void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, const ActorTerrainWindow& terrain) {
         if (monster.behavior == 6) {
             updateBossHead(monster);
             return;
@@ -1561,8 +1576,7 @@ void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, float argum
         input.dx=delta.x;input.dy=delta.y;
         input.edges={static_cast<uint8_t>(monster.edges.top),static_cast<uint8_t>(monster.edges.bottom),
             static_cast<uint8_t>(monster.edges.left),static_cast<uint8_t>(monster.edges.right)};
-        const int column=(monster.x+4)>>3,row=(monster.y>>3)+2;
-        for (int i=0;i<4;++i) input.tiles[static_cast<size_t>(i)]=static_cast<uint8_t>(tileAt(column+i-1,row));
+        input.tiles = terrain.floorRow();
         const auto result=runActorMotionPrefix(input);
         monster.x=result.x;monster.y=result.y;monster.vx8=result.vx8;monster.vy8=result.vy8;
         const auto& raw=result.actor;
@@ -1876,17 +1890,22 @@ void GameplayOperations::consumeMonsterObjectTiles(uint16_t footprint) {
         const auto second = static_cast<uint16_t>(first + width + 1);
         sound_.writeSharedCursor(0);
         const auto consume = [&](uint16_t cell) {
-            const int x = cell % width, y = cell / width;
+            damageLaneData_[0xc1e8] = static_cast<uint8_t>(cell);
+            damageLaneData_[0xc1e9] = static_cast<uint8_t>(cell >> 8);
             const auto above = static_cast<uint16_t>(cell - width);
             const auto result = lezac::gameplay::queryMonsterObjectConsumption(
-                static_cast<uint8_t>(tileAt(x, y)), wordAt(x, y), wordAt(above % width, above / width));
+                mapPlaneMemory_.readObject(cell, level_.tiles, level_.wordLayer),
+                mapPlaneMemory_.readWord(cell, level_.tiles, level_.wordLayer),
+                mapPlaneMemory_.readWord(above, level_.tiles, level_.wordLayer));
             corpseRewardRoll_ = result.scratch;
             actorSlots_.setSharedResult(result.sprite);
             monsterTileDamageDelta_ = result.seedAbove ? 1 : 0;
+            damageLaneData_[0x661e] = static_cast<uint8_t>(monsterTileDamageDelta_);
             sound_.writeSharedCursor(static_cast<uint16_t>(sound_.requestCursor() + result.score));
             if (result.consumed) {
-                tileRef(x, y) = result.glyph;
-                level_.wordLayer[cell] = result.word;
+                // 5B68..5B7F: only clear unflagged words, before the glyph write.
+                if (result.word == 0) mapPlaneMemory_.writeWord(cell, 0, level_.tiles, level_.wordLayer);
+                mapPlaneMemory_.writeObject(cell, result.glyph, level_.tiles, level_.wordLayer);
             }
             sound_.writeSharedCursor(static_cast<uint16_t>(sound_.requestCursor() + result.sprite));
             return result.seedAbove;
@@ -1894,13 +1913,13 @@ void GameplayOperations::consumeMonsterObjectTiles(uint16_t footprint) {
         // Only the first call seeds above it; the second cursor advances by width+1.
         if (consume(first)) {
             const auto above = static_cast<uint16_t>(first - width);
-            queueTileDamage(above % width, above / width, 0, 0, true);
+            queuePhysicalTileDamage(above);
         }
         consume(second);
         if (sound_.requestCursor() != 0) requestSoundCursor(0x21, 1);
     }
 
-void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
+void GameplayOperations::updateMonsters(float, uint64_t onlyOrder ) {
         adoptUnorderedActors();
         for (ActiveMonster& monster : monsters_) {
             if (onlyOrder && monster.actorOrder != onlyOrder) continue;
@@ -1961,10 +1980,6 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
                 }
                 continue;
             }
-            const int damageColumn = (monster.x + 4) >> 3;
-            const int damageRow = monster.y >> 3;
-            const auto objectScanOrigin = lezac::gameplay::monsterObjectScanOrigin(
-                static_cast<uint16_t>(monster.x), static_cast<uint16_t>(monster.y), level_.width);
             // Rank 5: the player-contact test runs BEFORE the tile scan and
             // the motion update (contact at 1000:63C6..63F0, scan from
             // 1000:655B), i.e. from the PRE-motion position. monster.y is the
@@ -1982,17 +1997,17 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
             // path to free flyers. They use the same pre-integration scan and
             // common top/side response, but have their own bottom reflection
             // before steering and never receive gravity.
-            const bool recoveredResolution =
-                !isBossMotionBehavior(monster.behavior);
+            const bool recoveredResolution = !isBossMotionBehavior(monster.behavior);
+            const auto terrain = recoveredResolution ? cacheActorTerrain(monster.x, monster.y) : ActorTerrainWindow{};
             if (recoveredResolution) {
-                monster.edges = scanActorEdges(monster.x, monster.y);
+                monster.edges = terrain.edges();
                 // Facing-reselect request, seeded from wall contact exactly
                 // where the original's behaviour-3 dispatch does it
                 // (1000:7159..716B: [bp-0x20] = left || right).
             } else {
                 monster.edges = {};
             }
-            updateMonsterMotion(monster, dt);
+            updateMonsterMotion(monster, terrain);
 
             // Boss segments (behavior 5) are positioned purely by their
             // motion links in the original and pass through terrain. The boss
@@ -2015,7 +2030,7 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
                 // the left pair only appears at row 487. Reselecting after
                 // the reflection flips one boundary early in B's phase.
                 if (monster.kind == 4) {
-                    consumeMonsterObjectTiles(objectScanOrigin);
+                    consumeMonsterObjectTiles(terrain.origin);
                 }
                 const ActiveMonster::EdgeFlags e = monster.edges;
                 if (e.top && monster.vy8 < 0) monster.vy8 = 1;
@@ -2040,12 +2055,7 @@ void GameplayOperations::updateMonsters(float dt, uint64_t onlyOrder ) {
             // 1000:7530 stores coordinates directly, without level-bound clamps.
             if (monster.kind >= 1 && monster.kind <= 8) {
                 // 1000:7427 calls 56B6 using the pre-motion 2x2 footprint.
-                const auto query = lezac::gameplay::queryMonsterTileDamage(
-                    damageColumn, damageRow, level_.width,
-                    [this](int x, int y) { return tileAt(x, y); });
-                actorSlots_.setSharedResult(query.lastFlameCell);
-                sound_.writeSharedCursor(query.footprintCell);
-                monsterTileDamageDelta_ = query.delta;
+                const auto query = scanTerrainDamage(terrain.origin, TerrainDamage::Subject::Monster);
                 if (query.delta != 0) damageMonster(monster, -query.delta, true);
                 actorSlots_.writeMonsterMotion(monster.actorOrder, monster);
             }
@@ -2529,19 +2539,8 @@ void GameplayOperations::updateBombMotion(Bomb& bomb) {
         if (!bomb.moving) return;
         const int heightOffset = bomb.hotspotY >= 0 ? bomb.hotspotY : bombHeightOffset(bomb.type);
         int collideY = static_cast<int16_t>(bomb.pixelY - heightOffset);
-        ActiveMonster::EdgeFlags edges;
-        if (bomb.type == BombType::Small) {
-            // 1000:65DA..6640 selects four single cells for actor kind 0x0d.
-            // Other bombs use the usual two-cell actor edges.
-            const int column = (bomb.pixelX + 4) >> 3;
-            const int row = collideY >> 3;
-            edges.top = solidTileSide(static_cast<uint8_t>(tileAt(column, row)));
-            edges.bottom = solidTileBottom(static_cast<uint8_t>(tileAt(column, row + 2)));
-            edges.left = solidTileSide(static_cast<uint8_t>(tileAt(column - 1, row + 1)));
-            edges.right = solidTileSide(static_cast<uint8_t>(tileAt(column + 1, row + 1)));
-        } else {
-            edges = scanActorEdges(bomb.pixelX, collideY);
-        }
+        const auto terrain = cacheActorTerrain(bomb.pixelX, collideY);
+        const auto edges = bomb.type == BombType::Small ? terrain.smallBombEdges() : terrain.edges();
         updateTimedActorMotion(bomb.pixelX, collideY, bomb.vx8, bomb.vy8,
                                bomb.fracX, bomb.fracY, edges);
         bomb.pixelY = static_cast<int16_t>(collideY + heightOffset);

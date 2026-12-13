@@ -12,7 +12,7 @@ PROLOGUE = '''            // 1000:6078..615A precedes behavior dispatch, includi
 '''
 DECLARATION = '            bool animationAdvanced = false;\n'
 DEFERRED_PROLOGUE = PROLOGUE.replace('const bool animationAdvanced =', 'animationAdvanced =')
-ANCHOR = '            const int damageRow = monster.y >> 3;\n'
+ANCHOR = '            const bool recoveredResolution = !isBossMotionBehavior(monster.behavior);\n'
 
 
 def generate(source):

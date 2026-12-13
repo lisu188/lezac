@@ -167,6 +167,11 @@ public:
     using GameplayOperations::retireActor;
     using GameplayOperations::runActorMotionPrefix;
     using GameplayOperations::sampleHudInventory;
+    using GameplayOperations::actorTerrainWindow;
+    using GameplayOperations::cacheActorTerrain;
+    using GameplayOperations::scanTerrainDamage;
+    using GameplayOperations::launchFromTile;
+    using GameplayOperations::travelFromTile;
     using GameplayOperations::scanActorEdges;
     using GameplayOperations::scanActorStrongBottom;
     using GameplayOperations::scanBossHeadEdges;

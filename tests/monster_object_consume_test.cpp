@@ -1,3 +1,4 @@
+#include "gameplay/actor_terrain.hpp"
 #include "gameplay/monster_damage.hpp"
 
 #include <cstdint>
@@ -8,11 +9,11 @@
 #include <string>
 #include <vector>
 
-using lezac::gameplay::monsterObjectScanOrigin;
-static_assert(monsterObjectScanOrigin(540, 405, 180) == 49 * 180 + 67);
-static_assert(monsterObjectScanOrigin(0xfffc, 0, 180) == 65355);
-static_assert(monsterObjectScanOrigin(0xfffb, 8, 180) == 8190);
-static_assert(monsterObjectScanOrigin(4, 0xfff8, 180) == 32408);
+using lezac::gameplay::ActorTerrainWindow;
+static_assert(ActorTerrainWindow::originAt(540, 405, 180) == 49 * 180 + 67);
+static_assert(ActorTerrainWindow::originAt(0xfffc, 0, 180) == 65355);
+static_assert(ActorTerrainWindow::originAt(0xfffb, 8, 180) == 8190);
+static_assert(ActorTerrainWindow::originAt(4, 0xfff8, 180) == 32408);
 
 int main(int argc, char** argv) {
     try {

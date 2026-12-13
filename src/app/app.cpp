@@ -2,6 +2,7 @@
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "diagnostics/frame_inspector.hpp"
 #include "diagnostics/actor_steering_fixture.hpp"
+#include "diagnostics/actor_terrain_fixture.hpp"
 #include "diagnostics/nonplayer_motion_fixture.hpp"
 #include "core/actor_motion_prefix.hpp"
 #include "diagnostics/survivor_viewport_fixture.hpp"
@@ -18784,12 +18785,14 @@ public:
         if (impacts != 552 || fatal != 96 || postOnly != 96) {
             throw std::runtime_error("monster tile-damage boundary coverage changed");
         }
+        lezac::diagnostics::verifyWrappedMonsterTerrain(gameplayReplay_, sound_);
+        lezac::diagnostics::verifyWrappedEdgeMasks(gameplayReplay_);
         sound_.setRequestAttemptCounting(false);
         std::cout << "monster_tile_damage=ok cases=1312 production_updates=1312 kinds=1..8"
                   << " impact=552 fatal=96 post_motion_only=96 health_byte=36"
                   << " position_velocity_fraction_rng_health_animation_descriptor=1"
                   << " seeded_original=1 natural_route_claim=0 visual_claim=0"
-                  << " tile_sound_request=0 latch_profiles=3 scratch_aliases=3 request_attempts=0\n";
+                  << " tile_sound_request=0 latch_profiles=3 scratch_aliases=3 request_attempts=0 wrapped_updates=14 wrapped_pickups=2 wrapped_edge_cases=8192\n";
     }
 
     void debugWalkerGravityWordEvidence(const std::string& fixturePath) {
@@ -22098,9 +22101,10 @@ public:
     void debugNonplayerMotionOriginal(const std::string& fixturePath) {
         const auto rows=lezac::diagnostics::readNonplayerMotionFixture(fixturePath);
         load();resetLevel(2);ui_.setMenu(false);
-        playerCount_=1;lives_=2;playerDead_=false;pendingLifeLoss_=false;levelRestartPromoted_=false;
+        lives_=lives2_=2;playerDead_=player2Dead_=false;
+        pendingLifeLoss_=pendingLifeLoss2_=false;levelRestartPromoted_=false;
         level_.width=64;level_.height=64;level_.tiles.assign(4096,0);
-        unsigned admitted=0,excluded=0,mismatches=0,faults=0,callers=0;
+        unsigned admitted=0,excluded=0,mismatches=0,faults=0,callers=0, inactiveSelections=0;
         std::string firstMismatch;
         const auto word=[](const auto& bytes,size_t at) {
             return static_cast<uint16_t>(uint16_t{bytes[at]}|(uint16_t{bytes[at+1]}<<8));
@@ -22131,6 +22135,22 @@ public:
             const int column=(actor.x+4)>>3,top=actor.y>>3;
             for (int i=0;i<4;++i) tileRef(column+i-1,top+2)=input.tiles[static_cast<size_t>(i)];
             player_.x=static_cast<float>(actor.x+input.dx);player_.y=static_cast<float>(actor.y+input.dy);
+            // The fixture starts at 7018, after target selection. With only
+            // P1 live, the inactive slot can beat a large supplied delta.
+            playerCount_=1;
+            const auto onePlayer=monsterTargetDelta(actor);
+            const auto magnitude=[](int16_t v) { return v == -32768 ? -32768 : std::abs(int{v}); };
+            const bool inactive=magnitude(input.dx)+magnitude(input.dy)>6000;
+            if (onePlayer.x!=(inactive ? 6000 : input.dx) || onePlayer.y!=(inactive ? 0 : input.dy))
+                throw std::runtime_error("Single-player motion target differs at "+std::to_string(row.originalCase));
+            if (inactive) {
+                ++inactiveSelections;
+                playerCount_=2;
+                player2_.x=player_.x;player2_.y=player_.y;
+            }
+            const auto selected=monsterTargetDelta(actor);
+            if (selected.x!=input.dx || selected.y!=input.dy)
+                throw std::runtime_error("Original movement input differs at "+std::to_string(row.originalCase));
             logicTick_=input.tick;randomSeed_=input.randomSeed;
             const auto visible=actor.animFrame;
             bool fault=false;
@@ -22155,11 +22175,13 @@ public:
                     std::to_string(row.expected.vy8);
             }
         }
+        if (inactiveSelections!=66) throw std::runtime_error("Inactive motion target coverage changed");
         if (mismatches) throw std::runtime_error("Actual App pre-terrain movement differs: cases="+
             std::to_string(mismatches)+" first="+firstMismatch);
         std::cout << "nonplayer_motion_app=ok admitted=" << admitted << " excluded_non_monster_behaviors=" << excluded
             << " real_caller_cases=" << callers << " divide_faults=" << faults
             << " physical_animation=1 visible_latch_preserved=1 shared_scratch=1 rng=1"
+                  << " inactive_selections=" << inactiveSelections << " movement_inputs=" << admitted
             << " actual_App_motion=1 natural_route=0 full_frame_claim=0\n";
     }
 
@@ -29576,6 +29598,9 @@ void initSdl() {
     static bool solidTileSide(uint8_t t) { return lezac::diagnostics::GameplayReplay::solidTileSide(t); }
     static bool solidTileBottom(uint8_t t) { return lezac::diagnostics::GameplayReplay::solidTileBottom(t); }
 
+    lezac::gameplay::ActorTerrainWindow actorTerrainWindow(int x, int y) const { return gameplayReplay_.actorTerrainWindow(x, y); }
+    lezac::gameplay::ActorTerrainWindow cacheActorTerrain(int x, int y) { return gameplayReplay_.cacheActorTerrain(x, y); }
+    lezac::gameplay::TerrainDamage scanTerrainDamage(uint16_t origin, lezac::gameplay::TerrainDamage::Subject subject) { return gameplayReplay_.scanTerrainDamage(origin, subject); }
     ActiveMonster::EdgeFlags scanActorEdges(int x, int yCollide) const { return gameplayReplay_.scanActorEdges(x, yCollide); }
 
     bool scanActorStrongBottom(int x, int yCollide) const { return gameplayReplay_.scanActorStrongBottom(x, yCollide); }
@@ -29649,6 +29674,7 @@ void initSdl() {
     void updateHudScore(size_t player) { return withGameplay([&](auto& game) -> decltype(auto) { return game.updateHudScore(player); }); }
 
     bool activateLaunchPad(Player& player, bool down, int localY) { return gameplayReplay_.activateLaunchPad(player, down, localY); }
+    bool launchFromTile(Player& player, int localY, const lezac::gameplay::ActorTerrainWindow& terrain) { return gameplayReplay_.launchFromTile(player, localY, terrain); }
 
     void spawnLaunchPadMarker(int playerX, int localY) { return gameplayReplay_.spawnLaunchPadMarker(playerX, localY); }
 
@@ -29693,6 +29719,7 @@ void initSdl() {
                       uint8_t spriteBase, bool down = false) { return gameplayReplay_.updatePlayer(player, left, right, jump, switchWeapon, spriteBase, down); }
 
     void applyPlayerTerrainDamage(Player& player, int& energy) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy); }
+    void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy, origin); }
 
     void updateDyingPlayerMotion(Player& player) { return gameplayReplay_.updateDyingPlayerMotion(player); }
 
@@ -29817,6 +29844,7 @@ void initSdl() {
     void collectObjectiveTiles(const Player& player, uint8_t playerIndex, int originX, int originY) { return gameplayReplay_.collectObjectiveTiles(player, playerIndex, originX, originY); }
 
     bool activatePortal(int& x, int& y, bool down) { return gameplayReplay_.activatePortal(x, y, down); }
+    bool travelFromTile(int& x, int& y, const lezac::gameplay::ActorTerrainWindow& terrain) { return gameplayReplay_.travelFromTile(x, y, terrain); }
 
     void updatePortalsAndTriggers(Player& player, int& portalCooldown,
                                   int& triggerCooldown, bool down) { return gameplayReplay_.updatePortalsAndTriggers(player, portalCooldown, triggerCooldown, down); }
@@ -29991,6 +30019,7 @@ void initSdl() {
     static void requireMotionTerrain(const lezac::core::ActorMotionPrefixResult& result) { return lezac::diagnostics::GameplayReplay::requireMotionTerrain(result); }
 
     void updateMonsterMotion(ActiveMonster& monster, float argument1) { return gameplayReplay_.updateMonsterMotion(monster, argument1); }
+    void updateMonsterMotion(ActiveMonster& monster, const lezac::gameplay::ActorTerrainWindow& terrain) { return gameplayReplay_.updateMonsterMotion(monster, terrain); }
 
     // Live GRAN.MST consumer backed by the static consumer model
     // (--debug-gran-static-consumer-model / --debug-gran-boss-model). The

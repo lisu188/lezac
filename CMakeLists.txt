@@ -1376,7 +1376,7 @@ if(BUILD_TESTING)
             $<TARGET_FILE:lezac_cpp> --debug-nonplayer-motion-original ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
         set_tests_properties(nonplayer_motion_app_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-            PASS_REGULAR_EXPRESSION "nonplayer_motion_app=ok admitted=4230 excluded_non_monster_behaviors=2339 real_caller_cases=36 divide_faults=30.*actual_App_motion=1 natural_route=0 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "nonplayer_motion_app=ok admitted=4230 excluded_non_monster_behaviors=2339 real_caller_cases=36 divide_faults=30.*inactive_selections=66 movement_inputs=4230 actual_App_motion=1 natural_route=0 full_frame_claim=0")
         add_test(NAME nonplayer_motion_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_nonplayer_motion_fixture.py -v)
         set_tests_properties(nonplayer_motion_fixture_rejections PROPERTIES TIMEOUT 600
@@ -7316,7 +7316,7 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION
-            "^monster_tile_damage=ok cases=1312 production_updates=1312 kinds=1..8 impact=552 fatal=96 post_motion_only=96 health_byte=36 position_velocity_fraction_rng_health_animation_descriptor=1 seeded_original=1 natural_route_claim=0 visual_claim=0 tile_sound_request=0 latch_profiles=3 scratch_aliases=3 request_attempts=0")
+            "^monster_tile_damage=ok cases=1312 production_updates=1312 kinds=1..8 impact=552 fatal=96 post_motion_only=96 health_byte=36 position_velocity_fraction_rng_health_animation_descriptor=1 seeded_original=1 natural_route_claim=0 visual_claim=0 tile_sound_request=0 latch_profiles=3 scratch_aliases=3 request_attempts=0 wrapped_updates=14 wrapped_pickups=2 wrapped_edge_cases=8192")
 
     add_test(NAME monster_tile_damage_fixture
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_monster_tile_damage_fixture.py)

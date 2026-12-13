@@ -6,7 +6,7 @@ from pathlib import Path
 
 from source_guardrails import function_ranges
 
-SELECTION = '        const auto& bank = levelIndex_ == 6 ? altSprites_ : sprites_;\n'
+SELECTION = '        const auto& bank = actorSpriteBank();\n'
 
 
 def function(source):

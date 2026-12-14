@@ -21270,10 +21270,20 @@ public:
                   << " visual_claim=0 synthetic_damage=1\n";
     }
 
-    void debugMonsterBombKillLive() {
+    void debugMonsterBombKillLive(bool fallenCollector) {
         load();
         initSdl();
         prepareAutoplayerMonsterFixtureLevel();
+        constexpr int shelterCol = 5, shelterRow = 10;
+        if (!fallenCollector) {
+            // Reserve a 2x2 space below the walk. At (0,0) the wrapped
+            // flames put the collector into state 2 before the reward.
+            level_.height = shelterRow + 3;
+            level_.tiles.resize(static_cast<size_t>(level_.width) * level_.height, 2);
+            level_.wordLayer.resize(level_.tiles.size());
+            for (int y = shelterRow; y < shelterRow + 2; ++y)
+                for (int x = shelterCol; x < shelterCol + 2; ++x) tileRef(x, y) = 0;
+        }
         bool running = true;
 
         player_.x = 80.0f;
@@ -21292,11 +21302,12 @@ public:
 
         Bomb placed = bombs_.back();
         bombs_.back().timer = 1;
-        player_.x = 0.0f;
-        player_.y = 0.0f;
+        player_.x = fallenCollector ? 0.0f : shelterCol * kTileSize;
+        player_.y = fallenCollector ? 0.0f : shelterRow * kTileSize;
+        const int initialLives = lives_;
 
         ActiveMonster monster;
-        // Keep the seeded overlap inside the synthetic room's supported columns.
+        // The walk crosses the last column; the original samples linear map offsets.
         monster.x = placed.x * kTileSize;
         monster.y = placed.y * kTileSize - kTileSize;
         monster.kind = 1;
@@ -21325,9 +21336,13 @@ public:
         FrameInspection armedFrame = inspectRenderedFrame("monster-bomb-kill-live-armed");
         FrameControls idle;
         int flameUpdates = 0;
-        for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick) {
+        for (; flameUpdates < 13; ++flameUpdates) {
+            const auto& walker = monsters_.front();
+            const auto terrain = actorTerrainWindow(walker.x, walker.y);
             updateWithControls(idle, 1.0f / 60.0f);
-            ++flameUpdates;
+            if (monsters_.size() != 1 || logicTick_ != static_cast<uint32_t>(flameUpdates + 2))
+                throw std::runtime_error("live walker missing or wrong clock during approach");
+            lezac::diagnostics::verifyWrappedWalkerStep(flameUpdates, terrain, monsters_.front());
             inspectRenderedFrame("monster-bomb-kill-live-flame");
         }
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
@@ -21336,11 +21351,11 @@ public:
         if (!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 2 ||
             monsters_.front().kind != 0x0c || monsters_.front().hp != 0 ||
             monsters_.front().stateTimer != corpseTicks ||
-            corpseSprite != kMonsterCorpseSpriteLeft ||
+            corpseTicks != 49 || corpseSprite != kMonsterCorpseSpriteRight ||
             gameRenderer_.monsterSpriteIndex(monsters_.front()) != corpseSprite ||
             !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
             std::ostringstream oss;
-            oss << "live bomb did not kill overlapping moving monster"
+            oss << "live walker fatal conversion differs"
                 << " bombs=" << bombs_.size()
                 << " monsters=" << monsters_.size();
             if (!monsters_.empty()) {
@@ -21360,6 +21375,9 @@ public:
         FrameInspection midpointFrame;
         for (int frame = 1; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
+            const bool waiting = fallenCollector && logicTick_ >= 42;
+            if (playerDead_ != waiting || pendingLifeLoss_ != waiting || lives_ != initialLives)
+                throw std::runtime_error("live reward collector state differs at tick " + std::to_string(logicTick_));
             if (monsters_.size() != 1 ||
                 monsters_.front().stateTimer !=
                     corpseTicks - frame ||
@@ -21369,6 +21387,7 @@ public:
                 throw std::runtime_error(
                     "live monster bomb corpse playback mismatch");
             }
+            if (frame == 1) inspectRenderedFrame("monster-bomb-kill-live-corpse-first");
             if (monsters_.front().stateTimer ==
                 corpseTicks / 2) {
                 midpointFrame = inspectRenderedFrame(
@@ -21396,7 +21415,11 @@ public:
                 "live monster bomb reward frame did not change");
         }
 
-        BonusDrop drop = bonusDrops_.front();
+        const bool sheltered = player_.x == shelterCol * kTileSize && player_.y == shelterRow * kTileSize;
+        if (logicTick_ != 63 || playerDead_ != fallenCollector || pendingLifeLoss_ != fallenCollector ||
+            lives_ != initialLives || (!fallenCollector && (!sheltered || energy_ != 100)))
+            throw std::runtime_error("live reward collector unavailable at expected position");
+        const BonusDrop drop = bonusDrops_.front();
         player_.x = drop.x;
         player_.y = drop.y;
         player_.vx = 0.0f;
@@ -21405,6 +21428,18 @@ public:
         clearSoundLatch();
         sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
         updateWithControls(idle, 1.0f / 60.0f);
+        if (logicTick_ != 64 || lives_ != initialLives)
+            throw std::runtime_error("live reward collection boundary differs");
+        if (fallenCollector) {
+            if (!playerDead_ || !pendingLifeLoss_ || bonusDrops_.size() != 1 ||
+                bonusDrops_.front().actorOrder != drop.actorOrder || bonusDrops_.front().collected ||
+                score_ != scoreBefore)
+                throw std::runtime_error("fallen player collected the live reward");
+            inspectRenderedFrame("monster-bomb-kill-live-reward-blocked");
+            std::cout << "monster_bomb_fallen_collector=ok death_tick=42 blocked_tick=" << logicTick_
+                      << " reward=1 collected=0 score_delta=0 original_runtime_claim=0 visual_claim=0\n";
+            return;
+        }
         if (!bonusDrops_.empty() || score_ - scoreBefore != 2000 ||
             sound_.latch().active ||
             sound_.lastPumped().offset != kBonusPickupSoundCursor ||
@@ -21427,7 +21462,7 @@ public:
                   << " delayed_reward=1 reward_sprite=61"
                   << " killed=1 removed=1 reward=1 collected=1"
                   << " score_delta=" << (score_ - scoreBefore)
-                  << " frames_inspected=" << (6 + flameUpdates) << " frame_inspection=1"
+                  << " frames_inspected=" << (7 + flameUpdates) << " frame_inspection=1"
                   << " original_runtime_claim=0"
                   << " reward_motion_claim=0 visual_claim=0\n";
     }
@@ -31275,7 +31310,9 @@ int lezac::app::runApplication(int argc, char** argv) {
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--debug-monster-bomb-kill-live") {
-            app.debugMonsterBombKillLive();
+            if (argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--fallen-collector"))
+                throw std::runtime_error("invalid live monster reward option");
+            app.debugMonsterBombKillLive(argc == 3);
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--debug-player-damage-death-live") {

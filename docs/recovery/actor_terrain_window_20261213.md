@@ -71,3 +71,32 @@ The replay checks that single-player decision first, then places a second
 live player at the same position for just those rows. It verifies all
 4,230 selected inputs before comparing the original motion outputs,
 including the 30 divide faults. Gameplay target selection is unchanged.
+
+## Wrapped walker impact and reward
+
+Run the audit above and
+`ctest --test-dir build -R '^monster_bomb_(kill_live|fallen_collector)$' --output-on-failure`.
+The two App cases place the same item in a 12-column synthetic room and
+seed a moving walker at (80,16). The flame positions in `walker_steps`
+are inputs from that C++ room, **not** an original flame capture. The
+audit carries position, velocity, fractions and the raw health byte across
+13 separate original executions from `1000:655B` up to `7517`. It resets
+the other locals and animation inputs each time. The tagged descriptors
+identify the selected one-based sprite, not the original pointer value.
+
+At clock 13 the inner scan starts at cell 35 and finds a flame at 36.
+At clock 14 it starts at 36 and finds one at 49. Both hits take two;
+the raw health byte goes from 3 to 1, then the signed sum goes negative.
+The actor still moves right at 256 units, ends at (93,16) and selects
+descriptor 49 (file sprite 48). The fatal write sets kind 12, behavior 2
+and timer 25. On an even clock this leaves 49 more updates. The previous
+expectation of sprite 47 after 14 updates predated linear terrain sampling.
+
+The App checks all 13 input windows and resulting movement and health,
+then the timer, the stored sprite, RNG and delayed reward. These are two
+C++ collection controls. The original fixture position (0,0) now enters
+the player death wait at clock 42 and cannot collect at 64. In the
+positive case an enclosed space below the route keeps the collector
+alive. Both cases explicitly move the player onto the reward at clock 63.
+Only the live player collects, gains 2,000 points and triggers the pickup
+sound request. No natural-route, reward-trajectory or visual claim follows.

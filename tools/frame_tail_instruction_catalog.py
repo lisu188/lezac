@@ -36,8 +36,9 @@ def irq_blocks(text):
     return result
 
 
-def irq_progress(text):
-    blocks=irq_blocks(text)
+def irq_paths(blocks,callback):
+    if ('bios',0xfea5) not in blocks:
+        raise ValueError('Timer BIOS entry is missing')
     pending=deque([('bios',0xfea5,(),0)])
     seen=set()
     counts=defaultdict(set)
@@ -56,8 +57,9 @@ def irq_progress(text):
                 raise ValueError('Timer terminal has pending calls')
             continue
         if domain=='bios' and ip==0xfeac:
-            successors=[('game',0xfbe,stack+(('bios',0xfeae),))]
-        elif (domain=='game' and ip==0x1090) or 'farReturn(bus,' in body:
+            target,next_ip=callback
+            successors=[(target,next_ip,stack+(('bios',0xfeae),))]
+        elif (domain,ip) in {('game',0x1090),('bios',0x1264)} or 'farReturn(bus,' in body:
             if not stack:
                 raise ValueError('Timer return lacks a caller')
             target,next_ip=stack[-1]
@@ -82,7 +84,29 @@ def irq_progress(text):
             if (target,next_ip) not in blocks:
                 raise ValueError('Timer control flow left its instruction catalog')
             pending.append((target,next_ip,frames,count+1))
-    if set(counts)!=set(blocks) or min(counts[('bios',0xfeb6)])!=35:
+    return counts
+
+
+def irq_progress(text):
+    blocks=irq_blocks(text)
+    # Before LEZAC installs INT 1Ch, the BIOS callback runs instead. Both
+    # paths must be covered, but only the game vector can resume a frame tail.
+    dispatch={
+        ('bios',0xfeac): ('{push(bus,static_cast<uint16_t>(r.flags));push(bus,r.cs);push(bus,0xfeae);'
+                          'r.flags&=~uint32_t{0x300};r.ip=bus.readWord(0,0x70);r.cs=bus.readWord(0,0x72);return;}'),
+        ('bios',0x1260): 'r.ip=0x1264;return;',
+        ('bios',0x1264): 'iret(bus);return;',
+        ('game',0x1090): 'iret(bus);if(!state_.biosWrapper)state_.returned=true;break;',
+        ('bios',0xfeb6): 'iret(bus);state_.returned=true;return;',
+    }
+    for key,expected in dispatch.items():
+        if ''.join(blocks.get(key,'').split())!=expected:
+            raise ValueError(f'Timer interrupt dispatch differs at {key}')
+    startup=irq_paths(blocks,('bios',0x1260))
+    counts=irq_paths(blocks,('game',0xfbe))
+    if (set(startup)-set(counts)!={('bios',0x1260),('bios',0x1264)} or
+            startup.get(('bios',0xfeb6))!={13} or (set(startup)|set(counts))!=set(blocks) or
+            min(counts.get(('bios',0xfeb6),{-1}))!=35):
         raise ValueError('Timer progress coverage differs')
     return counts
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import check_monster_object_seeder as checker
 from check_fracture_retirement import FIXTURE
+from check_original_debris_update import compact
 
 
 class FractureTests(unittest.TestCase):
@@ -115,16 +116,19 @@ class FractureTests(unittest.TestCase):
 
     def test_source_commits_only_early_fields_before_fracture(self):
         source = gameplay_source_text(self.root)
-        body = source[source.index('    void updateCollapseRecords() {'):source.index('    void updateFlashes() {')]
-        fracture = body.index('if (fracture)')
-        for statement in ('collapseQueue_[slot].flags = record.flags;',
-                          'collapseQueue_[slot].restTicks = record.restTicks;',
+        begin = source.index('    void updateCollapseRecords() {')
+        body = compact(source[begin:source.index('    void updateFlashes() {', begin)])
+        fracture = body.index('if(fracture){')
+        for statement in ('live().flags &= 0xfc;',
+                          'if (moved == 1) live().restTicks = 0;',
+                          '++live().restTicks;',
                           'sound_.writeSharedCursor(static_cast<uint16_t>(magnitude));',
-                          'actorSlots_.setSharedResult('):
-            self.assertIn(statement, body[:fracture])
-        commit = body.index('collapseQueue_[slot] = record;')
+                          'collapseMagnitudeDelta(live().argMagnitude, static_cast<uint16_t>(magnitude))',
+                          'actorSlots_.setSharedResult(magnitudeDelta);'):
+            self.assertIn(compact(statement), body[:fracture])
+        commit = body.index('auto&output=live();')
         self.assertGreater(commit, fracture)
-        self.assertIn('if (!fracture)', body[fracture:commit])
+        self.assertIn('if(!fracture){', body[fracture:commit])
 
     def invoke(self, root, offset=None, wrong_marker=False):
         expected = FIXTURE.output_magic + struct.pack('<II', 288, 7664) + bytes(7664 * 2)

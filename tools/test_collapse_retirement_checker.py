@@ -1,6 +1,7 @@
 """Original retirement fixture contracts, separate from actual-App acceptance."""
 from gameplay_source import gameplay_source_text
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import check_monster_object_seeder as checker
 from check_collapse_retirement import FIXTURE
+from check_original_debris_update import compact
 
 
 class RetirementTests(unittest.TestCase):
@@ -62,11 +64,22 @@ class RetirementTests(unittest.TestCase):
 
     def test_source_commits_normal_record_before_timer_erase(self):
         source = gameplay_source_text(self.root)
-        body = source[source.index('    void updateCollapseRecords() {'):source.index('    void updateFlashes() {')]
-        commit = body.index('collapseQueue_[slot] = record;')
-        remove = body.index('if (fracture || record.restTicks == 95)')
-        self.assertLess(commit, remove)
-        self.assertIn('if (!fracture)', body[:commit])
+        begin = source.index('    void updateCollapseRecords() {')
+        body = compact(source[begin:source.index('    void updateFlashes() {', begin)])
+
+        def check(text):
+            normal = text[text.index('if(!fracture){'):text.index('if(fracture||live().restTicks==95){')]
+            self.assertTrue(normal.startswith('if(!fracture){auto&output=live();'))
+            self.assertEqual(re.findall(r'output\.(\w+)=(?!=)', normal), [
+                'startOffsetBytes', 'endOffsetBytes', 'x', 'y', 'forwardPhase',
+                'reversePhase', 'subX', 'subY', 'argMagnitude'])
+            for slot in ('collapseQueue_[slot]', 'live()', 'output'):
+                self.assertNotIn(slot + '=record;', text)
+
+        check(body)
+        for write in ('output=record;', 'live()=record;', 'collapseQueue_[slot]=record;', 'output.flags=record.flags;'):
+            with self.subTest(write=write), self.assertRaises(AssertionError):
+                check(body.replace('output.subX=', write + 'output.subX=', 1))
 
     def test_wrong_fixture_pin_and_protocol_are_rejected(self):
         with self.assertRaises(ValueError):

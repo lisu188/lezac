@@ -75,7 +75,7 @@ CONTRACT = {
     ),
 }
 CONSUMERS = (
-    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, record.affectedBytes, reverse, '
+    ('updateCollapseRecords', 'blendCollapseContacts(result.contacts, velocity, live().affectedBytes, reverse, '
                               'static_cast<uint16_t>(remaining));'),
     ('debugCollapseContactsOriginal', 'blendCollapseContacts(contacts, velocity, weight, reverse != 0);'),
 )

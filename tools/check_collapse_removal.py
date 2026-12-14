@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INITIAL, STATE, COUNT = 157806, 157796, 7
 META_PIN = 'b04e4133cccb8090a6d067e35f1adecdfebca768b2462fc15b98c7c7a7629075'
 FIXTURE_PIN = '9795cf7341d51e7a074303a52a42bc1379876c68d01718f31c6806f23983284e'
+RETIRE = 'if (fracture || live().restTicks == 95) {'
 REMOVAL = (
     'collapseQueue_.erase(collapseQueue_.begin() + static_cast<std::ptrdiff_t>(slot));',
     'lezac::gameplay::visitCollapseRemovalWords(static_cast<uint16_t>(first * 2u),',
@@ -35,9 +36,11 @@ def sha(raw):
 def source_contract(source):
     map_contract(source)
     actor_contract(source)
-    begin = source.index('            if (fracture || record.restTicks == 95) {')
+    begin = source.index('    void updateCollapseRecords() {')
     end = source.index('    void updateFlashes()', begin)
-    body = compact(source[begin:end])
+    update = compact(source[begin:end])
+    assert update.count(compact(RETIRE)) == 1, RETIRE
+    body = update[update.index(compact(RETIRE)):]
     for statement in REMOVAL:
         assert body.count(compact(statement)) == 1, statement
     assert body.index(compact(REMOVAL[0])) < body.index(compact(REMOVAL[1]))
@@ -119,16 +122,17 @@ def self_check(expected):
             raise AssertionError('accepted malformed removal output')
     source = gameplay_source_text(ROOT)
     source_rejected = 0
-    for statement in REMOVAL:
+    for statement in (RETIRE, *REMOVAL):
         assert source.count(statement) == 1
-        changed = source.replace(statement, '', 1)
+        replacement = RETIRE.replace('live()', 'record') if statement == RETIRE else ''
+        changed = source.replace(statement, replacement, 1)
         try:
             source_contract(changed)
         except (AssertionError, ValueError, KeyError):
             source_rejected += 1
         else:
             raise AssertionError('accepted removal source mutant')
-    assert rejected == 17 and source_rejected == len(REMOVAL)
+    assert rejected == 17 and source_rejected == 1 + len(REMOVAL)
     print(f'collapse_removal_checker=ok rejected={rejected} source_rejected={source_rejected} masks=0')
 
 

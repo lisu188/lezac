@@ -87,6 +87,7 @@ def derive(raw):
         'Typed vector extraction scope differs')
     output=MAGIC+struct.pack('<I',len(rows))+hashlib.sha256(raw).digest()+b''.join(struct.pack('<IhhHhhBB',*r) for r in rows)
     info=dict(cases=len(rows),live_caller_cases=sum(r[6]==1 for r in rows),
+        admission_scope='legacy-wide-sum-not-runtime',
         app_homing_cases=sum(r[7] for r in rows),app_gate_excluded=sum(not r[7] for r in rows),excluded=excluded,
         parent_projection_sha256=hashlib.sha256(raw).hexdigest(),bytes=len(output),sha256=hashlib.sha256(output).hexdigest())
     return output,info

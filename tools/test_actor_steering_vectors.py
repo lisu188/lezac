@@ -23,6 +23,7 @@ class VectorTests(unittest.TestCase):
             root=Path(directory);self.copy(root);out,report=root/'vectors.bin',root/'report.json'
             result=exporter.run(root,out,report)
             self.assertEqual((result['cases'],result['app_homing_cases'],result['app_gate_excluded']),(2136,2097,39))
+            self.assertEqual(result['admission_scope'],'legacy-wide-sum-not-runtime')
             self.assertEqual(result['sha256'],exporter.VECTORS_SHA)
             self.assertEqual(result['excluded'],dict(square_root=1536,runtime_error=10,alias=54))
             before=out.stat().st_mtime_ns;exporter.run(root,out,report);self.assertEqual(before,out.stat().st_mtime_ns)

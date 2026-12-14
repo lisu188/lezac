@@ -1,5 +1,46 @@
 # Production Behavior-4 Steering Integration
 
+## Current Replay
+
+The App uses the production motion prefix, which selects a target before
+steering. The fixture starts later: its two input words are already the
+chosen direction at the Real48 helper or its caller. Treating them as the
+position of a single live player made the inactive second slot win 209
+times. Only 152 of those selections changed the velocity, so checking
+outputs alone missed 57 wrong inputs. At case 211 the vector (-257,32767)
+and speed 494 produced (493,0) instead of (-3,493).
+
+The steering and pre-terrain diagnostics now check the one-player choice
+first. When the inactive slot wins, they place both active players at the
+recorded offset and require the exact input again before calling production
+movement. This is fixture preparation, not a change to targeting or evidence
+of two-player gameplay. The inactive Y value in this check is the current
+high-level model, not recovered stack history.
+
+At 1000:70FE the original adds the absolute components in a word. At 7100
+it sign-extends the result and compares against a zero-extended threshold.
+With threshold FFFFh all 2,136 inputs take the homing branch when due.
+The existing vector bytes and their SHA-256 are unchanged. The admission
+bit and exporter fields `app_homing_cases` and `app_gate_excluded` describe
+the former wide sum only (`admission_scope=legacy-wide-sum-not-runtime`).
+The App checks all 64 caller cases, including the 12 the old gate excluded.
+
+Run the fixture export and both consumers, then optionally replay the
+original from the clock check to the common terrain jump on Linux with
+Unicorn 2.1.4 and the supplied executable:
+
+```sh
+ctest --test-dir build -R '^actor_steering_(app_original|vector_original|vectors_cli)$' --output-on-failure
+python3 -B tools/check_actor_steering_gate.py --vectors build/actor-steering-vectors.bin
+```
+
+The latter checks 2,136 due and 2,136 off-tick paths (ticks 96 and 97,
+period 24), 9,157,525 instructions total. It observes 710D and 712B and
+checks the 714F endpoint, stack, velocity, unchanged code and random state.
+No C++ output enters that replay. These are controlled helper cases, not
+evidence of natural frame timing. The sections below describe the earlier
+integration and its original coverage.
+
 ## Production Change
 
 `App::retargetMonster` now obtains homing velocities from

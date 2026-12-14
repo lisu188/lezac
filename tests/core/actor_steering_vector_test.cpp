@@ -23,11 +23,11 @@ void replay(const char* path) {
                 << " actual=" << result.vx8 << ',' << result.vy8 << " original=" << row.vx8 << ',' << row.vy8 << '\n';
             throw std::runtime_error("Typed steering differs from original writes");
         }
-        callers+=row.domain;admitted+=row.homingAdmitted;
+        callers+=row.domain;admitted+=row.legacyHomingAdmitted;
     }
     require(rows.size()==2136 && callers==64 && admitted==2097,"Typed steering corpus differs");
-    std::cout << "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 app_homing_cases=2097"
-        << " app_gate_excluded=39 real_callsite_in_API=1 original_expected_writes=1 full_frame_claim=0\n";
+    std::cout << "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 legacy_app_homing_cases=2097"
+        << " legacy_app_gate_excluded=39 real_callsite_in_API=1 original_expected_writes=1 full_frame_claim=0\n";
 }
 }
 int main(int argc,char** argv) {

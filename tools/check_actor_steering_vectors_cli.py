@@ -37,7 +37,11 @@ def run(api,app,vectors,out):
                     stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60)
                 (out/(name+'-'+label+'.log')).write_bytes(result.stdout)
                 if label=='baseline':
-                    expected=b'actor_steering_app_original=ok cases=2136 homing_calls=2097' if name=='app' else b'actor_steering_vector_original=ok cases=2136'
+                    expected=(b'actor_steering_app_original=ok cases=2136 homing_calls=2136 motion_gates=2136 '
+                              b'off_gate_controls=2136 zero_period_controls=2136 legacy_gate_exclusions_checked=39 '
+                              b'original_live_caller_rows=64 admitted_live_caller_rows=64 inactive_selections=209 '
+                              b'inactive_caller_selections=20 random_seed_unchanged=1' if name=='app'
+                              else b'actor_steering_vector_original=ok cases=2136')
                     if result.returncode!=0 or expected not in result.stdout:
                         raise ValueError('Original steering CLI baseline failed: '+name)
                 elif result.returncode!=1 or b'Steering vector fixture' not in result.stdout:
@@ -51,7 +55,7 @@ def run(api,app,vectors,out):
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['binaries_preserved']:
         raise ValueError('Steering CLI binary changed during checks')
-    print('actor_steering_vectors_cli=ok original_cases=2136 admitted=2097 malformed=7 executables='+
+    print('actor_steering_vectors_cli=ok original_cases=2136 admitted=2136 malformed=7 executables='+
         str(len(programs))+' binaries_preserved=1 report='+str(out/'report.json'))
 
 

@@ -141,4 +141,39 @@ inline void verifyWrappedEdgeMasks(GameplayReplay& game) {
     }
 }
 
+// 1000:655B..7517 with the live regression's synthetic 12-column map.
+// Compare each pre-motion window and the resulting walker, including the
+// two damage updates that cross the right edge into the next linear row.
+inline void verifyWrappedWalkerStep(int step, const gameplay::ActorTerrainWindow& before,
+                                    const gameplay::ActiveMonster& after) {
+    struct Step {
+        std::array<uint8_t, 16> cells;
+        int origin, x, y, vy8, fracY, hp;
+    };
+    static constexpr std::array<Step, 13> steps{{
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}, 21, 81, 16, 64, 64, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}, 21, 82, 16, 128, 192, 4},
+        {{117, 117, 117, 117, 117, 0, 0, 117, 117, 0, 0, 117, 117, 117, 117, 2}, 21, 83, 17, 192, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 117, 117, 0, 2}, 21, 84, 18, 256, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 117, 0, 2, 2}, 22, 85, 16, 0, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 117, 0, 2, 2}, 22, 86, 16, 0, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 117, 117, 0, 2, 2}, 22, 87, 16, 0, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2}, 22, 88, 16, 0, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2}, 22, 89, 16, 0, 128, 4},
+        {{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2}, 22, 90, 16, 0, 128, 4},
+        {{0, 0, 0, 117, 0, 0, 0, 117, 0, 0, 0, 0, 0, 0, 2, 2}, 22, 91, 16, 0, 128, 4},
+        {{0, 0, 117, 0, 0, 0, 117, 0, 0, 0, 0, 117, 0, 0, 2, 2}, 22, 92, 16, 0, 128, 2},
+        {{117, 0, 0, 0, 117, 0, 0, 0, 0, 0, 117, 0, 0, 2, 2, 2}, 23, 93, 16, 0, 128, 0},
+    }};
+    const auto& expected = steps.at(static_cast<size_t>(step));
+    const bool fatal = expected.hp == 0;
+    if (before.origin != expected.origin || before.cells != expected.cells ||
+        after.x != expected.x || after.y != expected.y || after.vx8 != 256 || after.vy8 != expected.vy8 ||
+        after.fracX != 0 || after.fracY != expected.fracY || after.hp != expected.hp ||
+        after.behavior != (fatal ? 2 : 3) || after.kind != (fatal ? 12 : 1) ||
+        (expected.hp < 4 && after.animFrame != 48)) {
+        throw std::runtime_error("wrapped walker impact differs at update " + std::to_string(step + 1));
+    }
+}
+
 } // namespace lezac::diagnostics

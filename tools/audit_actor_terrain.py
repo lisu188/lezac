@@ -83,6 +83,65 @@ def original_case(image, x, y, kind, patches, words):
             ', '.join(map(str, result)) + suffix + '},')
 
 
+# Flame locations before each actor dispatch, taken from the synthetic App
+# room. They are inputs, not evidence for the original flame producer.
+WALKER_FLAMES = (
+    (),
+    (),
+    (21, 22, 23, 24, 33, 36, 45, 48, 57, 58, 59),
+    (8, 9, 10, 11, 12, 13, 20, 25, 32, 37, 44, 48, 49, 56, 57, 58, 72),
+    (0, 8, 13, 19, 26, 31, 38, 43, 49, 50, 55, 57, 58, 84),
+    (2, 6, 15, 18, 27, 30, 39, 42, 49, 50, 51, 54, 57, 58, 73),
+    (5, 16, 17, 28, 29, 40, 41, 49, 50, 52, 53, 57, 58, 85),
+    (4, 16, 28, 41, 50, 51, 52, 57, 72),
+    (5, 15, 27, 30, 39, 42, 50, 52, 53, 57, 84),
+    (2, 19, 26, 38, 43, 50, 51, 53, 55, 57),
+    (1, 20, 25, 37, 44, 50, 52, 56, 57),
+    (0, 21, 24, 36, 45, 49, 52, 54, 57),
+    (22, 23, 35, 46, 49, 51, 54, 57),
+)
+
+
+def walker_steps(image):
+    x, y, vx, vy, fx, fy, health = 80, 16, 256, 0, 0, 0, 3
+    for tick, flames in enumerate(WALKER_FLAMES, 2):
+        ram, regs = initial(image, x, y, 1, 3)
+        ram[0x40000:0x50000] = bytes(65536)
+        ram[0x40000 + 60:0x40000 + 72] = bytes([2]) * 12
+        for cell in flames:
+            ram[0x40000 + cell] = 0x75
+        for offset, value in ((0xc204, 12), (0x2066, 24), (0x78c2, tick)):
+            struct.pack_into('<H', ram, DATA + offset, value)
+        struct.pack_into('<hh', ram, BP - 14, vy, vx)
+        ram[BP - 16], ram[BP - 17] = fx, fy
+        actor = bytearray(38)
+        actor[:5] = bytes((1, 2, 0, 1, 2))
+        struct.pack_into('<hhHHH', actor, 6, vx, vy, fx, fy, 256)
+        actor[20:29] = bytes((6, 3, 44, 43, 44, 0, 3, 1, 1))
+        actor[36] = health
+        ram[ACTOR:ACTOR + 38] = actor
+        # Tag the two impact descriptors with their one-based indices.
+        for sprite in (48, 49):
+            struct.pack_into('<BBH', ram, DATA + 0xc322 + 4 * sprite, 17, 10, sprite)
+        _, end, *_ = execute(ram, regs, START, 0x17517, observed=False)
+        y, x = struct.unpack_from('<hh', end, BP - 46)
+        vy, vx = struct.unpack_from('<hh', end, BP - 14)
+        fx, fy = end[BP - 16], end[BP - 17]
+        health = end[ACTOR + 36]
+        fatal = end[ACTOR + 21] == 2
+        origin, = struct.unpack_from('<H', end, BP - 42)
+        last, cursor = struct.unpack_from('<HH', end, DATA + 0x2072)
+        sprite, = struct.unpack_from('<H', end, DATA + 0xc21e + 8 * 2 + 6)
+        cells = end[DATA + 0x2048:DATA + 0x2058]
+        require((last, sprite) == {13: (36, 49), 14: (49, 49)}.get(tick, (0, 0)) and
+                cursor == origin + 13 and (vx, fx) == (256, 0), 'walker footprint or impact changed')
+        require(fatal == (tick == 14) and (not fatal or
+                (end[ACTOR], end[ACTOR + 2], end[ACTOR + 27]) == (12, 25, 0)),
+                'walker death transition differs')
+        values = (origin, x, y, vy, fy, 0 if fatal else health + 1)
+        yield '        {{' + ', '.join(map(str, cells)) + '}, ' + ', '.join(map(str, values)) + '},'
+
+
 def sweep(image):
     output = bytearray()
     for kind, behavior, stop in ((1, 0, 0x16737), (13, 2, 0x17018)):
@@ -103,6 +162,8 @@ def main():
     fixture = (ROOT / 'src/diagnostics/actor_terrain_fixture.hpp').read_text(encoding='ascii')
     table = '\n'.join(original_case(image, *row) for row in CASES)
     require(fixture.count(table) == 1, 'regenerated actor controls differ from the App fixture')
+    walker = '\n'.join(walker_steps(image))
+    require(fixture.count(walker) == 1, 'wrapped walker steps differ from the App fixture')
     flags = sweep(image)
     digest = hashlib.sha256(flags).hexdigest()
     require(digest == 'f293ac13e2b35968860f899bd57d101f22b82ebdd4b1bea79159e069a88a20ed',
@@ -114,7 +175,7 @@ def main():
             require(f'0x{fnv:016x}ull' in fixture, 'App mask digest differs')
     verify_engine()
     require(image == original_image(), 'original input changed')
-    print(f'actor_terrain=ok controls={len(CASES)} masks={len(flags)} sha256={digest}')
+    print(f'actor_terrain=ok controls={len(CASES)} masks={len(flags)} sha256={digest} walker={len(WALKER_FLAMES)}')
 
 
 if __name__ == '__main__':

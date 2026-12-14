@@ -6826,6 +6826,15 @@ if(BUILD_TESTING)
         TIMEOUT 90
         PASS_REGULAR_EXPRESSION "^fragment_retirement=ok fragments=32 collapses=36 bytes=206401 original_cpu=0 natural_gameplay=0 bounds=68 bound_bytes=55584")
 
+    add_test(NAME fragment_bank_original
+        COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_fragment_bank.py
+                --exe $<TARGET_FILE:lezac_gameplay_api_test>)
+    set_tests_properties(fragment_bank_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "^fragment_bank=ok direct=203 flame=199 bytes=15017488 original_cpu=0 natural_gameplay=0")
+
     add_test(NAME fracture_motion_scratch COMMAND lezac_gameplay_api_test --fracture-motion)
     set_tests_properties(fracture_motion_scratch PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

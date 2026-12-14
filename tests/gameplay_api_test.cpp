@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 using namespace lezac;
 using namespace lezac::gameplay;
@@ -368,6 +369,70 @@ struct FlameDigest {
         byte(static_cast<uint8_t>(v >> 8));
     }
 };
+
+void captureFragmentBank(const resources::AssetCatalog& assets, const char* path) {
+    std::ofstream output(path, std::ios::binary);
+    output.exceptions(std::ios::failbit | std::ios::badbit);
+    const auto run = [&](uint16_t limit, bool flame) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        auto& level = state.level_;
+        level.width = level.height = 16;
+        level.tiles.assign(256, 0);
+        level.wordLayer.assign(256, 0);
+        state.mapPlaneMemory_.restoreSeparatedPlanesForFixture();
+        level.tiles[72] = 0x75;
+        level.tiles[73] = 0x68;
+        level.tiles[74] = 0x69;
+        level.wordLayer[73] = 0x4001;
+        level.wordLayer[74] = 0x4002;
+        auto memory = replay.damageLaneMemory();
+        writeDamageLaneWord(memory, 0x2074, 0x1234);
+        writeDamageLaneWord(memory, 0x2076, 1);
+        writeDamageLaneWord(memory, 0x207e, limit);
+        for (uint16_t i = 0; i < 1601 * 11; ++i)
+            memory.write(static_cast<uint16_t>(0x209e + i), static_cast<uint8_t>(31 * i + 17));
+        for (uint16_t i = 0; i < 199; ++i)
+            memory.write(static_cast<uint16_t>(0x78d6 + i), static_cast<uint8_t>(5 * i + 3));
+        memory.write(0x79c8, 0xa5);
+        const auto sample = [&](uint8_t kind) {
+            std::vector<uint8_t> bytes{kind, memory.read(0x79c8)};
+            const auto bank = [&](uint16_t first, uint16_t count) {
+                for (uint16_t i = 0; i < count; ++i) bytes.push_back(memory.read(static_cast<uint16_t>(first + i)));
+            };
+            bank(0x2074, 4);
+            bank(0x207e, 2);
+            bank(0x209e, 1601 * 11);
+            bank(0x78d6, 199);
+            bytes.insert(bytes.end(), level.tiles.begin(), level.tiles.end());
+            for (const auto word : level.wordLayer) {
+                bytes.push_back(static_cast<uint8_t>(word));
+                bytes.push_back(static_cast<uint8_t>(word >> 8));
+            }
+            output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        };
+        if (flame) {
+            state.flameRecords_[0] = {72, 79, -31, 100, 0, 9, 0x75, 5, 3, 0x1234};
+            replay.updateFlameRecords();
+            sample(0x59);
+        } else {
+            const auto seed = [&](uint16_t cell, uint8_t x, uint8_t y) {
+                uint8_t kind = 0x59;
+                replay.queuePhysicalTileDamage(cell, x, y, true, &kind);
+                sample(kind);
+            };
+            seed(73, 0x81, 0x7f);
+            seed(73, 1, 2);
+            seed(74, 0x80, 0xff);
+        }
+    };
+    for (uint16_t limit = 0; limit <= 200; ++limit) run(limit, false);
+    run(1599, false);
+    run(1600, false);
+    for (uint16_t limit = 0; limit < 199; ++limit) run(limit, true);
+    output.close();
+}
 
 void checkFractureMotion(const resources::AssetCatalog& assets) {
     // DS:2090..2093, DS:78D2..78D5 and DS:208C at the returns from
@@ -1074,6 +1139,10 @@ int main(int argc, char** argv) {
     }
     if (argc == 3 && std::string_view(argv[1]) == "--record-prompt") {
         checkRecordPrompt(assets, argv[2]);
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--fragment-bank") {
+        captureFragmentBank(assets, argv[2]);
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--fracture-motion") {

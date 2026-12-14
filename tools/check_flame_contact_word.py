@@ -26,7 +26,7 @@ CONTRACT = (
     'lezac::gameplay::lookupDamageLaneBytes(memory, true);',
     'incomingY = memory.read(0x661e);',
     '} else sound_.writeSharedCursor(static_cast<uint16_t>(debris ?\n'
-    '                            kDebrisRecordIndexBase + debrisQueue_.size() : collapseQueue_.size()));',
+    '                            debrisQueue_.liveBound(kDebrisRecordIndexBase) : collapseQueue_.size()));',
     'const uint16_t cursor = sound_.requestCursor();',
     'const uint8_t weight = debris ? 1 : memory.read(static_cast<uint16_t>(0x661f + 15u * cursor));',
     'const uint8_t mass = memory.read(static_cast<uint16_t>(0x78d5 + slot));',

@@ -37,7 +37,36 @@ separately. The live-only protocol cannot represent a final limit below
 199, so it omits the four combinations of 199 and rest 99. The memory
 unit checks the raw word directly, including the 199 to 198 decrement:
 the low word remains readable even when the debris iteration range is
-empty. This does not establish subsequent seeding into reserved slots.
+empty.
+
+## Seeding into the shared bank
+
+At 1000:375E the fragment seeder increments the raw limit. At 3783 it
+selects the resulting one-based slot in the eleven-byte bank at DS:209E.
+For example, a limit of 198 becomes 199. The new record starts at DS:2920,
+in the last flame slot, not DS:292B (the first normal fragment). This
+overwrites the eleven record bytes without changing the separate flame
+mass at DS:78D6 + 198 or the number of active flames. The next accepted
+seed uses slot 200. At 4784 the flame contact path also takes its velocity
+destination from the raw limit, not the length of the visible fragment
+range.
+
+The bank test takes three samples per initial limit (0..200, 1599, 1600):
+a fresh seed, a duplicate and a seed at the adjacent cell. It also runs
+the original flame update at 1000:45FA for limits 0..198. Each sample
+includes the result byte, seeder latch, shared cursor, flame count, raw
+limit, all 1,601 physical records, all 199 separate mass bytes and both
+16 by 16 map planes. The two output digests cover 808 samples, or
+15,017,488 bytes. The old code differed on all 597 direct samples starting
+below 199 and all 199 flame samples, but none of the 12 controls.
+These are seeded DOS comparisons, not evidence that a specific campaign
+route reaches every initial limit.
+
+```sh
+python3 -B tools/check_fragment_bank.py --original
+python3 -S -B tools/check_fragment_bank.py --exe build/lezac_gameplay_api_test
+ctest --test-dir build -R '^fragment_bank_original$' --output-on-failure
+```
 
 ## Collapse pass
 

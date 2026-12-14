@@ -23,7 +23,8 @@ PINS = {
 PHYSICAL = (
     'const uint16_t start = static_cast<uint16_t>(static_cast<uint16_t>(cell * 2u) >> 1);',
     'const uint16_t word = mapPlaneMemory_.readWord(start, level_.tiles, level_.wordLayer);',
-    'lezac::gameplay::seedFallingFragmentPhysical(debrisQueue_, cell, forwardPhase, reversePhase,',
+    'FragmentSeedBank fragments{debrisQueue_, flameRecords_};',
+    'lezac::gameplay::seedFallingFragmentPhysical(fragments, cell, forwardPhase, reversePhase,',
     'return mapPlaneMemory_.readObject(static_cast<int>(rawCell), level_.tiles, level_.wordLayer);',
     'auto geometry = lezac::gameplay::seedCollapseWordGroupPhysical(level_.width, start,',
     'return mapPlaneMemory_.readWord(physicalCell, level_.tiles, level_.wordLayer);',
@@ -140,7 +141,7 @@ def self_check(expected):
             pass
         else:
             raise AssertionError('accepted physical seed source mutant')
-    print(f'collapse_physical_seed_checker=ok output_rejected={len(mutants)} source_rejected=11 masks=0')
+    print(f'collapse_physical_seed_checker=ok output_rejected={len(mutants)} source_rejected={len(PHYSICAL) + len(CALLERS)} masks=0')
 
 
 def run(exe, out, incoming, expected):

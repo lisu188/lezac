@@ -41,6 +41,29 @@ public:
     }
 };
 
+// The first 199 eleven-byte slots share their storage with flames. A
+// wrapped contact can lower DS:207E into that prefix before the next seed.
+struct FragmentSeedBank {
+    RetainedRecordQueue<DebrisRecord>& debris;
+    RetainedRecordQueue<FlameRecord>& flames;
+
+    size_t size() const { return debris.size(); }
+
+    void push_back(const DebrisRecord& record) {
+        const auto limit = debris.liveBound(kDebrisRecordIndexBase);
+        if (limit >= kDebrisRecordIndexBase) {
+            debris.push_back(record);
+            return;
+        }
+        // 375E increments the last slot; 3783 selects it. The separate
+        // mass byte at 78D6 + limit and the live flame count do not change.
+        auto& slot = flames.retainedSlot(limit);
+        for (size_t byte = 0; byte < DebrisRecord::byteCount; ++byte)
+            writeFlameLaneByte(slot, byte, record.byteAt(byte));
+        debris.setLiveBound(static_cast<uint16_t>(limit + 1), kDebrisRecordIndexBase);
+    }
+};
+
 void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
     game.damageLaneData_[0x2082] = slot;
     game.damageLaneData_[0x2083] = 0;
@@ -2767,7 +2790,7 @@ void GameplayOperations::updateFlameRecords() {
                             lezac::gameplay::lookupDamageLaneBytes(memory, true);
                             incomingY = memory.read(0x661e);
                         } else sound_.writeSharedCursor(static_cast<uint16_t>(debris ?
-                            kDebrisRecordIndexBase + debrisQueue_.size() : collapseQueue_.size()));
+                            debrisQueue_.liveBound(kDebrisRecordIndexBase) : collapseQueue_.size()));
                         const uint16_t cursor = sound_.requestCursor();
                         const uint8_t weight = debris ? 1 : memory.read(static_cast<uint16_t>(0x661f + 15u * cursor));
                         if (flagged && debris && flameRecords_[index].variant > 0) stamp(target, 0xff);
@@ -2910,8 +2933,9 @@ void GameplayOperations::queuePhysicalTileDamage(uint16_t cell, uint8_t forwardP
             // move (CONFIRMED by the L2 capture; the earlier markDamagedTile
             // call here was unfaithful). Cap check 3753: refuse once slot
             // index base + record count reaches 0x640.
+            FragmentSeedBank fragments{debrisQueue_, flameRecords_};
             tileSeederResult_ = static_cast<uint8_t>(
-                lezac::gameplay::seedFallingFragmentPhysical(debrisQueue_, cell, forwardPhase, reversePhase,
+                lezac::gameplay::seedFallingFragmentPhysical(fragments, cell, forwardPhase, reversePhase,
                     [&](size_t rawCell) {
                         return mapPlaneMemory_.readWord(static_cast<int>(rawCell), level_.tiles, level_.wordLayer);
                     },

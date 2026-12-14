@@ -5,7 +5,7 @@ import unittest
 import check_flame_contact_word as checker
 
 SEEDED = ('} else sound_.writeSharedCursor(static_cast<uint16_t>(debris ?\n'
-          '                            kDebrisRecordIndexBase + debrisQueue_.size() : collapseQueue_.size()));')
+          '                            debrisQueue_.liveBound(kDebrisRecordIndexBase) : collapseQueue_.size()));')
 
 
 class SeededCursorTests(unittest.TestCase):
@@ -37,9 +37,11 @@ class SeededCursorTests(unittest.TestCase):
 
     def test_seeded_class_and_both_queue_addresses_are_bound(self):
         for old, new in (
-            ('debris ?\n                            kDebrisRecordIndexBase', '!debris ?\n                            kDebrisRecordIndexBase'),
-            ('kDebrisRecordIndexBase + debrisQueue_.size()', 'debrisQueue_.size()'),
-            ('debrisQueue_.size() : collapseQueue_.size()', 'collapseQueue_.size() : debrisQueue_.size()'),
+            ('debris ?\n                            debrisQueue_', '!debris ?\n                            debrisQueue_'),
+            ('debrisQueue_.liveBound(kDebrisRecordIndexBase)', 'debrisQueue_.size()'),
+            ('debrisQueue_.liveBound(kDebrisRecordIndexBase)', 'kDebrisRecordIndexBase + debrisQueue_.size()'),
+            ('debrisQueue_.liveBound(kDebrisRecordIndexBase) : collapseQueue_.size()',
+             'collapseQueue_.size() : debrisQueue_.liveBound(kDebrisRecordIndexBase)'),
             (SEEDED, SEEDED.replace('} else ', '} '))):
             self.check_mutation(old, new)
 

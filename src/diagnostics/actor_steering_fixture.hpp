@@ -14,7 +14,8 @@ struct ActorSteeringFixtureRow {
     uint16_t speed=0;
     int16_t vx8=0,vy8=0;
     uint8_t domain=0;
-    bool homingAdmitted=false;
+    // Frozen wide-sum classification, not the signed 16-bit gate at 7100.
+    bool legacyHomingAdmitted=false;
 };
 
 inline std::vector<ActorSteeringFixtureRow> readActorSteeringFixture(const std::filesystem::path& path) {
@@ -46,7 +47,7 @@ inline std::vector<ActorSteeringFixtureRow> readActorSteeringFixture(const std::
         if (row.originalCase>=3736 || (i && row.originalCase<=rows.back().originalCase) || row.domain>1 || gate>1 ||
             bool(gate)!=(std::abs(int{row.dx})+std::abs(int{row.dy})<65535))
             throw std::runtime_error("Steering vector row/domain differs");
-        row.homingAdmitted=gate!=0;callers+=row.domain;admitted+=row.homingAdmitted;rows.push_back(row);
+        row.legacyHomingAdmitted=gate!=0;callers+=row.domain;admitted+=row.legacyHomingAdmitted;rows.push_back(row);
     }
     if (at!=bytes.size() || callers!=64 || admitted!=2097) throw std::runtime_error("Steering vector fixture coverage differs");
     return rows;

@@ -1449,12 +1449,12 @@ if(BUILD_TESTING)
         add_test(NAME actor_steering_vector_original COMMAND lezac_actor_steering_vector_test
             ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors.bin)
         set_tests_properties(actor_steering_vector_original PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 app_homing_cases=2097 app_gate_excluded=39 real_callsite_in_API=1 original_expected_writes=1 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 legacy_app_homing_cases=2097 legacy_app_gate_excluded=39 real_callsite_in_API=1 original_expected_writes=1 full_frame_claim=0")
         add_test(NAME actor_steering_app_original COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
             $<TARGET_FILE:lezac_cpp> --debug-actor-steering-vectors ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors.bin)
         set_tests_properties(actor_steering_app_original PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 180
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-            PASS_REGULAR_EXPRESSION "actor_steering_app_original=ok cases=2136 homing_calls=2097 motion_gates=2097 off_gate_controls=2097 zero_period_controls=2097 excluded_by_existing_gate=39 original_live_caller_rows=64 admitted_live_caller_rows=52 random_seed_unchanged=1 actual_retargetMonster=0 actual_updateMonsterMotion=1 original_divide_fault=1 natural_route=0 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "actor_steering_app_original=ok cases=2136 homing_calls=2136 motion_gates=2136 off_gate_controls=2136 zero_period_controls=2136 legacy_gate_exclusions_checked=39 original_live_caller_rows=64 admitted_live_caller_rows=64 inactive_selections=209 inactive_caller_selections=20 random_seed_unchanged=1 actual_retargetMonster=0 actual_updateMonsterMotion=1 original_divide_fault=1 natural_route=0 full_frame_claim=0")
         add_test(NAME actor_steering_vectors_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_steering_vectors.py -v)
         set_tests_properties(actor_steering_vectors_rejections PROPERTIES TIMEOUT 900
@@ -1465,7 +1465,7 @@ if(BUILD_TESTING)
             --vectors ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors.bin
             --out ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors-cli)
         set_tests_properties(actor_steering_vectors_cli PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "actor_steering_vectors_cli=ok original_cases=2136 admitted=2097 malformed=7 executables=2 binaries_preserved=1")
+            PASS_REGULAR_EXPRESSION "actor_steering_vectors_cli=ok original_cases=2136 admitted=2136 malformed=7 executables=2 binaries_preserved=1")
         if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             add_test(NAME actor_steering_vector_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_steering_vector_mutations.py --cxx ${CMAKE_CXX_COMPILER}

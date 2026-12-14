@@ -13,6 +13,7 @@ import unittest
 
 import level1_fidelity as fidelity
 import level1_original as original
+from natural_route_window import check_raster_work
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE: Path | None = None
@@ -212,13 +213,29 @@ class OwnedScoutTests(unittest.TestCase):
         full = rows(new/"trace.jsonl")
         self.assertEqual(full[0].pop("hud_completion_source"), "live-presentation-state-v1")
         hud_rows = rows(hud/"trace.jsonl")
-        self.assertEqual(len(full),len(hud_rows))
-        for r,h in zip(full,hud_rows):
-            if r.get("phase") in ("present","post_update"):
-                self.assertEqual(r.pop("hud_completion"),h["hud_completion"])
+        owned = rows(old / "trace.jsonl")
+        self.assertEqual(len(full), len(hud_rows))
+        self.assertEqual(len(full), len(owned))
+        # C++ raster regression for this five-frame route, not a DOS timing claim.
+        presentations = []
+        for r, h, baseline in zip(full, hud_rows, owned):
+            self.assertNotIn("raster_work", baseline)
+            self.assertNotIn("raster_work", h)
+            if r.get("phase") == "present":
+                tick = r["tick"]
+                self.assertIs(type(tick), int)
+                work = r.pop("raster_work")
+                check_raster_work(work, tick)
+                dispatches, credits = (261072, 309152) if tick < 602 else (261220, 309300)
+                self.assertEqual(work, {"dispatches": dispatches, "words": 48704,
+                                        "credits": credits}, tick)
+                presentations.append(tick)
+            if r.get("phase") in ("present", "post_update"):
+                self.assertEqual(r.pop("hud_completion"), h["hud_completion"])
             if "frame" in r:
-                self.assertEqual((new/r["frame"]).read_bytes(),(old/r["frame"]).read_bytes())
-        self.assertEqual(full, rows(old/"trace.jsonl"))
+                self.assertEqual((new / r["frame"]).read_bytes(), (old / r["frame"]).read_bytes())
+        self.assertEqual(presentations, list(range(600, 605)))
+        self.assertEqual(full, owned)
 
         recorded, proc = self.replay("damage", 600, (*flags, "--damage-storage"), "--replay-campaign-scout", route)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -226,6 +243,9 @@ class OwnedScoutTests(unittest.TestCase):
         observed = rows(recorded / "trace.jsonl")
         self.assertEqual(observed[0].pop("damage_storage"), "retained-damage-v1")
         for r in observed:
+            if r.get("phase") == "present":
+                self.assertIs(type(r["tick"]), int)
+                check_raster_work(r["raster_work"], r["tick"])
             if r.get("phase") in ("present", "post_update"):
                 self.assertEqual(len(bytes.fromhex(r.pop("damage_storage_hex"))), 21560)
         self.assertEqual(observed, rows(new / "trace.jsonl"))

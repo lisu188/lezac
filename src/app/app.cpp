@@ -21943,28 +21943,58 @@ public:
         lezac::diagnostics::SoundDiagnostics(sound_).debugSoundHookEvidence(fixturePath);
     }
 
+    // These fixtures begin after target selection (7018, 710D or 346B).
+    // First check the one-player choice; then reproduce the supplied vector
+    // through the normal selector, even if the inactive slot would win.
+    bool prepareMotionFixtureTarget(const ActiveMonster& actor, int16_t dx, int16_t dy, uint32_t originalCase) {
+        player_.x=static_cast<float>(actor.x+dx);
+        player_.y=static_cast<float>(actor.y+dy);
+        playerCount_=1;
+        const auto onePlayer=monsterTargetDelta(actor);
+        const auto magnitude=[](int16_t v) { return v == -32768 ? -32768 : std::abs(int{v}); };
+        const bool inactive=magnitude(dx)+magnitude(dy)>6000;
+        if (onePlayer.x!=(inactive ? 6000 : dx) || onePlayer.y!=(inactive ? 0 : dy))
+            throw std::runtime_error("Single-player motion target differs at "+std::to_string(originalCase));
+        if (inactive) {
+            playerCount_=2;
+            player2_.x=player_.x;
+            player2_.y=player_.y;
+        }
+        const auto selected=monsterTargetDelta(actor);
+        if (selected.x!=dx || selected.y!=dy)
+            throw std::runtime_error("Original movement input differs at "+std::to_string(originalCase));
+        return inactive;
+    }
+
     void debugActorSteeringVectors(const std::string& fixturePath) {
         const auto rows=lezac::diagnostics::readActorSteeringFixture(fixturePath);
         load();resetLevel(2);ui_.setMenu(false);
-        playerCount_=1;lives_=2;playerDead_=false;pendingLifeLoss_=false;levelRestartPromoted_=false;
+        playerCount_=1;lives_=lives2_=2;playerDead_=player2Dead_=false;
+        pendingLifeLoss_=pendingLifeLoss2_=false;levelRestartPromoted_=false;
         if (originalPlayerState(1)!=1 || originalPlayerState(2)!=0)
             throw std::runtime_error("Steering App player admission differs");
-        unsigned admitted=0,excluded=0,callers=0,mismatches=0;
+        unsigned legacyExcluded=0,callers=0,mismatches=0,inactiveSelections=0,inactiveCallers=0;
         std::string firstMismatch,shippedMismatch;
         for (const auto& row : rows) {
-            if (!row.homingAdmitted) { ++excluded;continue; }
-            ++admitted;callers+=row.domain;
-            player_.x=static_cast<float>(row.dx);player_.y=static_cast<float>(row.dy);
+            // The frozen admission byte predates the signed word sum at 7100.
+            // At threshold FFFF every possible signed sum takes the homing path.
+            legacyExcluded+=!row.legacyHomingAdmitted;
+            callers+=row.domain;
             ActiveMonster seed;seed.kind=1;seed.behavior=4;seed.ai0=24;seed.ai1=row.speed;seed.ai2=65535;
             seed.x=0;seed.y=0;seed.vx8=321;seed.vy8=-222;seed.alive=true;
+            if (prepareMotionFixtureTarget(seed,row.dx,row.dy,row.originalCase)) {
+                ++inactiveSelections;
+                inactiveCallers+=row.domain;
+            }
             randomSeed_=0x12345678u;
-            auto direct=seed;logicTick_=96;updateMonsterMotion(direct,0.0f);
+            const auto direct=lezac::core::actorSteeringVector8(row.dx,row.dy,row.speed);
             auto gated=seed;logicTick_=96;updateMonsterMotion(gated,0.0f);
             if (direct.vx8!=row.vx8 || direct.vy8!=row.vy8 || gated.vx8!=row.vx8 || gated.vy8!=row.vy8) {
                 ++mismatches;
                 const std::string detail="case="+std::to_string(row.originalCase)+" delta="+
                     std::to_string(row.dx)+','+std::to_string(row.dy)+" speed="+std::to_string(row.speed)+
-                    " actual="+std::to_string(direct.vx8)+','+std::to_string(direct.vy8)+
+                    " helper="+std::to_string(direct.vx8)+','+std::to_string(direct.vy8)+
+                    " motion="+std::to_string(gated.vx8)+','+std::to_string(gated.vy8)+
                     " original="+std::to_string(row.vx8)+','+std::to_string(row.vy8);
                 if (firstMismatch.empty()) firstMismatch=detail;
                 if (row.speed==494 && shippedMismatch.empty()) shippedMismatch=detail;
@@ -21981,13 +22011,14 @@ public:
                 throw std::runtime_error("Steering zero-period state changed");
             if (randomSeed_!=0x12345678u) throw std::runtime_error("Steering homing consumed RNG");
         }
-        if (admitted!=2097 || excluded!=39 || callers!=52)
+        if (rows.size()!=2136 || legacyExcluded!=39 || callers!=64 || inactiveSelections!=209 || inactiveCallers!=20)
             throw std::runtime_error("Steering App original corpus coverage differs");
         if (mismatches) throw std::runtime_error("Steering App differs from original writes: cases="+
             std::to_string(mismatches)+" first="+firstMismatch+" shipped_speed="+shippedMismatch);
-        std::cout << "actor_steering_app_original=ok cases=2136 homing_calls=2097 motion_gates=2097"
-            << " off_gate_controls=2097 zero_period_controls=2097 excluded_by_existing_gate=39"
-            << " original_live_caller_rows=64 admitted_live_caller_rows=52 random_seed_unchanged=1"
+        std::cout << "actor_steering_app_original=ok cases=2136 homing_calls=2136 motion_gates=2136"
+            << " off_gate_controls=2136 zero_period_controls=2136 legacy_gate_exclusions_checked=39"
+            << " original_live_caller_rows=64 admitted_live_caller_rows=64 inactive_selections=209"
+            << " inactive_caller_selections=20 random_seed_unchanged=1"
             << " actual_retargetMonster=0 actual_updateMonsterMotion=1 original_divide_fault=1 natural_route=0 full_frame_claim=0\n";
     }
 
@@ -22027,23 +22058,7 @@ public:
             std::fill(level_.tiles.begin(),level_.tiles.end(),0);
             const int column=(actor.x+4)>>3,top=actor.y>>3;
             for (int i=0;i<4;++i) tileRef(column+i-1,top+2)=input.tiles[static_cast<size_t>(i)];
-            player_.x=static_cast<float>(actor.x+input.dx);player_.y=static_cast<float>(actor.y+input.dy);
-            // The fixture starts at 7018, after target selection. With only
-            // P1 live, the inactive slot can beat a large supplied delta.
-            playerCount_=1;
-            const auto onePlayer=monsterTargetDelta(actor);
-            const auto magnitude=[](int16_t v) { return v == -32768 ? -32768 : std::abs(int{v}); };
-            const bool inactive=magnitude(input.dx)+magnitude(input.dy)>6000;
-            if (onePlayer.x!=(inactive ? 6000 : input.dx) || onePlayer.y!=(inactive ? 0 : input.dy))
-                throw std::runtime_error("Single-player motion target differs at "+std::to_string(row.originalCase));
-            if (inactive) {
-                ++inactiveSelections;
-                playerCount_=2;
-                player2_.x=player_.x;player2_.y=player_.y;
-            }
-            const auto selected=monsterTargetDelta(actor);
-            if (selected.x!=input.dx || selected.y!=input.dy)
-                throw std::runtime_error("Original movement input differs at "+std::to_string(row.originalCase));
+            if (prepareMotionFixtureTarget(actor,input.dx,input.dy,row.originalCase)) ++inactiveSelections;
             logicTick_=input.tick;randomSeed_=input.randomSeed;
             const auto visible=actor.animFrame;
             bool fault=false;

@@ -139,7 +139,7 @@ public:
     uint8_t read(uint16_t address) {
         if (address >= 0x2074 && address < 0x2076) return laneWordByte(sound_.requestCursor(), address - 0x2074);
         if (address >= 0x2076 && address < 0x2078) return laneWordByte(static_cast<uint16_t>(flames_.size()), address - 0x2076);
-        if (address >= 0x207e && address < 0x2080) return laneWordByte(static_cast<uint16_t>(debris_.size() + 199), address - 0x207e);
+        if (address >= 0x207e && address < 0x2080) return laneWordByte(debris_.liveBound(199), address - 0x207e);
         if (address >= 0x2080 && address < 0x2082) return laneWordByte(static_cast<uint16_t>(collapse_.size()), address - 0x2080);
         if (address >= 0x209e && address < 0x292b) {
             const size_t offset = address - 0x209e;
@@ -166,8 +166,8 @@ public:
         } else if (address >= 0x2076 && address < 0x2078) {
             flames_.setLiveSize(replaceLaneWordByte(static_cast<uint16_t>(flames_.size()), address - 0x2076, byte));
         } else if (address >= 0x207e && address < 0x2080) {
-            const uint16_t bound = replaceLaneWordByte(static_cast<uint16_t>(debris_.size() + 199), address - 0x207e, byte);
-            debris_.setLiveSize(static_cast<uint16_t>(bound - 199));
+            const uint16_t bound = replaceLaneWordByte(debris_.liveBound(199), address - 0x207e, byte);
+            debris_.setLiveBound(bound, 199);
         } else if (address >= 0x2080 && address < 0x2082) {
             collapse_.setLiveSize(replaceLaneWordByte(static_cast<uint16_t>(collapse_.size()), address - 0x2080, byte));
         } else if (address >= 0x209e && address < 0x292b) {

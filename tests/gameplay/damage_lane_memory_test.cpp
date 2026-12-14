@@ -135,7 +135,39 @@ void checkDebrisLayout() {
     }
 }
 
+void checkShrinkingDebrisBound() {
+    State state;
+    auto& debris = state.debris;
+    auto& memory = state.memory;
+    for (int cell : {20, 136, 37}) {
+        DebrisRecord record{};
+        record.tileIndex = cell;
+        debris.push_back(record);
+    }
+    for (uint16_t limit = 0; limit < 200; ++limit) {
+        writeDamageLaneWord(memory, 0x207e, limit);
+        require(damageLaneWord(memory, 0x207e) == limit);
+        require(debris.empty() && debris.begin() == debris.end() && debris.retainedSize() == 3);
+    }
+    for (uint16_t limit : std::array<uint16_t, 3>{199, 200, 201}) {
+        writeDamageLaneWord(memory, 0x207e, 202);
+        auto current = debris.begin() + 1;
+        memory.write(0x207e, static_cast<uint8_t>(limit));
+        const auto next = debris.erase(current);
+        require(next == debris.end() && damageLaneWord(memory, 0x207e) == limit - 1);
+        require(debris.size() == (limit == 201 ? 1u : 0u));
+        require(debris[0].tileIndex == 20 && debris[1].tileIndex == 136 && debris[2].tileIndex == 37);
+    }
+    writeDamageLaneWord(memory, 0x207e, 198);
+    memory.write(0x207f, 1);
+    require(damageLaneWord(memory, 0x207e) == 454 && debris.size() == 255);
+    writeDamageLaneWord(memory, 0x207e, 198);
+    debris.clear();
+    require(damageLaneWord(memory, 0x207e) == 199);
+}
+
 void unit() {
+    checkShrinkingDebrisBound();
     checkDebrisLayout();
     State state;
     auto& memory = state.memory;

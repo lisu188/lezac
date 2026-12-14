@@ -20,6 +20,25 @@ which addresses word-plane cell 392 after doubling. The regression also
 tests slots 201, 255 and 1600, a non-aliasing control, a shifted successor
 where capacity permits, and rest counts 98 and 99.
 
+## Live queue limit
+
+With no matching group, AB35h redirects the two impact writes to DS:207E
+and 207F, the last debris slot. For instance, slot 201 at rest 99 with
+vx = -57 moves left into that tag. Friction produces -56 (C8h), so the
+new limit is 200 before the rest counter reaches 100. At 458D..45CE DOS
+moves survivors only if the retiring slot precedes the limit. It always
+decrements the limit at 45F2, then the main loop tests it again at 4947.
+Here no bytes move and the new limit is 199. A host copy from the next
+record to the earlier logical end would have a reversed range.
+
+The 68 additional seeded cases cover slots 200, 201, 202 and 205, limits
+199..207 and rest counts 98 and 99, with 55,584 output bytes pinned
+separately. The live-only protocol cannot represent a final limit below
+199, so it omits the four combinations of 199 and rest 99. The memory
+unit checks the raw word directly, including the 199 to 198 decrement:
+the low word remains readable even when the debris iteration range is
+empty. This does not establish subsequent seeding into reserved slots.
+
 ## Collapse pass
 
 At 1000:5102, the group key, bounds, velocities and fractions are saved
@@ -42,7 +61,7 @@ Run from the repository root with silent SDL and a built C++ application:
 ```sh
 python3 -B tools/check_fragment_retirement.py --original
 python3 -S -B tools/check_fragment_retirement.py --exe build/lezac_cpp
-ctest --test-dir build -R '^(fragment_retirement_original|fracture_motion_scratch)$' --output-on-failure
+ctest --test-dir build -R '^(fragment_retirement_original|fracture_motion_scratch|damage_lane_memory_unit|retained_record_queue)$' --output-on-failure
 ```
 
 Only the first command requires Unicorn 2.1.4 and the supplied executable.

@@ -12,6 +12,8 @@ INPUT_SHA = 'e0a63b89d94caae3677cbf42a9e33744dd8e62d46554b3f6eedb3850a169f2fc'
 OUTPUT_SHA = '651812328bbe6fb1ea52e516bc8da9c748d836ba9e85e4c03a43c9712d0e5113'
 COLLAPSE_INPUT_SHA = 'e5845df0b676109cfd978ed9da7d1c8bcd8b85dd46327c5d561e2266185938ba'
 COLLAPSE_OUTPUT_SHA = 'de910505ec69492d82c01f834db040002ec56fd78751cb6b898ce967237f37ef'
+BOUND_INPUT_SHA = '79602633f642cfcc657af743b42a636ad3c2cd1e06a3c6a9c3e4d0eb66cafb72'
+BOUND_OUTPUT_SHA = '215181d04a3318b6588393014392317c8618da8d84f23ceee7c3d4739731d1f7'
 RECORD = struct.Struct('<HHbbbbBBB')
 CELLS = 16 * 32
 
@@ -41,6 +43,28 @@ def cases():
                 header = struct.pack('<HHHIHH', 16, 32, 1, 0x12345678, len(records), 0)
                 payload = header + tiles + struct.pack('<512H', *words) + b''.join(records)
                 yield (slot, lane, rest), payload, len(records), released
+
+
+def bound_cases():
+    # A missing collapse tag maps X/Y to the low/high bytes of DS:207E.
+    # Friction adds one to vx. Keep the final bound within the live-only
+    # diagnostic range; the queue unit covers raw limits below 199.
+    tiles = bytearray(256)
+    words = [0xc055] * 256
+    tiles[20], tiles[36], words[20] = 0x60, 1, 0xc002
+    tiles[136], tiles[152], words[136] = 0x60, 1, 0xc001
+    tiles[135], words[135] = 1, 0xab35
+    room = tiles + struct.pack('<256H', *words)
+    filler = RECORD.pack(20, 0xc002, 0, 0, 0, 0, 5, 0x60, 0)
+    for slot in (200, 201, 202, 205):
+        for limit in range(199, 208):
+            for rest in (98, 99):
+                if limit == 199 and rest == 99:
+                    continue
+                active = RECORD.pack(136, 0xc001, limit - 257, 0, -115, 0, rest, 0x60, 0)
+                records = [filler] * (slot - 200) + [active] + [filler] * 9
+                header = struct.pack('<HHHIHH', 16, 16, 1, 0x12345678, len(records), 0)
+                yield header + room + b''.join(records)
 
 
 def collapse_cases():
@@ -131,21 +155,29 @@ def main():
     collapses = list(collapse_cases())
     if hashlib.sha256(b''.join(collapses)).hexdigest() != COLLAPSE_INPUT_SHA:
         raise ValueError('collapse retirement inputs changed')
+    bounds = list(bound_cases())
+    if hashlib.sha256(b''.join(bounds)).hexdigest() != BOUND_INPUT_SHA:
+        raise ValueError('fragment limit inputs changed')
     if args.original:
         from capture_original_debris_wrap import OriginalUpdater
         raw = (ROOT / 'LEZAC.EXE').read_bytes()
         machine = OriginalUpdater(raw)
         output = b''.join(machine.execute(payload)[0] for payload in requests)
+        bound_output = b''.join(machine.execute(payload)[0] for payload in bounds)
         collapse_output = b''.join(capture_collapse(OriginalUpdater(raw), payload) for payload in collapses)
     else:
         exe = args.exe.resolve()
         output = replay(exe, requests, b'LZDU0001', '--debug-original-debris-update')
+        bound_output = replay(exe, bounds, b'LZDU0001', '--debug-original-debris-update')
         collapse_output = replay(exe, collapses, b'LZCU0001', '--debug-original-collapse-update')
     verify(output)
     if hashlib.sha256(collapse_output).hexdigest() != COLLAPSE_OUTPUT_SHA:
         raise ValueError('collapse map, live record, counters or random state differs from original')
+    if hashlib.sha256(bound_output).hexdigest() != BOUND_OUTPUT_SHA:
+        raise ValueError('fragment limit, survivor records, map or random state differs from original')
     print(f'fragment_retirement=ok fragments={len(requests)} collapses={len(collapses)} '
-          f'bytes={len(output) + len(collapse_output)} original_cpu={int(args.original)} natural_gameplay=0')
+          f'bytes={len(output) + len(collapse_output)} original_cpu={int(args.original)} natural_gameplay=0'
+          f' bounds={len(bounds)} bound_bytes={len(bound_output)}')
 
 
 if __name__ == '__main__':

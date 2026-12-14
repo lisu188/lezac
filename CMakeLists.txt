@@ -6824,7 +6824,7 @@ if(BUILD_TESTING)
     set_tests_properties(fragment_retirement_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         TIMEOUT 90
-        PASS_REGULAR_EXPRESSION "^fragment_retirement=ok fragments=32 collapses=36 bytes=206401 original_cpu=0 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "^fragment_retirement=ok fragments=32 collapses=36 bytes=206401 original_cpu=0 natural_gameplay=0 bounds=68 bound_bytes=55584")
 
     add_test(NAME fracture_motion_scratch COMMAND lezac_gameplay_api_test --fracture-motion)
     set_tests_properties(fracture_motion_scratch PROPERTIES

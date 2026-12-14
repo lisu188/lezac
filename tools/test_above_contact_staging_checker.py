@@ -12,9 +12,9 @@ import test_contact_staging_checker as contact
 from test_contact_staging_checker import GUARD, body, source_contract
 
 ABOVE_STATEMENTS = (
-    'if ((record.flags & 0x80) == 0) seedAbove();',
-    'if (dy > 0 && (record.flags & 0x80) == 0)',
-    'record.flags |= 0x80;',
+    'if ((live().flags & 0x80) == 0) seedAbove();',
+    'if (dy > 0 && (live().flags & 0x80) == 0)',
+    'live().flags |= 0x80;',
     'if (contact.word < kDamagedWordBit)',
     'queuePhysicalTileDamage(contact.cell, 0, 1, true);')
 
@@ -82,9 +82,12 @@ class AboveContactTests(unittest.TestCase):
         above_source_contract(source)
         original = body(source, 'updateCollapseRecords')
         for old, new in (
-                ('if ((record.flags & 0x80) == 0) seedAbove();', 'seedAbove();'),
-                ('dy > 0 && (record.flags & 0x80) == 0', 'dy > 0'),
-                ('record.flags |= 0x80;', 'record.flags &= 0x7f;'),
+                ('if ((live().flags & 0x80) == 0) seedAbove();', 'seedAbove();'),
+                ('dy > 0 && (live().flags & 0x80) == 0', 'dy > 0'),
+                ('live().flags |= 0x80;', 'live().flags &= 0x7f;'),
+                ('if ((live().flags & 0x80) == 0) seedAbove();', 'if ((record.flags & 0x80) == 0) seedAbove();'),
+                ('dy > 0 && (live().flags & 0x80) == 0', 'dy > 0 && (record.flags & 0x80) == 0'),
+                ('live().flags |= 0x80;', 'record.flags |= 0x80;'),
                 ('contact.word < kDamagedWordBit', 'contact.word <= kDamagedWordBit'),
                 ('queuePhysicalTileDamage(contact.cell, 0, 1, true)', 'queuePhysicalTileDamage(contact.cell, 0, 0, true)'),
                 ('scan(-width, true)', 'scan(-width)')):

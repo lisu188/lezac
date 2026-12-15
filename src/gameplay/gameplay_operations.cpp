@@ -1121,27 +1121,14 @@ void GameplayOperations::updateDyingPlayerMotion(Player& player) {
         // Behavior 2 (1000:7018) preserves velocity and fractional carries.
         int x = static_cast<int>(player.x), y = static_cast<int>(player.y);
         const auto edges = cacheActorTerrain(x, y).edges();
-        if (!edges.bottom || player.vy8 < 0) {
-            // 1000:7028 wraps the word addition before the signed limit.
-            const int16_t accelerated = static_cast<int16_t>(player.vy8 + 0x40);
-            player.vy8 = std::min<int16_t>(0x07ff, accelerated);
-        } else if (player.vy8 > 0) {
-            player.vy8 = 0;
-            y &= ~7;
-        }
-        if (edges.bottom) player.vx8 = actorFloorFriction(player.vx8);
-        integratePlayerMotion(player, x, y, edges);
+        updateTimedActorMotion(x, y, player.vx8, player.vy8, player.fracX, player.fracY, edges);
+        commitPlayerMotion(player, x, y, edges.bottom);
     }
 
 void GameplayOperations::integratePlayerMotion(Player& player, int x, int y,
                                       const ActiveMonster::EdgeFlags& edges) {
         integrateActorContact(x, y, player.vx8, player.vy8, player.fracX, player.fracY, edges);
-        player.x = static_cast<float>(x);
-        player.y = static_cast<float>(y);
-        writePlayerPosition(player);
-        if (const auto index = ownedPlayerIndex(player)) actorSlots_.writePlayerMotion(*index, player);
-        player.grounded = edges.bottom && player.vy8 == 0;
-        syncPlayerVelocityMirror(player);
+        commitPlayerMotion(player, x, y, edges.bottom);
     }
 
 void GameplayOperations::syncPlayerVelocityMirror(Player& player) {

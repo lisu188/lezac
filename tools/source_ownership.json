@@ -230,6 +230,7 @@
         "src/diagnostics/damage_storage_trace.hpp",
         "src/diagnostics/fracture_storage_trace.hpp",
         "src/diagnostics/nonplayer_motion_fixture.hpp",
+        "src/diagnostics/timed_motion_fixture.hpp",
         "src/diagnostics/level1_trace.hpp",
         "src/diagnostics/marker_storage_fixture.hpp",
         "src/diagnostics/monster_animation_fixture.hpp",

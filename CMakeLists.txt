@@ -1413,6 +1413,11 @@ if(BUILD_TESTING)
         set_tests_properties(nonplayer_motion_app_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION "nonplayer_motion_app=ok admitted=4230 excluded_non_monster_behaviors=2339 real_caller_cases=36 divide_faults=30.*inactive_selections=66 movement_inputs=4230 actual_App_motion=1 natural_route=0 full_frame_claim=0")
+        add_test(NAME timed_motion_app_original COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
+            $<TARGET_FILE:lezac_cpp> --debug-timed-motion-original ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin)
+        set_tests_properties(timed_motion_app_original PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 180
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            PASS_REGULAR_EXPRESSION "timed_motion_app=ok cases=2085 direct=2049 continuous=18 callers=18 offset_controls=2049 dying_players=2 physical_records=1 natural_route=0")
         add_test(NAME nonplayer_motion_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_nonplayer_motion_fixture.py -v)
         set_tests_properties(nonplayer_motion_fixture_rejections PROPERTIES TIMEOUT 600
@@ -1423,7 +1428,7 @@ if(BUILD_TESTING)
             --fixture ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion.bin
             --out ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion-cli)
         set_tests_properties(nonplayer_motion_cli PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "nonplayer_motion_cli=ok malformed=7 executables=2 binaries_preserved=1")
+            PASS_REGULAR_EXPRESSION "nonplayer_motion_cli=ok malformed=7 executables=2 binaries_preserved=1 commands=3")
         if(NOT WIN32)
             add_test(NAME nonplayer_motion_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_nonplayer_motion_mutations.py --cxx ${CMAKE_CXX_COMPILER}

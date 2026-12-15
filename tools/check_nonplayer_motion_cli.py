@@ -30,7 +30,8 @@ def main():
     binaries={path:sha(path) for path in (args.api,args.app)}
     results=[]
     for label,exe,command,success in (('api',args.api,[],'nonplayer_motion_original=ok'),
-            ('app',args.app,['--debug-nonplayer-motion-original'],'nonplayer_motion_app=ok')):
+            ('app',args.app,['--debug-nonplayer-motion-original'],'nonplayer_motion_app=ok'),
+            ('timed',args.app,['--debug-timed-motion-original'],'timed_motion_app=ok')):
         run=subprocess.run([str(exe),*command,str(args.fixture)],cwd=ROOT,env=environment,
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
         (args.out/(label+'-positive.log')).write_bytes(run.stdout)
@@ -48,7 +49,7 @@ def main():
     if any(sha(path)!=digest for path,digest in binaries.items()):
         raise ValueError('Motion CLI changed a binary')
     (args.out/'report.json').write_text(json.dumps(dict(status='passed',results=results),indent=2)+'\n')
-    print('nonplayer_motion_cli=ok malformed=7 executables=2 binaries_preserved=1')
+    print('nonplayer_motion_cli=ok malformed=7 executables=2 binaries_preserved=1 commands=3')
 
 
 if __name__=='__main__':

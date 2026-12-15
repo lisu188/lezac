@@ -168,10 +168,13 @@ struct LevelIntroState {
     TypingLine caption{};
     uint32_t settleAfter = 0;
 
+    bool waitingForKey(uint32_t now) const {
+        return active && now - startedAt >= (typingSkipped ? settleAfter : caption.durationMs());
+    }
+
     size_t typingSteps(uint32_t now) const {
         if (!active) return 0;
-        const uint32_t elapsed = now - startedAt;
-        return typingSkipped && elapsed >= settleAfter ? caption.stepCount() : caption.stepsAt(elapsed);
+        return waitingForKey(now) ? caption.stepCount() : caption.stepsAt(now - startedAt);
     }
 };
 

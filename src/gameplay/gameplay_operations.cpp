@@ -372,20 +372,20 @@ UiActions GameplayOperations::uiActions() {
     }
 
 void GameplayOperations::onUiKey(Key domainKey, bool& running) {
+        const uint32_t now = presentationMilliseconds();
         if (levelFlow_.intro().active) {
-            if (levelFlow_.introWaitingForKey(presentationMilliseconds())) finishLevelIntro();
+            if (levelFlow_.introWaitingForKey(now)) finishLevelIntro();
             else {
-                levelFlow_.skipIntroTyping(presentationMilliseconds());
+                levelFlow_.skipIntroTyping(now);
                 flushBufferedMenuKeys();
             }
             return;
         }
         if (levelFlow_.outro().active) {
             if (levelFlow_.outro().awaitKey) finishLevelOutro();
-            else levelFlow_.skipOutroTyping(presentationMilliseconds(), ui_.snapshot().italian);
+            else levelFlow_.skipOutroTyping(now, ui_.snapshot().italian);
             return;
         }
-        const uint32_t now = presentationMilliseconds();
         const auto& state = ui_.snapshot();
         if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
                            state.page == MenuPage::NameEntry || state.information) && levelFlow_.skipEndLine(now)) {

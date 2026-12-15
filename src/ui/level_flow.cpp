@@ -157,12 +157,11 @@ void LevelFlow::updateLevelIntro(uint32_t now) {
 }
 
 bool LevelFlow::introWaitingForKey(uint32_t now) const {
-    return levelIntro_.active && (levelIntro_.typingSkipped ||
-        now - levelIntro_.startedAt >= levelIntro_.caption.durationMs());
+    return levelIntro_.waitingForKey(now);
 }
 
 void LevelFlow::skipIntroTyping(uint32_t now) {
-    if (!levelIntro_.active || introWaitingForKey(now)) return;
+    if (!levelIntro_.active || levelIntro_.typingSkipped || introWaitingForKey(now)) return;
     // 1619 reads the buffered key after the current 1611 delay. Latch it
     // now, but do not paint the remaining zero-delay steps prematurely.
     const auto elapsed = now - levelIntro_.startedAt;

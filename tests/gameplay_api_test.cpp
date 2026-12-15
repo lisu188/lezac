@@ -786,6 +786,10 @@ void checkCalibratedSession(const resources::AssetCatalog& assets) {
         game.onUiKey(ui::Key::Return, running);
         require(intro.active && intro.typingSkipped, "last intro delay leaked a choice");
         game.onUiKey(ui::Key::Return, running);
+        require(intro.active && !host.flow.introWaitingForKey(host.milliseconds),
+                "second key acknowledged before the final poll");
+        host.milliseconds = end;
+        game.onUiKey(ui::Key::Return, running);
         require(!intro.active && game.snapshotOwned()->frameClock_.previous.hundredth == 69,
                 "skyline replaced the startup hundredths byte");
         host.milliseconds = 0xfffffff0u;

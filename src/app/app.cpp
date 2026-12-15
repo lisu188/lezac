@@ -15094,11 +15094,22 @@ public:
             if (!levelFlow_.intro().active || levelFlow_.intro().typingSkipped)
                 throw std::runtime_error("non-buffered intro modifier changed presentation");
             const uint32_t before = logicTick_;
+            replayTime_ += std::chrono::milliseconds{8};
             pushKeyDown(choice, true);
             pushKeyDown(choice, true);
             processEvents(running);
             if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || logicTick_ != before)
                 throw std::runtime_error("intro typing repeat did not remain a consumed skip");
+            replayTime_ += std::chrono::milliseconds{1};
+            pushKeyDown(choice, true);
+            processEvents(running);
+            if (!levelFlow_.intro().active || levelFlow_.introWaitingForKey(presentationMilliseconds()) ||
+                levelFlow_.intro().typingSteps(presentationMilliseconds()) != 1 || logicTick_ != before)
+                throw std::runtime_error("second repeat acknowledged before the intro poll");
+            replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms() - 9};
+            if (!levelFlow_.introWaitingForKey(presentationMilliseconds()) ||
+                levelFlow_.intro().typingSteps(presentationMilliseconds()) != levelFlow_.intro().caption.stepCount())
+                throw std::runtime_error("intro skip did not settle on the poll");
             inspectRenderedFrame("buffered-menu-repeat-intro");
             pushKeyDown(choice, true);
             processEvents(running);
@@ -28462,6 +28473,7 @@ public:
         if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || !bombs_.empty()) {
             throw std::runtime_error("level intro skip key leaked into gameplay");
         }
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         if (levelFlow_.intro().active || !bombs_.empty())
@@ -28482,6 +28494,7 @@ public:
         processEvents(running);
         if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || ui_.snapshot().menu)
             throw std::runtime_error("level intro typing Escape was not consumed");
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
         if (levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 2) {
@@ -28502,6 +28515,7 @@ public:
         requirePalette();
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         if (levelFlow_.intro().active || levelIndex_ != 2)

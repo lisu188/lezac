@@ -1619,13 +1619,14 @@ void GameplayOperations::initializeMonsterMotion(ActiveMonster& monster) {
         refreshMonsterAnimationProfile(monster);
     }
 
-ActorTargetDelta GameplayOperations::monsterTargetDelta(const ActiveMonster& monster) const {
-        const auto delta = [&](const Player& player, uint8_t marker) {
-            if (originalPlayerState(marker) != 1) return ActorTargetDelta{};
-            return ActorTargetDelta::between(static_cast<int>(player.x), static_cast<int>(player.y),
-                                             monster.x, monster.y);
-        };
-        return ActorTargetDelta::nearest(delta(player_, 1), delta(player2_, 2));
+ActorTargetDelta GameplayOperations::monsterTargetDelta(const ActiveMonster& monster,
+                                                        std::array<int16_t, 2> retainedY) const {
+        return ActorTargetLocals::resolve({originalPlayerState(1), originalPlayerState(2)}, retainedY,
+            [&](size_t i) {
+                const auto& player = i == 0 ? player_ : player2_;
+                return ActorTargetDelta::between(static_cast<int>(player.x), static_cast<int>(player.y),
+                                                 monster.x, monster.y);
+            }).selected;
     }
 
 lezac::core::ActorMotionPrefixResult GameplayOperations::runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input) {

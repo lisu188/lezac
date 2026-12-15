@@ -22,39 +22,39 @@ TARGETS = {
 CMAKE_TESTS = {
     "actor_update_start": (
         "actor_contact_procmem_helper_dry_run",
-        "/tmp/lezac-actor-contact-procmem-dry-run",
+        "lezac-actor-contact-procmem-dry-run",
     ),
     "actor_update_end": (
         "actor_contact_procmem_helper_actor_update_end_dry_run",
-        "/tmp/lezac-actor-contact-procmem-actor-update-end-dry-run",
+        "lezac-actor-contact-procmem-actor-update-end-dry-run",
     ),
     "actor_update_gate5": (
         "actor_contact_procmem_helper_actor_update_gate5_dry_run",
-        "/tmp/lezac-actor-contact-procmem-gate5-dry-run",
+        "lezac-actor-contact-procmem-gate5-dry-run",
     ),
     "actor_update_gate5_integration": (
         "actor_contact_procmem_helper_actor_update_gate5_integration_dry_run",
-        "/tmp/lezac-actor-contact-procmem-gate5-integration-dry-run",
+        "lezac-actor-contact-procmem-gate5-integration-dry-run",
     ),
     "actor_update_gate5_exit": (
         "actor_contact_procmem_helper_actor_update_gate5_exit_dry_run",
-        "/tmp/lezac-actor-contact-procmem-gate5-exit-dry-run",
+        "lezac-actor-contact-procmem-gate5-exit-dry-run",
     ),
     "actor_update_gate6": (
         "actor_contact_procmem_helper_actor_update_gate6_dry_run",
-        "/tmp/lezac-actor-contact-procmem-gate6-dry-run",
+        "lezac-actor-contact-procmem-gate6-dry-run",
     ),
     "contact_scanner_callsite": (
         "actor_contact_procmem_helper_contact_scanner_callsite_dry_run",
-        "/tmp/lezac-actor-contact-procmem-contact-callsite-dry-run",
+        "lezac-actor-contact-procmem-contact-callsite-dry-run",
     ),
     "contact_scanner_start": (
         "actor_contact_procmem_helper_contact_scanner_start_dry_run",
-        "/tmp/lezac-actor-contact-procmem-contact-start-dry-run",
+        "lezac-actor-contact-procmem-contact-start-dry-run",
     ),
     "contact_scanner_end": (
         "actor_contact_procmem_helper_contact_scanner_end_dry_run",
-        "/tmp/lezac-actor-contact-procmem-contact-end-dry-run",
+        "lezac-actor-contact-procmem-contact-end-dry-run",
     ),
 }
 
@@ -79,7 +79,7 @@ def test_block(text: str, name: str) -> str:
     prop_start = text.find(f"set_tests_properties({name}", start)
     if prop_start < 0:
         raise RuntimeError(f"missing CMake properties for {name}")
-    next_test = text.find("\n        add_test(NAME ", prop_start + 1)
+    next_test = text.find("\n            add_test(NAME ", prop_start + 1)
     if next_test < 0:
         next_test = text.find("\n    endif()", prop_start + 1)
     if next_test < 0:
@@ -134,17 +134,15 @@ def check_script(script_path: Path) -> None:
 def check_cmake(cmake_path: Path) -> None:
     text = cmake_path.read_text(encoding="utf-8")
     require(text, "find_program(BASH_EXECUTABLE bash)", "CMake")
-    for target, (test_name, out_dir) in CMAKE_TESTS.items():
+    for target, (test_name, label) in CMAKE_TESTS.items():
         block = test_block(text, test_name)
         collapsed = collapse_ws(block)
         ghidra = TARGETS[target]
         for snippet in [
-            "LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1",
-            "${BASH_EXECUTABLE}",
-            "tools/capture_original_actor_contact_procmem.sh",
-            out_dir,
-            "${CMAKE_CURRENT_SOURCE_DIR}",
-            target,
+            ("LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1 "
+             "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+             "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh "
+             f"{label} ${{CMAKE_CURRENT_SOURCE_DIR}} {target})"),
             (
                 "^actor_contact_procmem=ok mode=dry_run "
                 f"target={target} ghidra={ghidra} .*procmem_out="

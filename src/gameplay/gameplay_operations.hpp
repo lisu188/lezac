@@ -286,7 +286,9 @@ protected:
     void refreshMonsterAnimationProfile(ActiveMonster& monster);
     void reselectWalkerFacing(ActiveMonster& monster);
     void initializeMonsterMotion(ActiveMonster& monster);
-    ActorTargetDelta monsterTargetDelta(const ActiveMonster& monster) const;
+    // The high-level game has no original stack. Only supply Y words from the current caller frame.
+    ActorTargetDelta monsterTargetDelta(const ActiveMonster& monster,
+                                       std::array<int16_t, 2> retainedY = {}) const;
     lezac::core::ActorMotionPrefixResult runActorMotionPrefix(lezac::core::ActorMotionPrefixInput input);
     static void requireMotionTerrain(const lezac::core::ActorMotionPrefixResult& result);
     void updateMonsterMotion(ActiveMonster& monster, float argument1);

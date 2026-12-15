@@ -166,11 +166,28 @@ at the 73E5 handoff. Of those calls, 144 take the periodic branch and
 64 overflow the gravity addition. These are controlled inputs, not counts
 of events on the natural route.
 
-Another 1591 direct actors exercise the target calculation. X is checked
-in every case; Y is checked in the 1527 with an active player. When both
-are inactive the gameplay session has no raw stack and uses zero for Y.
-Only the instruction replay preserves those stack residues. The live boss
-autoplayer also checks that a waiting player's old position to the left
+Another 1,591 direct actors exercise the same calculation. The C++ comparison
+checks all four words at BP-4, -6, -8 and -10 for all 3,996 calls, including
+64 with both players inactive. In 23 of those, the second Y replaces the
+first. The expected values come from the original endpoint, but the two
+retained Y inputs come strictly from the stack before the 6053 prologue.
+
+The [target audit](../../tools/audit_actor_targets.py) starts at 6053 and
+stops at 654E for all nine combinations of player states 0, 1 and 2, ten
+coordinate pairs and nine possible values per retained word. All 7,290
+selected X/Y pairs (29,160 bytes, SHA-256
+`0676bdd77f1a7d134be75424a08ec4a8c16365d063a878374073366b4d127430`)
+are checked against the gameplay selector. Run
+`python3 -B tools/audit_actor_targets.py --api build/lezac_gameplay_api_test`
+with the pinned Unicorn installation to repeat the byte comparison.
+The registered `actor_targets_original` test also checks the stream digest.
+
+In this controlled matrix, supplying zero instead changes 3,306 results,
+666 with exactly one active player. An inactive slot with Y = -32768 can
+beat a nearby player because its signed distance is 6000 - 32768. This
+does not measure the frequency in play. Without an original caller frame
+the high-level game continues to use zero, never the previous tick's data.
+The live boss autoplayer also checks that a waiting player's old position to the left
 does not override the positive sentinel. In a separate original 6053 to
 73E5 probe, tick 29 with seed zero, no blocking edges and states (2, 0)
 produced X = 6000 and horizontal velocity +606.

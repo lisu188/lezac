@@ -248,8 +248,6 @@ inline constexpr std::array<int, 2> monsterAnimationSetRange(uint8_t selector) {
     }
 }
 
-// 1000:62DA..6350, 6500..654E. Inactive slots only overwrite X;
-// the high-level session has no caller stack and uses zero for unused Y.
 struct ActorTargetDelta {
     int16_t x = 6000;
     int16_t y = 0;
@@ -270,6 +268,25 @@ private:
         // ABS is a word (-32768 stays negative); only the sum is wide.
         const auto magnitude = [](int16_t v) { return static_cast<int16_t>(v < 0 ? -v : v); };
         return magnitude(x) + magnitude(y);
+    }
+};
+
+// The original 62DA..6350 writes only X for inactive players. 6500..654E
+// copies a winning second pair over the first, leaving the second pair intact.
+struct ActorTargetLocals {
+    ActorTargetDelta selected;
+    ActorTargetDelta second;
+
+    static constexpr ActorTargetLocals resolve(std::array<uint8_t, 2> states,
+                                               std::array<int16_t, 2> retainedY,
+                                               const auto& activeDelta) {
+        const auto slot = [&](size_t i) {
+            if (states[i] == 1) return activeDelta(i);
+            return ActorTargetDelta{.y = retainedY[i]};
+        };
+        const auto first = slot(0);
+        const auto second = slot(1);
+        return {ActorTargetDelta::nearest(first, second), second};
     }
 };
 

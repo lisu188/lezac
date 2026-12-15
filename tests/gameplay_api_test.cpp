@@ -131,6 +131,82 @@ void checkActorContactStep(const resources::AssetCatalog& assets, const char* pa
               << " wall_words=65536 edge_masks=16 physical_records=1 natural_route=0\n";
 }
 
+// The 6053 inputs in tools/audit_actor_targets.py vary the two words that
+// may survive from the caller. Only player state 1 replaces its Y word.
+void checkActorTargets(const resources::AssetCatalog& assets, const char* path) {
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    auto& state = replay.fixture();
+    state.playerCount_ = 2;
+    state.pendingLifeLoss_ = state.pendingLifeLoss2_ = state.levelRestartPromoted_ = false;
+    ActiveMonster actor;
+    actor.x = 32767;
+    actor.y = -32768;
+    constexpr int16_t retained[]{-32768, -32767, -6001, -777, 0, 1, 123, 5999, 32767};
+    constexpr int16_t deltas[][4]{
+        {1, 1, 2, 2},
+        {2, 3, 1, 1},
+        {6300, 1, 3, 4},
+        {-5, 7, 7000, -1},
+        {-7, 8, 15, 0},
+        {-32768, 1, 100, 100},
+        {32767, 32767, 1, 0},
+        {1, 1, -32768, 0},
+        {-32768, -32768, -32768, 0},
+        {-6000, 0, 6000, 0},
+    };
+    constexpr size_t cases = 9 * std::size(deltas) * std::size(retained) * std::size(retained);
+    std::vector<uint8_t> bytes;
+    bytes.reserve(4 * cases);
+    PatternDigest digest;
+    const auto emit = [&](int16_t value) {
+        const auto word = static_cast<uint16_t>(value);
+        digest.word(word);
+        bytes.push_back(static_cast<uint8_t>(word));
+        bytes.push_back(static_cast<uint8_t>(word >> 8));
+    };
+    unsigned different = 0, mixed = 0;
+    for (int first = 0; first <= 2; ++first) {
+        for (int second = 0; second <= 2; ++second) {
+            state.lives_ = first == 0 ? -1 : 2;
+            state.lives2_ = second == 0 ? -1 : 2;
+            state.playerDead_ = first == 2;
+            state.player2Dead_ = second == 2;
+            require(replay.originalPlayerState(1) == first && replay.originalPlayerState(2) == second,
+                    "Player target states differ");
+            for (const auto& [dx, dy, dx2, dy2] : deltas) {
+                state.player_.x = static_cast<float>(actor.x + dx);
+                state.player_.y = static_cast<float>(actor.y + dy);
+                state.player2_.x = static_cast<float>(actor.x + dx2);
+                state.player2_.y = static_cast<float>(actor.y + dy2);
+                const auto fallback = replay.monsterTargetDelta(actor);
+                for (auto y1 : retained) {
+                    for (auto y2 : retained) {
+                        const auto selected = replay.monsterTargetDelta(actor, {y1, y2});
+                        emit(selected.x);
+                        emit(selected.y);
+                        if (selected.x != fallback.x || selected.y != fallback.y) {
+                            ++different;
+                            if ((first == 1) != (second == 1)) ++mixed;
+                            require(y1 != 0 || y2 != 0, "Default target did not use neutral Y words");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    require(bytes.size() == 4 * cases && digest.value == 0x9294f9977b6aa9d7ULL &&
+            different == 3306 && mixed == 666, "Player target selection differs from the original");
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write actor target projection");
+    }
+    std::cout << "actor_targets=ok cases=" << cases << " differs_from_zero=" << different
+              << " one_active_differences=" << mixed << " supplied_stack=1 natural_route=0\n";
+}
+
 // tools/audit_hud_palette_tail.py runs the original from 1000:806A to 81F6.
 // Groups: no rain, blocked, falling, full debris queue, flagged, collapse.
 // Then zero: isolated, against a 128-cell group at slot 250, and over capacity.
@@ -1332,6 +1408,10 @@ int main(int argc, char** argv) {
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-contact-step") {
         checkActorContactStep(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-targets") {
+        checkActorTargets(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--level-loading") {

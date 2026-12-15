@@ -154,6 +154,7 @@ struct ContactCoverage {
     unsigned bosses = 0;
     unsigned otherTargets = 0;
     unsigned bothInactive = 0;
+    unsigned inactiveCopies = 0;
     unsigned flameBoxes = 0;
     unsigned emptySearches = 0;
 };
@@ -179,20 +180,22 @@ void checkGameplayContact(const Memory& initial, const Memory& expected, const D
     const auto position = visual(field(1));
     const auto x = static_cast<int16_t>(word(position));
     const auto y = static_cast<int16_t>(word(static_cast<uint16_t>(position + 2)) - static_cast<int8_t>(field(20)));
-    const auto delta = [&](uint16_t slot, uint16_t state) {
-        if (data(state) != 1) return ActorTargetDelta{};
-        const auto address = visual(data(slot));
-        return ActorTargetDelta::between(word(address), word(static_cast<uint16_t>(address + 2)), x, y);
-    };
-    const auto target = ActorTargetDelta::nearest(delta(0x1b89, 0x79e6), delta(0x1baf, 0x79e7));
+    const auto priorY = [&](int i) { return static_cast<int16_t>(initial.word(entry.ss, local(i))); };
+    const auto locals = lezac::gameplay::ActorTargetLocals::resolve(
+        {data(0x79e6), data(0x79e7)}, {priorY(-6), priorY(-10)}, [&](size_t i) {
+            const auto address = visual(data(i == 0 ? 0x1b89 : 0x1baf));
+            return ActorTargetDelta::between(word(address), word(static_cast<uint16_t>(address + 2)), x, y);
+        });
+    const auto target = locals.selected;
     const auto result = [&](int i) { return expected.word(entry.ss, local(i)); };
-    require(target.x == static_cast<int16_t>(result(-4)), "Gameplay actor target X differs");
-    if (data(0x79e6) == 1 || data(0x79e7) == 1) {
-        require(target.y == static_cast<int16_t>(result(-6)), "Gameplay actor target Y differs");
-    } else {
-        // Only X is assigned. Both unused Y words retain caller stack data.
-        require(target.x == 6000, "Gameplay inactive target sentinel differs");
+    require(target.x == static_cast<int16_t>(result(-4)) && target.y == static_cast<int16_t>(result(-6)),
+            "Gameplay selected target differs");
+    require(locals.second.x == static_cast<int16_t>(result(-8)) &&
+            locals.second.y == static_cast<int16_t>(result(-10)), "Gameplay second target differs");
+    if (data(0x79e6) != 1 && data(0x79e7) != 1) {
+        require(target.x == 6000 && locals.second.x == 6000, "Gameplay inactive target sentinel differs");
         ++coverage.bothInactive;
+        if (target.y != priorY(-6)) ++coverage.inactiveCopies;
     }
     if (!boss) {
         ++coverage.otherTargets;
@@ -351,7 +354,8 @@ void replay(const char* path,const char* root,bool oneGrant) {
         std::cerr << std::dec << '\n';
     }
     require(coverage.flameBoxes == 443 && coverage.emptySearches == 48, "Boss flame coverage differs");
-    require(coverage.bosses == 2405 && coverage.otherTargets == 1591 && coverage.bothInactive == 64,
+    require(coverage.bosses == 2405 && coverage.otherTargets == 1591 && coverage.bothInactive == 64 &&
+            coverage.inactiveCopies == 23,
             "Gameplay contact comparison coverage differs");
     require(input.at==input.bytes.size() && irqTargetSensitive>0 && soundIrqs>0 &&
         std::all_of(irqSeen.begin(),irqSeen.end(),[](bool yes) { return yes; }),"Contact fixture tail/IRQ coverage differs");
@@ -361,6 +365,8 @@ void replay(const char* path,const char* root,bool oneGrant) {
         << " dispatches=" << dispatches << " writes=" << totalWrites << " computed_irq_cases=" << irqSeen.size()
         << " irq_register_sensitive=" << irqStackSensitive << " irq_target_locals_sensitive=" << irqTargetSensitive
         << " sound_irq_cases=" << soundIrqs << " irq_instructions=" << irqInstructions
+        << " gameplay_targets=" << coverage.bosses + coverage.otherTargets
+        << " inactive_y_pairs=" << coverage.bothInactive << " inactive_copies=" << coverage.inactiveCopies
         << " one_grant=" << oneGrant
         << " later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0\n";
 }

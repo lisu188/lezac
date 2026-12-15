@@ -4660,9 +4660,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-dry-run"
+                        lezac-actor-contact-procmem-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_start)
             set_tests_properties(actor_contact_procmem_helper_dry_run PROPERTIES
@@ -4672,9 +4673,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_actor_update_end_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-actor-update-end-dry-run"
+                        lezac-actor-contact-procmem-actor-update-end-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_end)
             set_tests_properties(actor_contact_procmem_helper_actor_update_end_dry_run PROPERTIES
@@ -4684,9 +4686,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_actor_update_gate5_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-dry-run"
+                        lezac-actor-contact-procmem-gate5-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_dry_run PROPERTIES
@@ -4696,9 +4699,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_actor_update_gate5_integration_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-integration-dry-run"
+                        lezac-actor-contact-procmem-gate5-integration-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5_integration)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_integration_dry_run PROPERTIES
@@ -4708,9 +4712,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_actor_update_gate5_exit_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-exit-dry-run"
+                        lezac-actor-contact-procmem-gate5-exit-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5_exit)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_exit_dry_run PROPERTIES
@@ -4720,9 +4725,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_actor_update_gate6_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate6-dry-run"
+                        lezac-actor-contact-procmem-gate6-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate6)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate6_dry_run PROPERTIES
@@ -4732,9 +4738,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_contact_scanner_callsite_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-callsite-dry-run"
+                        lezac-actor-contact-procmem-contact-callsite-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_callsite)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_callsite_dry_run PROPERTIES
@@ -4744,9 +4751,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_contact_scanner_start_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-start-dry-run"
+                        lezac-actor-contact-procmem-contact-start-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_start)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_start_dry_run PROPERTIES
@@ -4756,9 +4764,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_contact_procmem_helper_contact_scanner_end_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-end-dry-run"
+                        lezac-actor-contact-procmem-contact-end-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_end)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_end_dry_run PROPERTIES

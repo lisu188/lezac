@@ -26,7 +26,8 @@ public:
     static std::vector<TypingLine> endRunLines(EndReason reason, bool italian,
                                               const std::array<uint32_t, 2>& scores,
                                               TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
-    static std::vector<TypingLine> informationLines(bool italian, InformationScreen screen, TypingDelay delay);
+    static std::vector<TypingLine> informationLines(MenuPage page, bool italian, InformationScreen screen,
+                                                     TypingDelay delay);
     static std::vector<TypingLine> recordPromptLines(uint8_t player, uint32_t score,
         std::span<const resources::Record> records, TypingDelay delay);
     void beginEndText(uint32_t now, std::span<const TypingLine> lines);

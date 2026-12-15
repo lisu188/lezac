@@ -951,6 +951,68 @@ void writeMenuFrame(Host& host, const rendering::MenuView& view, std::ofstream& 
     output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
 }
 
+void checkInformation(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    using ui::InformationScreen;
+    using ui::Key;
+    using ui::MenuPage;
+    struct Capture {
+        const char* file;
+        uint32_t steps;
+        uint32_t rng;
+    };
+    require(std::filesystem::create_directory(out), "information output already exists");
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    host.flow.setInteractiveEnabled(true);
+    host.ui.setMenu(true);
+    host.milliseconds = UINT32_MAX - 20000;
+    game.startFrameClock({{81, 16, 2}, {}});
+    // One observed DOS Randomize before the initial title; never reseed between pages.
+    game.setRandomSeed(102236426u);
+    host.ui.beginMainMenu(host.milliseconds);
+    bool running = true;
+    const auto settleTitle = [&] {
+        require(running && host.ui.snapshot().menu && host.ui.snapshot().page == MenuPage::Main &&
+                !host.ui.snapshot().information && !host.flow.endTextElapsed(host.milliseconds) &&
+                !host.ui.mainMenuProgress(host.milliseconds).waitingForKey, "missing title restart");
+        host.milliseconds += 20000;
+        require(host.ui.mainMenuProgress(host.milliseconds).waitingForKey, "title did not finish");
+    };
+    const auto visit = [&](Key choice, bool italian, Capture first, Capture second) {
+        const auto page = choice == Key::Z ? MenuPage::Instructions : MenuPage::Info;
+        game.onUiKey(choice, running);
+        auto screen = InformationScreen::First;
+        for (const auto& test : {first, second}) {
+            const auto start = host.milliseconds;
+            std::ofstream output(out / test.file, std::ios::binary);
+            output.exceptions(std::ios::failbit | std::ios::badbit);
+            for (uint32_t i = 0; i <= test.steps; ++i) {
+                host.milliseconds = start + i * 81;
+                const auto view = game.menuRenderView();
+                require(running && host.ui.snapshot().menu && view.page == page && view.italian == italian &&
+                        view.information == screen && view.endTextElapsed == i * 81 &&
+                        host.flow.endTextTyping(host.milliseconds) == (i < test.steps),
+                        "typed page, language or wait boundary differs");
+                writeMenuFrame(host, view, output);
+                require(game.view().randomSeed_ == test.rng, "page RNG or redraw differs");
+            }
+            output.close();
+            game.onUiKey(Key::Return, running);
+            screen = InformationScreen::Second;
+        }
+        settleTitle();
+    };
+    settleTitle();
+    visit(Key::I, true, {"0-i-0.rgb", 356, 1993681218u}, {"0-i-1.rgb", 324, 1178999418u});
+    visit(Key::Z, true, {"0-z-0.rgb", 498, 213365938u}, {"0-z-1.rgb", 566, 2216351722u});
+    game.onUiKey(Key::L, running);
+    settleTitle();
+    visit(Key::I, false, {"1-i-0.rgb", 348, 1803838498u}, {"1-i-1.rgb", 276, 4205656410u});
+    visit(Key::Z, false, {"1-z-0.rgb", 485, 3849467794u}, {"1-z-1.rgb", 507, 4015275722u});
+}
+
 void checkEndText(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
     // At 1B23 only the RNG seed and language vary between the zero-score captures.
     struct Replay {
@@ -1135,6 +1197,10 @@ int main(int argc, char** argv) {
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--hud-palette-tail") {
         checkHudPaletteTail(assets, argc == 3 ? argv[2] : nullptr);
         std::cout << "hud_palette_tail=ok cases=2304 natural_gameplay=0\n";
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--information") {
+        checkInformation(assets, argv[2]);
         return 0;
     }
     if (argc == 3 && std::string_view(argv[1]) == "--end-text") {

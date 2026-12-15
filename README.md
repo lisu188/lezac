@@ -45,7 +45,7 @@ These are **implemented subsystems and tested scenarios**, not a claim that ever
 
 Requirements: **CMake 3.20+**, a **C++23** compiler, **SDL2**, and **pkg-config**. Ninja is used below but is optional.
 
-CMake reads the included `LEZAC.EXE` as data to extract [the bilingual information screens](docs/recovery/natural_final_score.md#information-and-restart). The installed port does not need the DOS executable.
+CMake reads the included `LEZAC.EXE` as data to extract [the bilingual information and instruction screens](docs/recovery/title_text_banks.md). The installed port does not need the DOS executable.
 
 On Ubuntu/Debian, install build dependencies:
 

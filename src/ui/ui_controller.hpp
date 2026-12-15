@@ -23,7 +23,7 @@ struct UiActions {
     std::function<void()> prepareNameEntryPage;
     std::function<bool()> canAdjustViewWidth;
     std::function<void(uint8_t)> recordCharacterSound{};
-    std::function<void(InformationScreen)> prepareInformation{};
+    std::function<void(MenuPage, InformationScreen)> prepareInformation{};
 };
 
 class UiController {
@@ -64,7 +64,7 @@ public:
 private:
     void finishEndRun(const UiActions& actions);
     void enterRecordsPage(const UiActions& actions);
-    void showInformation(InformationScreen screen, const UiActions& actions);
+    void showInformation(MenuPage page, InformationScreen screen, const UiActions& actions);
     UiState state_;
 };
 }

@@ -106,6 +106,48 @@ to the compiled test. Original SHA-256:
 `9770b000e98114dad1c5f25ce86b8b8c475148c646d43b323910a6f2a39b9339`.
 No natural-route, audio or complete-frame claim follows from these probes.
 
+## Shared contact and position integration
+
+After the caller-specific work at 732C, the player, timed objects and
+non-boss monsters use the same contact response at 1000:738F..741E. Boss
+heads use a different division order in 5CB0; their links also skip this
+response. The native `integrateActorContact` follows the shared sequence:
+
+- A top hit turns negative VY into 1. Both walls cancel VX before any push.
+- A single blocking side negates VX **as a word**, then divides by two
+  toward zero. A negative result pushes left; even zero pushes right.
+- Add the low velocity byte into the fraction, then add the signed high
+  byte with carry into each coordinate, Y first. Keep signed word positions
+  in the typed actor as well as the raw visual record.
+
+On the parent build the player alone negated a widened value. At X=100
+with VX=-32768, zero fraction and a left wall, this gave VX=16384 and X=165.
+The original leaves the negated word at -32768 and ends at VX=-16384, X=35.
+At VX=-32767 the original ends at VX=16383, X=164. The player also retained
+a wide typed position on signed word overflow after writing a wrapped
+visual position. The regression detects each discrepancy.
+
+`actor_contact_step_original` calls the production player integrator on
+both owned slots. Each repeats the same 66,832 inputs: all 65,536 velocity
+words directed at a wall, then 16 edge masks crossed with nine values per
+axis, varying fractions and coordinate boundaries. It checks the signed
+positions, raw actor and visual stores, mirrors and the matching endpoint
+streams. Reproduce the original comparison on Linux with the same pinned
+Unicorn as the walker audit:
+
+```sh
+SDL_AUDIODRIVER=dummy python3 -B tools/audit_actor_contact_step.py --api build/lezac_gameplay_api_test
+```
+
+The two MZ executions per input agree with and without a write observer.
+The original stream is 668,320 bytes (little-endian X, Y, VX, VY and two
+fraction bytes), SHA-256
+`327e2334a03e34bdc70b7ff4b963b482fb5d7c608b019b5a739fc63b447b0461`.
+The audit compares it directly with the compiled projection. The original
+window stops before the physical stores; their consistency with the
+computed values is a separate C++ assertion. This does not claim that a
+natural player reaches the extreme states, or model interrupts here.
+
 ## Actual App Comparison
 
 The --debug-nonplayer-motion-original command invokes updateMonsterMotion,

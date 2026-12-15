@@ -10,9 +10,9 @@ import subprocess
 
 import actor_motion_oracle as motion
 import nonplayer_motion_oracle as prefix
+from actor_motion_audit import ROOT, original_motion_image
 from nonplayer_motion_oracle import require, unicorn
 
-ROOT = Path(__file__).resolve().parents[1]
 VELOCITIES = (-32768, -214, -1, 0, 1, 214, 32767)
 SPEEDS = (0, 1, 214, 32767, 32768, 65535)
 TILES = (0, 1, 0x4d, 0x52, 0x53)
@@ -65,32 +65,16 @@ def execute(initial, entry):
 
 
 def observe():
-    library = Path(prefix.uclib._name).resolve(strict=True)
-    require(unicorn.__version__ == "2.1.4" and not any(k in os.environ for k in ("LD_PRELOAD", "LIBUNICORN_PATH")),
-            "unexpected Unicorn runtime")
-    require(prefix.sha(library.read_bytes()) == prefix.LIB_SHA and
-            any(line.endswith(str(library)) for line in Path("/proc/self/maps").read_text().splitlines()),
-            "unexpected Unicorn library")
-    exe = (ROOT / "LEZAC.EXE").read_bytes()
-    require(prefix.sha(exe) == prefix.EXE_SHA, "original executable differs")
-    mz = struct.unpack_from("<14H", exe)
-    image = bytearray(exe[mz[4] * 16:])
-    for index in range(mz[3]):
-        offset, segment = struct.unpack_from("<HH", exe, mz[12] + index * 4)
-        at = segment * 16 + offset
-        struct.pack_into("<H", image, at, (struct.unpack_from("<H", image, at)[0] + 0x1000) & 65535)
-
-    base = motion.profiles()[0]
-    output = bytearray()
-    for vx, speed, left, right in product(VELOCITIES, SPEEDS, TILES, TILES):
-        row = dict(base, mode=0, kind=1, behavior=3, edges=2, x=80, y=80, vx=vx, vy=0,
-                   left_set=0, right_set=255, ai0=speed, tiles=(left, 1, 1, right))
-        entry, patches = motion.make_case(0, row)
-        patches.append((0x70000 + row["bp"] - 44, struct.pack("<h", 87)))
-        initial, _ = motion.compact_initial(image, patches)
-        output.extend(execute(initial, entry))
-    require(exe == (ROOT / "LEZAC.EXE").read_bytes() and prefix.sha(library.read_bytes()) == prefix.LIB_SHA,
-            "original or library changed during observation")
+    with original_motion_image() as image:
+        base = motion.profiles()[0]
+        output = bytearray()
+        for vx, speed, left, right in product(VELOCITIES, SPEEDS, TILES, TILES):
+            row = dict(base, mode=0, kind=1, behavior=3, edges=2, x=80, y=80, vx=vx, vy=0,
+                       left_set=0, right_set=255, ai0=speed, tiles=(left, 1, 1, right))
+            entry, patches = motion.make_case(0, row)
+            patches.append((0x70000 + row["bp"] - 44, struct.pack("<h", 87)))
+            initial, _ = motion.compact_initial(image, patches)
+            output.extend(execute(initial, entry))
     return bytes(output)
 
 

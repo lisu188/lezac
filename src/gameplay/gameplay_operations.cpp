@@ -316,8 +316,7 @@ void GameplayOperations::writePlayerAnimation(const Player& player, bool backup 
 void GameplayOperations::writeState2Animation(const State2VisualCursor& cursor) {
         const size_t index = &cursor == &state2Visual_ ? 0 : 1;
         if (&cursor != &state2Visual_ && &cursor != &state2Visual2_) return;
-        actorSlots_.setPlayerAnimation(index, ActorAnimation{cursor.current, cursor.first, cursor.last,
-            cursor.counter, cursor.delay, cursor.mode, cursor.step});
+        actorSlots_.setPlayerAnimation(index, cursor.animation);
     }
 
 void GameplayOperations::updatePlayerHudEnergy(uint8_t marker, uint16_t value, uint8_t globalState) {
@@ -741,18 +740,22 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         if (debugActorPassObserver_) debugActorPassObserver_();
         if (updateSharedReentryFallback()) return;
 
+        const auto updateInactive = [this](Player& player, uint8_t marker) {
+            auto& cursor = state2VisualCursorFor(marker);
+            if (deathStateTimerFor(marker) > 0) {
+                if (updateState2VisualCursor(cursor)) {
+                    player.spriteIndex = cursor.animation.current - 1;
+                    player.singlePixelSprite = false;
+                    writePlayerSprite(player);
+                }
+                updateDyingPlayerMotion(player);
+            }
+            refreshState2EffectEntry(player, cursor, state2EffectEntryFor(marker));
+        };
         // 1000:7F34..8049 visits both slots before checking whether each player is active.
         storeFrameSlot(fixture_, 1);
         if (playerDead_) {
-            if (deathStateTimer_ > 0) {
-                if (updateState2VisualCursor(state2Visual_)) {
-                    player_.spriteIndex = state2Visual_.current - 1;
-                    player_.singlePixelSprite = false;
-                    writePlayerSprite(player_);
-                }
-                updateDyingPlayerMotion(player_);
-            }
-            refreshState2EffectEntry(player_, state2Visual_, state2Effect_);
+            updateInactive(player_, 1);
         } else {
             updatePlayer(player_, controls.p1Left, controls.p1Right, p1Jump, p1Switch, 0, p1Down);
         }
@@ -762,15 +765,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         storeFrameSlot(fixture_, 2);
         if (playerCount_ > 1) {
             if (player2Dead_) {
-                if (deathStateTimer2_ > 0) {
-                    if (updateState2VisualCursor(state2Visual2_)) {
-                        player2_.spriteIndex = state2Visual2_.current - 1;
-                        player2_.singlePixelSprite = false;
-                        writePlayerSprite(player2_);
-                    }
-                    updateDyingPlayerMotion(player2_);
-                }
-                refreshState2EffectEntry(player2_, state2Visual2_, state2Effect2_);
+                updateInactive(player2_, 2);
             } else {
                 p2Jump = controls.p2Jump && !portalDownControl(controls, true);
                 p2Down = portalDownControl(controls, true) && !controls.p2Jump;
@@ -2232,9 +2227,9 @@ void GameplayOperations::refreshState2EffectEntry(const Player& player,
         if (!entry.active) return;
         entry.x = static_cast<int>(player.x);
         entry.y = static_cast<int>(player.y);
-        entry.visualFrame = cursor.current;
+        entry.visualFrame = cursor.animation.current;
         State2VisualRow row;
-        if (originalState2VisualRow(cursor.current, row)) {
+        if (originalState2VisualRow(entry.visualFrame, row)) {
             entry.drawDx = row.row0;
             entry.drawDy = row.row1;
             entry.row2 = row.row2;
@@ -2244,40 +2239,20 @@ void GameplayOperations::refreshState2EffectEntry(const Player& player,
         entry.drawDx = 0;
         entry.drawDy = 0;
         entry.row2 = 0;
-        entry.spriteIndex = cursor.current;
+        entry.spriteIndex = entry.visualFrame;
     }
 
 void GameplayOperations::resetState2VisualCursor(State2VisualCursor& cursor) {
-        cursor.current = kState2VisualStartFrame;
-        cursor.first = kState2VisualStartFrame;
-        cursor.last = kState2VisualEndFrame;
-        cursor.counter = kState2VisualDelay;
-        cursor.delay = kState2VisualDelay;
-        cursor.mode = 1;
-        cursor.step = 1;
-        cursor.active = true;
+        cursor = {.active = true};
         writeState2Animation(cursor);
     }
 
 bool GameplayOperations::updateState2VisualCursor(State2VisualCursor& cursor) {
-        if (!cursor.active || cursor.mode == 0) return false;
-        ++cursor.counter;
-        if (cursor.counter <= cursor.delay) { writeState2Animation(cursor); return false; }
-        cursor.counter = 0;
-        cursor.current = static_cast<uint8_t>(
-            static_cast<int>(cursor.current) + static_cast<int>(cursor.step));
-        if (cursor.mode == 2) {
-            if (cursor.current >= cursor.last || cursor.current <= cursor.first) {
-                cursor.step = static_cast<int8_t>(-cursor.step);
-            }
-            writeState2Animation(cursor);
-            return true;
-        }
-        if (cursor.current > cursor.last) {
-            cursor.current = cursor.first;
-        }
+        if (!cursor.active || cursor.animation.mode == 0) return false;
+        // The death cursor loops without restoring the normal player's backup.
+        const bool changed = cursor.animation.advanceWithoutBackup();
         writeState2Animation(cursor);
-        return true;
+        return changed;
     }
 
 bool GameplayOperations::allPlayersOutOfLives() const {
@@ -2407,11 +2382,10 @@ void GameplayOperations::tryReenterPlayer(Player& player, int& energy, int& live
         if (!reentryGate_) {
             return;
         }
-        const auto& animation = state2VisualCursorFor(startMarker);
-        player.animation = ActorAnimation{animation.current, animation.first, animation.last,
-            animation.counter, animation.delay, animation.mode, animation.step};
+        auto& cursor = state2VisualCursorFor(startMarker);
+        player.animation = cursor.animation;
         deathStateTimerFor(startMarker) = 0;
-        state2VisualCursorFor(startMarker).active = false;
+        cursor.active = false;
         state2EffectEntryFor(startMarker).active = false;
         (void)damageCooldown;
         dead = false;

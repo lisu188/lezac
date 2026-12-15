@@ -249,18 +249,19 @@ public:
         }
         int x0 = (effect.active ? effect.x : static_cast<int>(player.x)) - camX;
         int y0 = (effect.active ? effect.y : static_cast<int>(player.y)) - camY;
-        int index = static_cast<int>(cursor.current);
+        const auto frame = cursor.animation.current;
+        int index = static_cast<int>(frame);
         // Retain the provisional row/cursor comparison as an explicit debug
         // preview. Gameplay uses the observed descriptor latch above.
         constexpr int kState2SpriteRebase = 6;
         if (!world_.state2CursorPreview) {
-            if (effect.active && effect.visualFrame == cursor.current) {
+            if (effect.active && effect.visualFrame == frame) {
                 index = static_cast<int>(effect.spriteIndex) + kState2SpriteRebase;
                 x0 += static_cast<int>(effect.drawDx);
                 y0 += static_cast<int>(effect.drawDy);
             } else {
                 State2VisualRow row;
-                if (originalState2VisualRow(cursor.current, row)) {
+                if (originalState2VisualRow(frame, row)) {
                     index = static_cast<int>(row.row3) + kState2SpriteRebase;
                     x0 += static_cast<int>(row.row0);
                     y0 += static_cast<int>(row.row1);
@@ -271,7 +272,7 @@ public:
             text_.drawSprite(assets_.sprites().sprites[static_cast<size_t>(index)], x0, y0);
             return;
         }
-        uint32_t color = 0xfff0c050u + ((cursor.current & 0x07u) << 8);
+        uint32_t color = 0xfff0c050u + ((frame & 0x07u) << 8);
         canvas_.rect(x0, y0 + 4, 14, 8, color);
         canvas_.rect(x0 + 3, y0, 8, 16, 0xff703020u);
     }

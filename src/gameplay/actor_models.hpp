@@ -110,11 +110,17 @@ struct ActorAnimation {
         return {current, first, last, counter, delay, mode, static_cast<uint8_t>(step)};
     }
 
-    static ActorAnimation initialize(uint8_t first, uint8_t last, uint8_t delay, uint8_t mode) {
+    static constexpr ActorAnimation initialize(uint8_t first, uint8_t last, uint8_t delay, uint8_t mode) {
         return {first, first, last, delay, delay, mode, 1};
     }
 
-    bool advance(const ActorAnimation& backup) {
+    bool advance(const ActorAnimation& backup) { return advanceFrame(&backup); }
+    bool advanceWithoutBackup() { return advanceFrame(nullptr); }
+
+    bool operator==(const ActorAnimation&) const = default;
+
+private:
+    bool advanceFrame(const ActorAnimation* backup) {
         // 1000:6078..615A advances before the actor's behavior/input branch.
         if (mode == 0 || ++counter <= delay) return false;
         counter = 0;
@@ -123,12 +129,10 @@ struct ActorAnimation {
             if (current >= last || current <= first) step = static_cast<int8_t>(-step);
         } else if (current > last) {
             current = first;
-            if (mode == 3) *this = backup;
+            if (mode == 3 && backup) *this = *backup;
         }
         return true;
     }
-
-    bool operator==(const ActorAnimation&) const = default;
 };
 
 struct LaunchPadMarker {
@@ -558,13 +562,8 @@ inline BonusDropStep advanceBonusDrop(BonusDrop& drop, const ActorAnimation& bac
 }
 
 struct State2VisualCursor {
-    uint8_t current = kState2VisualStartFrame;
-    uint8_t first = kState2VisualStartFrame;
-    uint8_t last = kState2VisualEndFrame;
-    uint8_t counter = kState2VisualDelay;
-    uint8_t delay = kState2VisualDelay;
-    uint8_t mode = 1;
-    int8_t step = 1;
+    ActorAnimation animation = ActorAnimation::initialize(
+        kState2VisualStartFrame, kState2VisualEndFrame, kState2VisualDelay, 1);
     bool active = false;
 
     bool operator==(const State2VisualCursor&) const = default;

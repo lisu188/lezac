@@ -29,9 +29,15 @@ NATIVE_FAULTS=(
     ('flyer_zero_span_cost','span == 0 ? 35 : 38','span == 0 ? 36 : 38'),
     ('friction_stop','magnitude < 43','magnitude <= 43'),
     ('friction_min','static_cast<int16_t>(std::abs(int{velocity}))','std::abs(int{velocity})'),
-    ('gravity','motion.vy8 + 0x40','motion.vy8 + 0x41'),
+    ('gravity','vy8 + 0x40','vy8 + 0x41'),
     ('gravity_cap','std::min<int16_t>(next, 0x7ff)','std::min<int16_t>(next, 0x800)'),
-    ('landing','motion.y & ~7','motion.y & ~31'),
+    ('landing','y & ~7','y & ~31'),
+    ('gravity_work','next > 0x7ff','next >= 0x7ff'),
+    ('gravity_request','GroundActor::Walker && step.landed','GroundActor::Timed && step.landed'),
+    ('gravity_preserve','if (actor == GroundActor::Walker && step.landed)',
+     'motion.facingRequest = !!motion.facingRequest; if (actor == GroundActor::Walker && step.landed)'),
+    ('gravity_rebound','vy8 > 1600','vy8 >= 1600'),
+    ('gravity_quarter','-vy8 / 4','-vy8 / 3'),
     ('ground_cost','? 27 : (motion.vx8','? 28 : (motion.vx8'),
     ('walker_sign','magnitude / motion.vx8','motion.vx8 < 0 ? -1 : 1'),
     ('ledge_class','tile == 0 || tile > 0x52','tile == 0 || tile > 0x4c'),
@@ -77,8 +83,11 @@ def main():
         (args.out/(name+'-build.log')).write_bytes(build.stdout)
         if build.returncode:
             raise ValueError('Motion mutant did not compile: '+name)
-        # Only the distinct-X probe separates the original and adjusted locals.
-        command = [exe] if name == 'ledge_restore' else [exe, args.fixture]
+        # Direct phase probes exercise the rebound and non-boolean request bytes;
+        # only the distinct-X probe separates the original and adjusted locals.
+        direct = ('ledge_restore', 'gravity_work', 'gravity_request', 'gravity_preserve',
+                  'gravity_rebound', 'gravity_quarter')
+        command = [exe] if name in direct else [exe, args.fixture]
         run = subprocess.run(command, env=environment, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, timeout=180)
         (args.out/(name+'-run.log')).write_bytes(run.stdout)

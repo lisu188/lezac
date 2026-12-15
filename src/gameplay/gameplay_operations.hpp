@@ -304,7 +304,6 @@ protected:
     void damageBossHeadFromFlames(ActiveMonster& monster);
     void bossDeathChain(ActiveMonster& head);
     void updateMonsterSpawners();
-    void applyGroundMonsterGravity(ActiveMonster& monster);
     void consumeMonsterObjectTiles(uint16_t footprint);
     void updateMonsters(float dt, uint64_t onlyOrder = 0);
     void releaseMonsterSlot(ActiveMonster& monster);

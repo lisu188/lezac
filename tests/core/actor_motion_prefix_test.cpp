@@ -154,6 +154,46 @@ std::vector<uint8_t> checkGroundBoundaries() {
     return endpoints;
 }
 
+// Ordered like tools/audit_actor_gravity.py: every signed word with and
+// without floor contact. Y and the incoming request vary with the word.
+std::vector<uint8_t> checkGravity() {
+    using namespace lezac::core;
+    std::vector<uint8_t> endpoints;
+    endpoints.reserve(2228224);
+    const auto appendWord = [&](int value) {
+        endpoints.push_back(static_cast<uint8_t>(value));
+        endpoints.push_back(static_cast<uint8_t>(static_cast<uint16_t>(value) >> 8));
+    };
+    constexpr std::array<uint8_t, 4> requests{0, 1, 0xa5, 0xff};
+    const auto sweep = [](auto&& sample) {
+        for (const bool bottom : {false, true}) {
+            for (unsigned word = 0; word <= 0xffff; ++word) {
+                sample(bottom, word, static_cast<int16_t>(word * 73 + 83), static_cast<int16_t>(word));
+            }
+        }
+    };
+    for (const auto actor : {GroundActor::Timed, GroundActor::Walker}) {
+        sweep([&](bool bottom, unsigned word, int16_t y, int16_t vy8) {
+            ActorMotionPrefixResult motion{.y = y, .vy8 = vy8, .facingRequest = requests[word % 4]};
+            applyGroundGravity(motion, bottom, actor);
+            appendWord(motion.y);
+            appendWord(motion.vy8);
+            endpoints.push_back(motion.facingRequest);
+            require(motion.instructions <= 12, "Gravity work exceeds the original branch");
+            endpoints.push_back(static_cast<uint8_t>(motion.instructions));
+        });
+    }
+    sweep([&](bool bottom, unsigned, int16_t y, int16_t vy8) {
+        const auto step = playerGravity(y, vy8, bottom);
+        appendWord(step.y);
+        appendWord(step.vy8);
+        endpoints.push_back(step.rebound);
+    });
+    require(endpoints.size() == 2228224 && lezac::diagnostics::level1::fingerprint(endpoints) == "cf5bc8f58f0791ed",
+            "Original gravity endpoints differ");
+    return endpoints;
+}
+
 void unit() {
     using namespace lezac::core;
     ActorMotionPrefixInput input;input.actor[21]=2;input.vx8=-32768;input.edges[1]=1;
@@ -174,8 +214,9 @@ void unit() {
         "Original zero-period divide fault was hidden");
     checkFlyerBoundaries();
     checkGroundBoundaries();
+    checkGravity();
     std::cout << "nonplayer_motion_unit=ok friction_min_word=1 landing_facing=1 precise_divide_fault=1 input_preserved=1 flyer_floor_pairs=65536 flyer_vectors=900"
-              << " ground_sweeps=393216 original_ledge_cases=1050\n";
+              << " ground_sweeps=393216 original_ledge_cases=1050 gravity_endpoints=393216\n";
 }
 void original(const char* path) {
     using namespace lezac::core;
@@ -213,6 +254,8 @@ void original(const char* path) {
 int main(int argc,char** argv) {
     try {
         if (argc==1) unit();
+        else if (argc == 2 && std::string_view(argv[1]) == "--gravity")
+            std::cout << lezac::diagnostics::level1::hexBytes(checkGravity()) << '\n';
         else if (argc == 2 && std::string_view(argv[1]) == "--walker-ledges")
             std::cout << lezac::diagnostics::level1::hexBytes(checkGroundBoundaries()) << '\n';
         else { require(argc==2,"Nonplayer motion arguments differ");original(argv[1]); }

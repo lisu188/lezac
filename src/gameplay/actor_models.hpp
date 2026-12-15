@@ -326,11 +326,6 @@ struct ActiveMonster {
     // uniquely forced by the motion lockstep (2370/2370 vs <=14/2370 for every
     // other value 0..22); other kinds are unevidenced and keep 0.
     int8_t hotspotY = 0;
-    // Per-tick facing-reselect request, mirroring the original's [bp-0x20]
-    // flag: seeded from wall contact at behaviour-3 dispatch (1000:7159..716B),
-    // set again on the landing snap (1000:71A0) and on the grounded vx
-    // renormalisation (1000:71F3), consumed at 1000:727D.
-    bool facingDirty = false;
     size_t spawnerIndex = 0;
     bool hasSpawner = false;
     int hp = 1;

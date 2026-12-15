@@ -71,10 +71,12 @@ input/output VY, input/output Y, and input/output facing flag.
 
 ## Production And Checks
 
-`updateMonsters()` now calls `applyGroundMonsterGravity()` at the same point
-before motion/ledge handling. The helper narrows the sum to a signed word
-before applying the signed terminal-speed comparison. Landing/facing behavior
-and the boss/flyer paths are unchanged.
+`updateMonsters()` reaches `applyGroundGravity(..., GroundActor::Walker)`
+before speed selection and ledge handling. The phase check now calls that
+same core function. The request is local to the motion prefix, not persisted
+on the actor. Timed objects share the signed word addition and Y snap but
+do not write a facing request. A player landing above 1600 instead selects
+the landing posture and rebounds at the negated velocity divided by four.
 
 `walker_gravity_word_original` checks every phase field against the fixture,
 then separately exercises all 32 cases through production `updateMonsters()`
@@ -85,6 +87,17 @@ self-test rejects every byte mutation, truncation, trailing data, and a changed
 original executable. The production replay guard requires a positive replay
 and rejection of 18 malformed fixtures. A capture self-check runs without
 starting a game.
+
+`tools/audit_actor_gravity.py --api build/lezac_actor_motion_prefix_test`
+executes 1000:701C..704E, 716E..71A4 and 6737..6813 in the verified, relocated
+executable with and without observation. Each path covers all 65,536 vertical
+velocity words twice (floor absent/present), varying signed Y and the incoming
+request deterministically. Compare Y and VY, the nonplayer request and work,
+and the player rebound branch. The 2,228,224-byte little-endian stream has
+SHA256 `a2e99514b8edebe83e6c4553f26862ddbcb20743c8e8c31458a5b41237d7e9c7`.
+The ordinary unit test pins its FNV1a64 fingerprint. These are controlled
+entries with the landing pose already selected, not evidence for every
+combination of inputs, posture writes, or natural gameplay.
 
 The path-scoped original-probe workflow stages a private copy under the same
 128 MiB output and 512 MiB process allowances used by the earlier native

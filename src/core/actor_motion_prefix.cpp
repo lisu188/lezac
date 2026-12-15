@@ -87,28 +87,27 @@ ActorMotionPrefixResult flyerMotion(const ActorMotionPrefixInput& input) {
     return result;
 }
 
-// Both 701C and 716E add in a signed word before testing the terminal
-// speed. Only a strictly positive landing snaps Y and requests new facing.
-bool applyGroundGravity(ActorMotionPrefixResult& motion, bool bottom) {
-    auto& work = motion.instructions;
-    work += bottom ? 4 : 2;
-    if (!bottom || motion.vy8 < 0) {
-        const auto next = static_cast<int16_t>(motion.vy8 + 0x40);
-        work += next > 0x7ff ? 5 : 4;
-        motion.vy8 = std::min<int16_t>(next, 0x7ff);
-        return false;
+struct GravityStep {
+    int y;
+    int16_t vy8;
+    bool landed;
+    unsigned groundInstructions;  // Timed actor, before the extra walker facing write.
+};
+
+// 6743, 7028 and 717A add in a word before the signed terminal-speed test.
+GravityStep gravityStep(int y, int16_t vy8, bool bottom) {
+    if (!bottom || vy8 < 0) {
+        const auto next = static_cast<int16_t>(vy8 + 0x40);
+        const unsigned work = (bottom ? 4u : 2u) + (next > 0x7ff ? 5u : 4u);
+        return {y, std::min<int16_t>(next, 0x7ff), false, work};
     }
-    work += 2;
-    if (motion.vy8 == 0) return false;
-    motion.vy8 = 0;
-    motion.y = static_cast<int16_t>(motion.y & ~7);
-    work += 5;
-    return true;
+    if (vy8 == 0) return {y, 0, false, 6};
+    return {y & ~7, 0, true, 11};
 }
 
 void applyTimedMotion(ActorMotionPrefixResult& motion, bool bottom) {
     motion.instructions = 2;  // 7018: behavior 2.
-    applyGroundGravity(motion, bottom);
+    applyGroundGravity(motion, bottom, GroundActor::Timed);
     motion.instructions += 3;
     if (!bottom) return;
     motion.vx8 = actorFloorFriction(motion.vx8);
@@ -184,10 +183,7 @@ void applyWalkerMotion(const ActorMotionPrefixInput& input, std::span<const uint
     const bool left = input.edges[2] != 0;
     motion.facingRequest = left || input.edges[3];
     motion.instructions = 7 + (left ? 2 : 4) + (motion.facingRequest ? 2 : 3);
-    if (applyGroundGravity(motion, bottom)) {
-        motion.facingRequest = 1;
-        ++motion.instructions;
-    }
+    applyGroundGravity(motion, bottom, GroundActor::Walker);
     motion.instructions += bottom ? 2 : 3;
     if (bottom) {
         setWalkerSpeed(motion);
@@ -197,6 +193,23 @@ void applyWalkerMotion(const ActorMotionPrefixInput& input, std::span<const uint
 }
 
 } // namespace
+
+void applyGroundGravity(ActorMotionPrefixResult& motion, bool bottom, GroundActor actor) {
+    const auto step = gravityStep(motion.y, motion.vy8, bottom);
+    motion.y = static_cast<int16_t>(step.y);
+    motion.vy8 = step.vy8;
+    motion.instructions += step.groundInstructions;
+    if (actor == GroundActor::Walker && step.landed) {
+        motion.facingRequest = 1;
+        ++motion.instructions;
+    }
+}
+
+PlayerGravityStep playerGravity(int y, int16_t vy8, bool bottom) {
+    const auto step = gravityStep(y, vy8, bottom);
+    const bool rebound = step.landed && vy8 > 1600;
+    return {step.y, rebound ? static_cast<int16_t>(-vy8 / 4) : step.vy8, rebound};
+}
 
 ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
         std::span<const uint8_t, 512> animationBytes) {

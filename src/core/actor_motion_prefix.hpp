@@ -34,6 +34,20 @@ struct ActorMotionPrefixResult {
 
 int16_t actorFloorFriction(int16_t velocity);
 
+enum class GroundActor { Timed, Walker };
+
+// 701C..704E or 716E..71A4, before floor friction or walker speed selection.
+void applyGroundGravity(ActorMotionPrefixResult& motion, bool bottom, GroundActor actor);
+
+struct PlayerGravityStep {
+    int y;
+    int16_t vy8;
+    bool rebound;
+};
+
+// 6737..6813. The caller owns the posture and sprite writes on a hard landing.
+[[nodiscard]] PlayerGravityStep playerGravity(int y, int16_t vy8, bool bottom);
+
 // Native 7018..732C behavior dispatch. The caller owns target selection,
 // terrain contact, integration and IRQ delivery. Animation bytes view DS:0058..0257.
 ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,

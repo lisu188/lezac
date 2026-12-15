@@ -365,10 +365,6 @@ constexpr int16_t kOriginalLaunchPadVelocity = -2000;
 constexpr int16_t kPlayerWalkVelocity8 = 0x0400;   // acceleration threshold, not a hard clamp
 constexpr int16_t kPlayerWalkAcceleration8 = 0x0040;
 constexpr int16_t kPlayerJumpVelocity8 = kOriginalNormalJumpVelocity;  // -848
-constexpr int16_t kPlayerGravity8 = 64;            // +0x40 per tick
-// The player-specific branch 1000:6743..6753 also explicitly clamps at
-// 0x07ff. This is now byte-cited, not borrowed from monster gravity.
-constexpr int16_t kPlayerTerminalVelocity8 = 0x07ff;
 // Float mirror kept for the many call sites that read player.vy as a sign or
 // magnitude; it is always vy8 / 256.
 constexpr float kPlayerJumpVelocity =

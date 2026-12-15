@@ -958,19 +958,10 @@ void GameplayOperations::selectPlayerPosture(Player& player, uint8_t spriteBase,
     }
 
 void GameplayOperations::updatePlayerGravity(Player& player, bool bottom, uint8_t spriteBase, int& y) {
-        // 1000:6743..6813 precedes input; a new jump does not add gravity.
-        if (!bottom || player.vy8 < 0) {
-            const int16_t accelerated = static_cast<int16_t>(player.vy8 + kPlayerGravity8);
-            player.vy8 = std::min<int16_t>(kPlayerTerminalVelocity8, accelerated);
-        } else if (player.vy8 > 0) {
-            y &= ~7;
-            if (player.vy8 > 1600) {
-                selectPlayerPosture(player, spriteBase, false);
-                player.vy8 = static_cast<int16_t>(-player.vy8 / 4);
-            } else {
-                player.vy8 = 0;
-            }
-        }
+        const auto step = lezac::core::playerGravity(y, player.vy8, bottom);
+        y = step.y;
+        if (step.rebound) selectPlayerPosture(player, spriteBase, false);
+        player.vy8 = step.vy8;
     }
 
 void GameplayOperations::updatePlayer(Player& player, bool left, bool right, bool jump, bool switchWeapon,
@@ -1695,7 +1686,6 @@ void GameplayOperations::updateMonsterMotion(ActiveMonster& monster, const Actor
             static_cast<int8_t>(raw[28])});
         if (actorSlots_.find(monster.actorOrder))
             actorSlots_.setActiveAnimation(monster.actorOrder,lezac::gameplay::monsterAnimation(monster));
-        monster.facingDirty=false;
         const uint16_t tick=static_cast<uint16_t>(logicTick_);
         if (monster.behavior==4)
             monster.motionTimer=monster.ai0==0 ? 0 : monster.ai0-(tick%monster.ai0);
@@ -1930,19 +1920,6 @@ void GameplayOperations::updateMonsterSpawners() {
             actorSlots_.initializeSpawnedMonster(monster.actorOrder, monster, static_cast<uint8_t>(i + 1));
             monster.animationBackup = actorSlots_.animationBackup(monster.actorOrder);
             monsters_.push_back(monster);
-        }
-    }
-
-void GameplayOperations::applyGroundMonsterGravity(ActiveMonster& monster) {
-        const ActiveMonster::EdgeFlags& edges = monster.edges;
-        if (!edges.bottom || monster.vy8 < 0) {
-            // 1000:717A adds a word before the signed terminal-speed compare.
-            const int16_t accelerated = static_cast<int16_t>(monster.vy8 + 0x40);
-            monster.vy8 = std::min<int16_t>(0x07ff, accelerated);
-        } else if (monster.vy8 > 0) {
-            monster.vy8 = 0;
-            monster.y &= ~7;
-            monster.facingDirty = true;
         }
     }
 

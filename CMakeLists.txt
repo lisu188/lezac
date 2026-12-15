@@ -336,7 +336,7 @@ if(BUILD_TESTING)
     target_link_libraries(lezac_actor_motion_prefix_test PRIVATE lezac_core)
     add_test(NAME nonplayer_motion_unit COMMAND lezac_actor_motion_prefix_test)
     set_tests_properties(nonplayer_motion_unit PROPERTIES
-        PASS_REGULAR_EXPRESSION "nonplayer_motion_unit=ok friction_min_word=1 landing_facing=1 precise_divide_fault=1 input_preserved=1.*ground_sweeps=393216 original_ledge_cases=1050")
+        PASS_REGULAR_EXPRESSION "nonplayer_motion_unit=ok friction_min_word=1 landing_facing=1 precise_divide_fault=1 input_preserved=1.*ground_sweeps=393216 original_ledge_cases=1050 gravity_endpoints=393216")
     add_executable(lezac_actor_motion_test tests/core/actor_motion_test.cpp)
     target_link_libraries(lezac_actor_motion_test PRIVATE lezac_core)
     add_test(NAME actor_motion_unit COMMAND lezac_actor_motion_test)
@@ -1446,7 +1446,7 @@ if(BUILD_TESTING)
                 --out ${CMAKE_CURRENT_BINARY_DIR}/nonplayer-motion-mutations)
             set_tests_properties(nonplayer_motion_mutations PROPERTIES FIXTURES_REQUIRED nonplayer_motion_corpus TIMEOUT 1800
                 ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=28 sources_preserved=1")
+                PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=33 sources_preserved=1")
         endif()
         add_test(NAME actor_motion_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_motion_fixture.py

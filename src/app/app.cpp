@@ -18788,22 +18788,23 @@ public:
             seed.animEnd = 44;
             seed.animCursor = seed.animFrame = 44;
             seed.animDelay = 3;
-            seed.facingDirty = bytes[offset + 10] != 0;
             seed.edges = scanActorEdges(seed.x, seed.y);
             if (seed.edges.bottom != bottom || seed.edges.top || seed.edges.left || seed.edges.right) {
                 throw std::runtime_error("walker gravity terrain does not reproduce the original edge flags");
             }
             const auto expectedVy = signedWord(offset + 4);
             const auto expectedY = signedWord(offset + 8);
-            const bool expectedFacing = bytes[offset + 11] != 0;
-            ActiveMonster phase = seed;
-            applyGroundMonsterGravity(phase);
-            if (phase.vy8 != expectedVy || phase.y != expectedY || phase.facingDirty != expectedFacing) {
+            const uint8_t expectedFacing = bytes[offset + 11];
+            lezac::core::ActorMotionPrefixResult phase{
+                .y = static_cast<int16_t>(seed.y), .vy8 = seed.vy8, .facingRequest = bytes[offset + 10],
+            };
+            lezac::core::applyGroundGravity(phase, bottom, lezac::core::GroundActor::Walker);
+            if (phase.vy8 != expectedVy || phase.y != expectedY || phase.facingRequest != expectedFacing) {
                 throw std::runtime_error("walker gravity phase differs at case " + std::to_string(index));
             }
             ++phaseCases;
             wrapCases += !bottom && seed.vy8 >= 32704;
-            landingCases += expectedFacing;
+            landingCases += expectedFacing != 0;
 
             monsters_ = {seed};
             logicTick_ = 420;
@@ -21799,7 +21800,7 @@ public:
         jump.p1Jump = true;
         float startY = player_.y;
         updateWithControls(jump, 1.0f / 60.0f);
-        if (player_.vy8 != kPlayerGravity8 || player_.y < startY || player_.grounded) {
+        if (player_.vy8 != 0x40 || player_.y < startY || player_.grounded) {
             throw std::runtime_error("passable object incorrectly provided jump support");
         }
         bool reachedFloor = false;
@@ -29160,7 +29161,8 @@ private:
             {"order", std::to_string(m.actorOrder)}, {"visual_order", std::to_string(m.bossVisualOrder)},
             {"position", numbers({m.x, m.y, m.hotspotY})}, {"motion", numbers({m.vx8, m.vy8, m.fracX, m.fracY})},
             {"identity", numbers({m.kind, m.behavior, static_cast<int64_t>(m.spawnerIndex), m.hasSpawner})},
-            {"ai", numbers({m.ai0, m.ai1, m.ai2, m.facingDirty})},
+            // The fourth trace slot was the transient facing request, consumed before this boundary.
+            {"ai", numbers({m.ai0, m.ai1, m.ai2, 0})},
             {"animation", numbers({m.animCursor, m.animFrame, m.animStart, m.animEnd, m.animDelay, m.animMode, m.animStep, m.animTick})},
             {"health", numbers({m.hp, m.alive, m.stateTimer, m.motionTimer, m.deathCredited, m.deathRewardPending, m.corpseSprite})},
             {"edges", numbers({m.edges.top, m.edges.bottom, m.edges.left, m.edges.right})}}));
@@ -30106,8 +30108,6 @@ void initSdl() {
     void bossDeathChain(ActiveMonster& head) { return gameplayReplay_.bossDeathChain(head); }
 
     void updateMonsterSpawners() { return gameplayReplay_.updateMonsterSpawners(); }
-
-    void applyGroundMonsterGravity(ActiveMonster& monster) { return gameplayReplay_.applyGroundMonsterGravity(monster); }
 
     void consumeMonsterObjectTiles(uint16_t footprint) { return gameplayReplay_.consumeMonsterObjectTiles(footprint); }
 

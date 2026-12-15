@@ -38,6 +38,8 @@ AssetCatalog AssetCatalog::load(AssetFormat format) {
     if (catalog.levels_.empty()) {
         throw std::runtime_error("no levels");
     }
+    catalog.spriteAtlas_ = SpriteAtlas(catalog.sprites_.sprites);
+    catalog.altSpriteAtlas_ = SpriteAtlas(catalog.altSprites_.sprites);
     return catalog;
 }
 

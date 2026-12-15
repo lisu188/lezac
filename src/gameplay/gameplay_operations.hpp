@@ -47,8 +47,8 @@ protected:
     GameplayFixture& fixture_ = *ownedFixture_;
     GameplayServices services_;
     const AssetCatalog& assets_;
-    const SpriteBank& sprites_;
-    const SpriteBank& altSprites_;
+    const resources::SpriteAtlas& sprites_;
+    const resources::SpriteAtlas& altSprites_;
     const GranBank& gran_;
     const std::vector<Level>& levels_;
     sound::SoundEngine& sound_;
@@ -247,7 +247,7 @@ protected:
     static int16_t playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom);
     std::vector<SharedActorEntry> sharedActorEntries() const;
     uint64_t sharedActorVisualKey(const SharedActorEntry& entry) const;
-    [[nodiscard]] const SpriteBank& actorSpriteBank() const noexcept {
+    [[nodiscard]] const resources::SpriteAtlas& actorSpriteBank() const noexcept {
         return levelIndex_ == 6 ? altSprites_ : sprites_;
     }
     lezac::gameplay::ActorSlots::Descriptor actorSpriteDescriptor(uint16_t sprite) const;

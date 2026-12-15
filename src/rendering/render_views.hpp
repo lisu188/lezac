@@ -89,6 +89,7 @@ struct MenuView {
     ui::LevelIntroPattern endScreenPattern{};
     std::optional<uint32_t> endTextElapsed{};
     ui::TypingDelay endTextDelay{ui::kLevelIntroCharacterDelayMs};
+    std::optional<ui::InformationScreen> information{};
 };
 
 struct OutroView {

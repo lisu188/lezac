@@ -113,9 +113,22 @@ int main() {
             }
             require(flow.introWaitingForKey(start + steps * 81), "intro final delay boundary changed");
             flow.beginIntro(0, pattern, start, italian);
-            flow.skipIntroTyping();
+            flow.skipIntroTyping(start + 35);
+            require(intro.typingSteps(start + 80) == 1, "skip repainted before the current delay ended");
             require(intro.active && flow.introWaitingForKey(40) && intro.typingSteps(40) == steps,
                     "intro skip did not settle the caption and retain the blocking wait");
+            flow.beginIntro(0, pattern, start, italian, TypingDelay{76});
+            flow.skipIntroTyping(start + 2 * 76 + 65);
+            require(intro.typingSteps(start + 3 * 76 - 1) == 3 && intro.typingSteps(start + 3 * 76) == steps,
+                    "intro skip ignored the calibrated delay");
+            for (const uint32_t offset : {0u, 404u, 405u, 406u}) {
+                flow.beginIntro(0, pattern, start, italian);
+                flow.skipIntroTyping(start + offset);
+                const uint32_t settle = offset == 0 ? 81 : (offset <= 405 ? 405 : 486);
+                require(intro.typingSteps(start + settle - 1) == settle / 81 &&
+                        intro.typingSteps(start + settle) == steps,
+                        "skip did not land on the first eligible poll");
+            }
         }
         flow.beginIntro(1, pattern, 100, true);
         require(!flow.intro().typingSkipped && !flow.introWaitingForKey(100), "intro skip leaked to next level");

@@ -196,6 +196,8 @@ void GameplayOperations::beginLevelForPlay(int index) {
         levelIntroFrame_ = ui_.snapshot().menu ? 0 : logicTick_;
         presentation_.beginOriginalPlay(ui_.snapshot().menu);
         if (ui_.snapshot().menu) {
+            // 77D2 clears DS:78C2 before the Level 1 caption, not at its acknowledgement.
+            logicTick_ = 0;
             bombInventory_ = {};
             bombInventory2_ = {};
             // 2F30/2F35 refill energy only on the new-game path.
@@ -321,7 +323,7 @@ void GameplayOperations::placePlayerAtStart(Player& player, uint8_t marker) {
     }
 
 UiActions GameplayOperations::uiActions() {
-        return {
+        UiActions actions{
             [this] { clearRunScores(); },
             [this](int players) {
                 playerCount_ = players;
@@ -359,13 +361,21 @@ UiActions GameplayOperations::uiActions() {
             [this] { return remainingPlayerCount() == 1; },
             [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
+        if (levelFlow_.interactiveEnabled()) {
+            actions.prepareInformation = [this](ui::InformationScreen screen) {
+                endScreenPattern_ = makeLevelIntroPattern();
+                levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::informationLines(
+                    ui_.snapshot().italian, screen, ui_.levelTypingDelay()));
+            };
+        }
+        return actions;
     }
 
 void GameplayOperations::onUiKey(Key domainKey, bool& running) {
         if (levelFlow_.intro().active) {
             if (levelFlow_.introWaitingForKey(presentationMilliseconds())) finishLevelIntro();
             else {
-                levelFlow_.skipIntroTyping();
+                levelFlow_.skipIntroTyping(presentationMilliseconds());
                 flushBufferedMenuKeys();
             }
             return;
@@ -378,9 +388,17 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
         const uint32_t now = presentationMilliseconds();
         const auto& state = ui_.snapshot();
         if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
-                           state.page == MenuPage::NameEntry) && levelFlow_.skipEndLine(now)) return;
-        const bool menuSkip = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::Main &&
-                              !ui_.mainMenuProgress(now).waitingForKey;
+                           state.page == MenuPage::NameEntry || state.information) && levelFlow_.skipEndLine(now)) {
+            if (state.information && domainKey == Key::Escape) {
+                levelFlow_.beginEndText(now, {});
+                ui_.beginMainMenu(now);
+            }
+            return;
+        }
+        const bool title = state.menu && state.page == MenuPage::Main;
+        const bool menuSkip = title && !ui_.mainMenuProgress(now).waitingForKey;
+        if (title && !menuSkip && domainKey == Key::I && levelFlow_.interactiveEnabled())
+            presentation_.setPalette(assets_.backgroundPalette());
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
         if (menuSkip) flushBufferedMenuKeys();
     }
@@ -3874,7 +3892,8 @@ lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
         const auto progress = ui_.mainMenuProgress(now);
         return {ui_.snapshot().page, ui_.snapshot().italian, recordStore_.records(), recordStore_.pending().player, recordStore_.pending().score,
                 recordStore_.pending().level, recordStore_.pending().name, playerCount_, {{score_, score2_}},
-                progress.fade, progress.steps, endScreenPattern_, levelFlow_.endTextElapsed(now), ui_.levelTypingDelay()};
+                progress.fade, progress.steps, endScreenPattern_, levelFlow_.endTextElapsed(now),
+                ui_.levelTypingDelay(), ui_.snapshot().information};
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)

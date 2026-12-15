@@ -147,6 +147,47 @@ The audit compares it directly with the compiled projection. The original
 window stops before the physical stores; their consistency with the
 computed values is a separate C++ assertion. This does not claim that a
 natural player reaches the extreme states, or model interrupts here.
+## Timed objects and dying players
+
+The companion `--debug-timed-motion-original` command runs the 2,085
+behavior-2 rows excluded by the monster command. Together they exercise
+6,315 distinct rows; the other 254 are pass-through selectors covered
+by the core. The timed command observes X, Y, VX, VY and both fractional
+bytes after the common integration. Dying players now use the same timed
+step as other objects, followed by their own record and mirror updates.
+
+| Projection | Cases | Bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Original inputs | 2,085 | 20,850 | `e8ad0a50ef57797452a4978e4570b4bf4a4edd71577535932d47d16a942d3ad5` |
+| Offset controls | 2,049 | 20,490 | `0dd50c67bed3813b37db0c1b5b687f74f31c8c912fbc0d683064ab96c6a29d55` |
+
+```sh
+SDL_AUDIODRIVER=dummy python3 -B tools/audit_timed_motion.py --app build/lezac_cpp
+```
+
+The audit reconstructs the original parent inputs and runs through 741E
+from 7018 (2,049), 6053 (18) or the real caller 7EBB (18). It checks
+the 7018 and 732C boundaries and verifies that the six locals and edge
+bytes survive the intervening tile work to 738F. It compares all memory
+and registers between runs with and without observation and replays
+the recorded writes. A second sweep changes only the direct entries,
+from Y=80 to 87 with nonzero fractional bytes. This keeps the same tile
+row but exposes a missed snap or dropped carry. The caller runs have
+no mid-execution injection.
+
+`timed_motion_app_original` compares the two pinned streams from the
+production timed step. For each input it also builds a synthetic edge
+window and runs each dying player against the same six results, checking
+the typed state, physical records, grounded flag and shared state. These
+are C++ owner checks, not original player death traces. No claim is made
+about the kind-4 tile side effects, IRQ timing, or full frames.
+
+The separate `reserve_life_lifecycle` test uses injected damage. Its old
+two consecutive Enter events inspected the intro background instead of
+the HUD. It now waits on the replay clock for the current caption poll
+and the post-Game-Over title before selecting players. All 15 marker
+checks remain in place, including the zero-reserve and out-player states.
+
 
 ## Actual App Comparison
 

@@ -434,6 +434,16 @@ protected:
     lezac::rendering::WorldRenderView worldRenderView(const std::vector<SharedActorEntry>& order) const;
     lezac::rendering::HudView hudView() const;
     lezac::rendering::MenuView menuRenderView() const;
+
+private:
+    void commitPlayerMotion(Player& player, int x, int y, bool bottom) {
+        player.x = static_cast<float>(x);
+        player.y = static_cast<float>(y);
+        writePlayerPosition(player);
+        if (const auto index = ownedPlayerIndex(player)) actorSlots_.writePlayerMotion(*index, player);
+        player.grounded = bottom && player.vy8 == 0;
+        syncPlayerVelocityMirror(player);
+    }
 };
 }
 }

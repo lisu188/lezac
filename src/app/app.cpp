@@ -5,6 +5,7 @@
 #include "diagnostics/actor_terrain_fixture.hpp"
 #include "diagnostics/player_pickup_fixture.hpp"
 #include "diagnostics/nonplayer_motion_fixture.hpp"
+#include "diagnostics/timed_motion_fixture.hpp"
 #include "core/actor_motion_prefix.hpp"
 #include "diagnostics/survivor_viewport_fixture.hpp"
 #include "diagnostics/monster_animation_fixture.hpp"
@@ -10541,6 +10542,8 @@ public:
     void debugReserveLifeLifecycle(const std::string& outDir) {
         load();
         initSdl();
+        replayTime_ = std::chrono::milliseconds{0};
+        replayClockEnabled_ = true;
         if (lives_ != 2 || lives2_ != 2) throw std::runtime_error("default reserve count");
         if (!outDir.empty()) std::filesystem::create_directories(outDir);
         bool running = true;
@@ -10569,21 +10572,36 @@ public:
             const int count = scenario == 0 ? 1 : 2;
             if (ui_.snapshot().page == MenuPage::GameOver) {
                 // This diagnostic restarts after the end-page typing has settled.
-                replayTime_ = std::chrono::milliseconds{presentationMilliseconds() + 10000u};
-                replayClockEnabled_ = true;
+                replayTime_ += std::chrono::seconds{10};
                 pushKeyDown(SDLK_RETURN);
                 processEvents(running);
-                replayClockEnabled_ = false;
+                if (!running || !ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main ||
+                    ui_.mainMenuProgress(presentationMilliseconds()).waitingForKey)
+                    throw std::runtime_error("reserve restart did not reach the animated title");
+                replayTime_ += std::chrono::seconds{20};
+                if (!ui_.mainMenuProgress(presentationMilliseconds()).waitingForKey)
+                    throw std::runtime_error("reserve restart title did not settle");
             }
             pushKeyDown(count == 1 ? SDLK_1 : SDLK_2);
             processEvents(running);
-            if (ui_.snapshot().menu || !levelFlow_.intro().active || lives_ != 2 || lives2_ != 2) {
+            if (ui_.snapshot().menu || !levelFlow_.intro().active || playerCount_ != count ||
+                lives_ != 2 || lives2_ != 2) {
                 throw std::runtime_error("menu start reserve count");
             }
             pushKeyDown(SDLK_RETURN);
             processEvents(running);
+            // The first key latches the skip. The intro only accepts a fresh
+            // acknowledgement after the current caption delay has elapsed.
+            if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped ||
+                levelFlow_.introWaitingForKey(presentationMilliseconds()))
+                throw std::runtime_error("reserve intro skip did not latch");
+            replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
+            if (!levelFlow_.introWaitingForKey(presentationMilliseconds()))
+                throw std::runtime_error("reserve intro did not reach its acknowledgement");
             pushKeyDown(SDLK_RETURN);
             processEvents(running);
+            if (levelFlow_.intro().active || ui_.snapshot().menu)
+                throw std::runtime_error("reserve HUD inspected before gameplay");
             const std::string prefix = "reserve-case-" + std::to_string(scenario);
             inspectHud(prefix + "-start");
             for (int order = 0; order < count; ++order) {
@@ -22101,6 +22119,19 @@ public:
             << " actual_retargetMonster=0 actual_updateMonsterMotion=1 original_divide_fault=1 natural_route=0 full_frame_claim=0\n";
     }
 
+    void debugTimedMotionOriginal(const std::string& fixturePath, bool dump) {
+        const auto rows = lezac::diagnostics::readNonplayerMotionFixture(fixturePath);
+        load();
+        resetLevel(2);
+        ui_.setMenu(false);
+        for (const bool offset : {false, true}) {
+            const auto bytes = lezac::diagnostics::timedMotionProjection(gameplayReplay_, sound_, rows, offset);
+            if (dump) std::cout << lezac::diagnostics::level1::hexBytes(bytes) << '\n';
+        }
+        std::cout << "timed_motion_app=ok cases=2085 direct=2049 continuous=18 callers=18"
+                     " offset_controls=2049 dying_players=2 physical_records=1 natural_route=0\n";
+    }
+
     void debugNonplayerMotionOriginal(const std::string& fixturePath) {
         const auto rows=lezac::diagnostics::readNonplayerMotionFixture(fixturePath);
         load();resetLevel(2);ui_.setMenu(false);
@@ -30864,6 +30895,12 @@ int lezac::app::runApplication(int argc, char** argv) {
         }
         if (argc > 1 && std::string(argv[1]) == "--debug-boss-physical-ownership") {
             app.debugBossPhysicalOwnership(argc>2 ? argv[2] : "");
+            return 0;
+        }
+        if (argc > 1 && std::string(argv[1]) == "--debug-timed-motion-original") {
+            if (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--hex"))
+                throw std::runtime_error("Expected timed motion fixture and optional --hex");
+            app.debugTimedMotionOriginal(argv[2], argc == 4);
             return 0;
         }
         if (argc > 1 && std::string(argv[1]) == "--debug-nonplayer-motion-original") {

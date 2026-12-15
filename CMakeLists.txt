@@ -237,6 +237,11 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "actor_targets=ok cases=7290 differs_from_zero=3306 one_active_differences=666 supplied_stack=1 natural_route=0")
+    add_test(NAME gran_actors_original COMMAND lezac_gameplay_api_test --gran-actors)
+    set_tests_properties(gran_actors_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "gran_actors=ok loads=18 original_bank=6 controlled=12 actors=126 prior_links=9 natural_route=0")
     add_test(NAME level_loading_parity COMMAND lezac_gameplay_api_test --level-loading)
     set_tests_properties(level_loading_parity PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

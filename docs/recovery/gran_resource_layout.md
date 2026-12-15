@@ -45,6 +45,32 @@ to check the shipped mapping, truncations, incorrect counts, signed extrema,
 and complete actor/visual/link storage against 24 original loader cases.
 This tests loader behavior, not every field's meaning or game-wide fidelity.
 
+## From storage to gameplay
+
+The actor slots own the positions and animation bytes after loading. The
+group's sprite IDs are in visual order; the actor's current animation cursor
+does not necessarily identify the visible sprite. At `1000:625C..62B6`, the
+original reads X and Y from the selected visual, subtracts the signed actor
+byte at +20 from Y, and keeps the low 16 bits. Actor words +6 and +8 are
+signed velocities. Only the low bytes at +10 and +12 supply the fractional
+carries. The shipped file sets these motion fields and the hotspot to zero.
+
+With one existing link, the six new serials are 2 through 7. Both the
+typed list and the physical update must still visit serial 1. In a controlled
+orbit starting at phase 22 with gain 1, the original advanced to 23. Keeping
+only the new links in the typed list wrote the first new phase (9) there
+instead.
+
+`gran_actors_original` compares the gameplay projection for 0, 1 or 23 prior
+actors and 0 or 1 prior links. Six loads use unchanged data. Twelve more
+exercise nonzero motion, signed hotspot extrema and coordinate wrap with
+in-memory controls. Run `python3 tools/audit_gran_actors.py --api build/lezac_gameplay_api_test`
+with the pinned Linux Unicorn runtime to reproduce all 11,052 comparison
+bytes. It executes the original loader with the existing DOS read contract,
+then starts each of seven actor entries and one link update independently
+from that loaded state. This is not a continuous frame or evidence that the
+controlled conditions occur in normal play.
+
 ## Motion links
 
 The [gameplay decoder](../../src/gameplay/boss_motion_link.hpp) reads each

@@ -3,13 +3,13 @@
 import copy
 import gzip
 import hashlib
-import json
 from pathlib import Path
 import struct
 import unittest
 
 import capture_original_startup_held_fire as capture
 import check_held_fire_capture as checker
+import check_startup_held_replay as replay
 from level1_fidelity import EvidenceError
 
 
@@ -56,14 +56,7 @@ def synthetic_join():
 
 class CombinedTests(unittest.TestCase):
     def test_pinned_natural_clock_and_physical_route(self):
-        root = capture.held.ROOT / "tests/fixtures/startup_held_fire_original"
-        compressed = (root / "hold_through.txt.gz").read_bytes()
-        raw = (root / "hold_through.json").read_bytes()
-        self.assertEqual(hashlib.sha256(compressed).hexdigest(), "809e7bf01622fc97b1ecd313f7ea9ea35bc368cfbd45eba8ff707ee6f494da39")
-        self.assertEqual(hashlib.sha256(raw).hexdigest(), "37a20b6414f30cf9d031711821940a5625acdc199d2daf2ce3d4f1cd6c440c11")
-        result = json.loads(raw)
-        text = gzip.decompress(compressed).decode("ascii")
-        self.assertEqual(hashlib.sha256(text.encode("ascii")).hexdigest(), "3df12c8484fc780c0d4c90f9506915d38be00c2ad6cb92f7dbe159010a0452a0")
+        result, text = replay.pinned_trace()
         for newline in ("\n", "\r\n"):
             summary = capture.validate_context(result, text.replace("\n", newline))
             self.assertEqual(summary["startup_rng"], 85791767)
@@ -71,6 +64,29 @@ class CombinedTests(unittest.TestCase):
             self.assertEqual(summary["first_gameplay_frame"], 1)
             self.assertEqual((summary["samples"], summary["dying_seq"], summary["resumed_seq"]), (290, 206, 266))
             self.assertEqual(summary["total_hooks_restored"], 4)
+
+    def test_irq_schedule_and_replay_callbacks(self):
+        context, text = replay.pinned_trace()
+        rows = [row for tag, row in checker.parse(text) if tag == "sample"]
+        route = replay.gameplay_route(context["clock"]["initialized_rng"], rows)
+        self.assertEqual(hashlib.sha256(route.encode("ascii")).hexdigest(),
+                         "95045014ae42166f0d36c480afc8d17a76ea11611294e9d12abd7ac110087fc8")
+        records = [" ".join([tag, *map(str, values)]) for tag, values in replay.expected_records(rows)]
+        self.assertEqual(records[205], "death 205 1384092689 1 0 1 108 1 1")
+        replay.check_records(rows, "\n".join(records))
+        for bad in (records[:-1], records + records[-1:],
+                    records[:205] + [records[206], records[205]] + records[207:]):
+            with self.assertRaises(EvidenceError):
+                replay.check_records(rows, "\n".join(bad))
+        for index in (0, 204, 205, 206, 265, 266, 290):
+            fields = records[index].split()
+            for column in range(1, len(fields)):
+                changed = fields.copy()
+                changed[column] = str(int(fields[column]) ^ 1)
+                bad = records.copy()
+                bad[index] = " ".join(changed)
+                with self.subTest(index=index, column=column), self.assertRaises(EvidenceError):
+                    replay.check_records(rows, "\n".join(bad))
 
     def test_synthetic_join_and_newlines(self):
         result, text = synthetic_join()

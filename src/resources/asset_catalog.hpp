@@ -4,6 +4,7 @@
 #include "resources/levels.hpp"
 #include "resources/records.hpp"
 #include "resources/sound.hpp"
+#include "resources/sprites.hpp"
 #include "resources/types.hpp"
 
 namespace lezac::resources {
@@ -23,6 +24,10 @@ public:
     const SpriteBank& sprites() const { return sprites_; }
     const SpriteBank& altSprites() const { return altSprites_; }
     const SpriteBank& fontSprites() const { return fontSprites_; }
+    const SpriteAtlas& spriteAtlas() const & noexcept { return spriteAtlas_; }
+    const SpriteAtlas& altSpriteAtlas() const & noexcept { return altSpriteAtlas_; }
+    const SpriteAtlas& spriteAtlas() const && = delete;
+    const SpriteAtlas& altSpriteAtlas() const && = delete;
     const SoundBank& sounds() const { return sounds_; }
     const GranBank& gran() const { return gran_; }
     const std::vector<Record>& initialRecords() const { return records_; }
@@ -36,6 +41,8 @@ private:
     SpriteBank sprites_;
     SpriteBank altSprites_;
     SpriteBank fontSprites_;
+    SpriteAtlas spriteAtlas_;
+    SpriteAtlas altSpriteAtlas_;
     SoundBank sounds_;
     GranBank gran_;
     std::vector<Record> records_;

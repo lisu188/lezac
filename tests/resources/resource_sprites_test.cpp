@@ -28,6 +28,47 @@ bool throwsRaw(const std::string& path, const std::vector<uint8_t>& bytes) {
     return threw;
 }
 
+void checkAtlasLimits() {
+    using lezac::resources::Sprite;
+    using lezac::resources::SpriteAtlas;
+    const auto rejects = [](const std::vector<Sprite>& sprites) {
+        try {
+            (void)SpriteAtlas(sprites);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        throw std::runtime_error("invalid sprite atlas accepted");
+    };
+    rejects({{0, 1, {}}});
+    rejects({{1, 0, {}}});
+    rejects({{256, 1, std::vector<uint8_t>(256)}});
+    rejects({{1, 256, std::vector<uint8_t>(256)}});
+    rejects({{2, 2, {1, 2, 3}}});
+
+    const SpriteAtlas empty;
+    if (empty.size() != 0 || empty.blankOffset() != 0 || empty.pixels().size() != 1 || empty.pixels()[0] != 0)
+        throw std::runtime_error("empty sprite atlas lacks the reserved pixel");
+    std::vector<Sprite> images{{255, 255, std::vector<uint8_t>(65025, 1)},
+                               {255, 1, std::vector<uint8_t>(255, 2)},
+                               {1, 255, std::vector<uint8_t>(255, 3)}};
+    const SpriteAtlas full(images);
+    images.push_back({1, 1, {4}});
+    rejects(images);
+    images.clear();
+    if (full.size() != 3 || full.blankOffset() != 0xffff || full.pixels().size() != 65536 ||
+        full.descriptor(1) != SpriteAtlas::Descriptor{255, 1, 1, 254} ||
+        full.descriptor(2) != SpriteAtlas::Descriptor{1, 255, 0, 255} ||
+        full.pixels()[65024] != 1 || full.pixels()[65025] != 2 || full.pixels()[65534] != 3 ||
+        full.pixels()[65535] != 0)
+        throw std::runtime_error("packed sprite offset or ownership mismatch");
+    try {
+        (void)full.descriptor(full.size());
+    } catch (const std::out_of_range&) {
+        return;
+    }
+    throw std::runtime_error("sprite descriptor outside the bank accepted");
+}
+
 }
 
 int main() {
@@ -71,6 +112,7 @@ int main() {
     if (!throwsRaw("resource_sprites_pixels.raw", {1, 2, 2, 1, 2, 3})) return 6;
     if (!throwsRaw("resource_sprites_trailing.raw", {1, 1, 1, 7, 8})) return 7;
 
-    std::cout << "resource_sprites=ok json=2 raw=2 guards=5\n";
+    checkAtlasLimits();
+    std::cout << "resource_sprites=ok json=2 raw=2 guards=5 atlas_guards=7\n";
     return 0;
 }

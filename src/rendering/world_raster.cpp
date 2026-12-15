@@ -12,21 +12,6 @@
 
 namespace lezac::rendering {
 
-WorldRaster::SpritePixels::SpritePixels(const resources::SpriteBank& bank) {
-    for (const auto& sprite : bank.sprites) {
-        if (sprite.width <= 0 || sprite.width > 255 || sprite.height <= 0 || sprite.height > 255 ||
-                sprite.pixels.size() != static_cast<size_t>(sprite.width * sprite.height) ||
-                pixels.size() + sprite.pixels.size() >= 65536)
-            throw std::invalid_argument("World raster sprite bank differs");
-        const auto offset = static_cast<uint16_t>(pixels.size());
-        descriptors.push_back({static_cast<uint8_t>(sprite.width), static_cast<uint8_t>(sprite.height),
-            static_cast<uint8_t>(offset), static_cast<uint8_t>(offset >> 8)});
-        pixels.insert(pixels.end(), sprite.pixels.begin(), sprite.pixels.end());
-    }
-    blank = static_cast<uint16_t>(pixels.size());
-    pixels.push_back(0);
-}
-
 WorldRaster::WorldRaster(const resources::AssetCatalog& assets)
     : assets_(assets) {}
 
@@ -35,8 +20,6 @@ void WorldRaster::initializeAssets() {
     const auto& pixels = assets_.tiles().pixels;
     if (assets_.tiles().count != 132 || pixels.size() != 132 * 64)
         throw std::invalid_argument("World raster tile bank differs");
-    normal_ = SpritePixels(assets_.sprites());
-    alternate_ = SpritePixels(assets_.altSprites());
     for (size_t index = 0; index < pixels.size(); ++index) {
         byte(static_cast<uint16_t>(TileBase + index), pixels[index]);
         byte(static_cast<uint16_t>(TileBase + MaskDelta + index), pixels[index] ? 0 : 255);
@@ -60,9 +43,9 @@ void WorldRaster::visual(size_t row, int x, int y, const gameplay::ActorStorage:
     for (size_t i = 0; i < value.size(); ++i) byte(static_cast<uint16_t>(at + 4 + i), value[i]);
 }
 gameplay::ActorStorage::Descriptor WorldRaster::descriptor(size_t index) const {
-    if (index >= sprites_->descriptors.size())
+    if (index >= sprites_->size())
         throw std::out_of_range("World raster sprite descriptor differs");
-    return sprites_->descriptors[index];
+    return sprites_->descriptor(index);
 }
 
 void WorldRaster::prepare(const WorldRenderView& world, const PresentationState& presentation, int pitch) {
@@ -72,7 +55,8 @@ void WorldRaster::prepare(const WorldRenderView& world, const PresentationState&
     if (world.playerCount < 1 || world.playerCount > 2 || pitch < 160 || pitch > 320 || pitch % 8 ||
             world.level.width <= 0 || world.level.height <= 0)
         throw std::invalid_argument("World raster geometry differs");
-    sprites_ = world.levelIndex == 6 || normal_.descriptors.empty() ? &alternate_ : &normal_;
+    sprites_ = world.levelIndex == 6 || assets_.spriteAtlas().size() == 0
+        ? &assets_.altSpriteAtlas() : &assets_.spriteAtlas();
     physical_ = world.physicalVisuals;
     explicitDestination_ = false;
     const int center = ((pitch / 8 - 2) / 2) * 8;
@@ -94,7 +78,7 @@ void WorldRaster::prepare(const WorldRenderView& world, const PresentationState&
             (!view.dead || (view.lives >= 0 && view.state2Cursor.active));
         if (!physical_) {
             auto image = visible ? descriptor(view.player.spriteIndex) : gameplay::ActorStorage::Descriptor{
-                1,1,static_cast<uint8_t>(sprites_->blank),static_cast<uint8_t>(sprites_->blank>>8)};
+                1, 1, static_cast<uint8_t>(sprites_->blankOffset()), static_cast<uint8_t>(sprites_->blankOffset() >> 8)};
             if (visible && view.player.singlePixelSprite) { image[0] = 1; image[1] = 1; }
             visual(i, static_cast<int>(view.player.x), static_cast<int>(view.player.y), image);
         }
@@ -173,8 +157,9 @@ uint8_t WorldRaster::read(uint16_t segment, uint32_t offset, const WorldRenderVi
     if (segment == Backdrop)
         return presentation.backdropAddress(offset, world.level.tiles, world.level.wordLayer, world.mapMemory);
     if (segment == Sprites) {
-        if (offset >= sprites_->pixels.size()) throw std::out_of_range("World raster reached unrecovered sprite heap byte");
-        return sprites_->pixels[offset];
+        const auto pixels = sprites_->pixels();
+        if (offset >= pixels.size()) throw std::out_of_range("World raster reached unrecovered sprite heap byte");
+        return pixels[offset];
     }
     if (segment == 0xa000)
         return offset < 64000 ? canvas.paletteIndices()[offset] : overscan_[offset-64000];

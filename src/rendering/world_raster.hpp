@@ -38,13 +38,6 @@ public:
                   const PresentationState& presentation, Canvas& canvas);
 
 private:
-    struct SpritePixels {
-        std::vector<uint8_t> pixels;
-        std::vector<gameplay::ActorStorage::Descriptor> descriptors;
-        uint16_t blank = 0;
-        SpritePixels() = default;
-        explicit SpritePixels(const resources::SpriteBank& bank);
-    };
     static constexpr uint16_t Game = 0x1000, Data = 0x1aa2, Stack = 0x3000;
     static constexpr uint16_t Map = 0x4800, Buffer = 0x6000, Backdrop = 0x7800, Sprites = 0xd000;
     static constexpr uint16_t TileBase = core::kOriginalTileBase, MaskDelta = 0x2136;
@@ -55,8 +48,7 @@ private:
     std::vector<uint8_t> buffer_ = std::vector<uint8_t>(65537);
     std::array<uint8_t, 128> stack_{};
     std::array<uint8_t, 1537> overscan_{};
-    SpritePixels normal_, alternate_;
-    const SpritePixels* sprites_ = nullptr;
+    const resources::SpriteAtlas* sprites_ = nullptr;
     const gameplay::ActorStorage::State* physical_ = nullptr;
     bool explicitDestination_ = false;
     WorldRasterWork work_;

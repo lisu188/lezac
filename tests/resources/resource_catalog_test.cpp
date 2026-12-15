@@ -1,5 +1,6 @@
 #include "resources/asset_catalog.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -41,6 +42,24 @@ int main() {
     spritesEqual(raw.sprites(), json.sprites());
     spritesEqual(raw.altSprites(), json.altSprites());
     spritesEqual(raw.fontSprites(), json.fontSprites());
+    const auto checkAtlas = [&](const SpriteBank& bank, const SpriteAtlas& atlas, std::size_t payload) {
+        require(bank.sprites.size() == atlas.size() && atlas.pixels().size() == payload + 1);
+        std::size_t offset = 0;
+        for (std::size_t i = 0; i < atlas.size(); ++i) {
+            const auto& sprite = bank.sprites[i];
+            const auto d = atlas.descriptor(i);
+            require(d[0] == sprite.width && d[1] == sprite.height && atlas.height(i) == sprite.height);
+            require((d[2] | (std::size_t{d[3]} << 8)) == offset);
+            require(offset <= payload && sprite.pixels.size() <= payload - offset);
+            require(std::ranges::equal(sprite.pixels, atlas.pixels().subspan(offset, sprite.pixels.size())));
+            offset += sprite.pixels.size();
+        }
+        require(offset == payload && atlas.blankOffset() == payload && atlas.pixels()[payload] == 0);
+    };
+    for (const auto* catalog : {&raw, &json}) {
+        checkAtlas(catalog->sprites(), catalog->spriteAtlas(), 19985);
+        checkAtlas(catalog->altSprites(), catalog->altSpriteAtlas(), 21067);
+    }
     require(raw.sounds().stepCount == 130 && raw.sounds().payload == json.sounds().payload);
     require(raw.gran().records.size() == 7 && json.gran().records.size() == 7);
     for (size_t i = 0; i < 7; ++i) {

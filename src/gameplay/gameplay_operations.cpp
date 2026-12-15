@@ -1168,18 +1168,11 @@ uint64_t GameplayOperations::sharedActorVisualKey(const SharedActorEntry& entry)
 
 lezac::gameplay::ActorSlots::Descriptor GameplayOperations::actorSpriteDescriptor(uint16_t sprite) const {
         const auto& bank = actorSpriteBank();
-        if (sprite == 0 || sprite > bank.sprites.size()) {
+        if (sprite == 0 || sprite > bank.size()) {
             if (legacyActorSeedsEnabled_) return {};
             throw std::out_of_range("actor constructor sprite descriptor");
         }
-        uint16_t offset = 0;
-        for (size_t index = 0; index + 1 < sprite; ++index) {
-            const auto& previous = bank.sprites[index];
-            offset = static_cast<uint16_t>(offset + previous.width * previous.height);
-        }
-        const auto& image = bank.sprites[sprite - 1];
-        return {static_cast<uint8_t>(image.width), static_cast<uint8_t>(image.height),
-                static_cast<uint8_t>(offset), static_cast<uint8_t>(offset >> 8)};
+        return bank.descriptor(sprite - 1);
     }
 
 void GameplayOperations::adoptUnorderedActors() {
@@ -1819,7 +1812,7 @@ void GameplayOperations::damageBossHeadFromFlames(ActiveMonster& monster) {
             damageLaneData_[0x661e] = hit.amount;
             // 5A75 replaces the descriptor and hotspot, not collision-space Y.
             monster.animFrame = 0x2f - 1;
-            monster.hotspotY = static_cast<int8_t>(16 - altSprites_.sprites.at(monster.animFrame).height);
+            monster.hotspotY = static_cast<int8_t>(16 - altSprites_.height(monster.animFrame));
             if (!legacyActorSeedsEnabled_ || actorSlots_.find(monster.actorOrder))
                 actorSlots_.writeBossDamage(monster.actorOrder, monster.bossHpByte, monster.bossLives,
                     actorSpriteDescriptor(static_cast<uint16_t>(monster.animFrame) + 1));
@@ -2554,7 +2547,7 @@ void GameplayOperations::placeBombAt(const Player& player, BombInventory& invent
 
 int GameplayOperations::bombHeightOffset(BombType type) const {
         const size_t sprite = bombProfile(type).spriteBase;
-        return 16 - actorSpriteBank().sprites.at(sprite).height;
+        return 16 - actorSpriteBank().height(sprite);
     }
 
 void GameplayOperations::updateBombMotion(Bomb& bomb) {
@@ -3051,7 +3044,7 @@ void GameplayOperations::damageMonster(ActiveMonster& monster, int damage, bool 
         // 1000:745B..74A6 changes the displayed sprite, not the animation
         // cursor. The byte rewind holds this impact until the next advance.
         monster.animFrame = static_cast<uint8_t>(monsterCorpseSprite(monster));
-        monster.hotspotY = static_cast<uint8_t>(16 - sprites_.sprites.at(monster.animFrame).height);
+        monster.hotspotY = static_cast<uint8_t>(16 - sprites_.height(monster.animFrame));
         monster.animTick = static_cast<uint8_t>(monster.animDelay - 4);
         if (actorSlots_.find(monster.actorOrder)) {
             actorSlots_.applyMonsterImpact(monster.actorOrder, actorSpriteDescriptor(monster.animFrame + 1));
@@ -3107,7 +3100,7 @@ void GameplayOperations::enterMonsterDeath(ActiveMonster& monster, bool updatedT
         // External blast conversion precedes this tick's monster dispatch.
         monster.stateTimer = 50 - static_cast<int>((logicTick_ + 1) & 1u) + (updatedThisTick ? 0 : 1);
         monster.animMode = 0;
-        monster.hotspotY = static_cast<uint8_t>(16 - sprites_.sprites.at(monster.corpseSprite).height);
+        monster.hotspotY = static_cast<uint8_t>(16 - sprites_.height(monster.corpseSprite));
         monster.deathRewardPending = true;
         if (actorSlots_.find(monster.actorOrder)) actorSlots_.enterMonsterCorpse(monster.actorOrder);
         else if (!legacyActorSeedsEnabled_) throw std::runtime_error("converting unbound production monster");
@@ -3121,7 +3114,7 @@ void GameplayOperations::spawnBonusDrop(float x, float y, BonusType type) {
         drop.x = x;
         drop.y = y;
         drop.type = type;
-        drop.hotspotY = static_cast<uint8_t>(16 - actorSpriteBank().sprites.at(bonusSpriteIndex(type)).height);
+        drop.hotspotY = static_cast<uint8_t>(16 - actorSpriteBank().height(bonusSpriteIndex(type)));
         drop.actorOrder = allocateActor({static_cast<uint8_t>(static_cast<uint8_t>(type) + 0x13), drop.timer, 2,
             static_cast<uint16_t>(bonusSpriteIndex(type) + 1), 0, 0, static_cast<int16_t>(x), static_cast<int16_t>(y)});
         if (!drop.actorOrder) throw std::runtime_error("reward allocation disagrees with capacity");
@@ -3183,7 +3176,7 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
                 [&](int& x, int& y, int16_t& vx, int16_t& vy, uint8_t& fracX, uint8_t& fracY) {
                     updateTimedActorMotion(x, y, vx, vy, fracX, fracY, scanActorEdges(x, y));
                 }, [&] { return randomInclusive(1, 3); },
-                [&](uint8_t sprite) { return static_cast<uint8_t>(16 - actorSpriteBank().sprites.at(sprite).height); });
+                [&](uint8_t sprite) { return static_cast<uint8_t>(16 - actorSpriteBank().height(sprite)); });
             if (step.converted) {
                 const auto descriptor = actorSpriteDescriptor(static_cast<uint16_t>(step.conversion.spriteIndex) + 1);
                 actorSlots_.setSpriteDescriptor(drop.actorOrder, descriptor);
@@ -3803,8 +3796,8 @@ lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
 
 GameplayOperations::GameplayOperations(GameplayServices services)
     : services_(std::move(services)), assets_(services_.assets),
-      sprites_(assets_.sprites()),
-      altSprites_(assets_.altSprites()),
+      sprites_(assets_.spriteAtlas()),
+      altSprites_(assets_.altSpriteAtlas()),
       gran_(assets_.gran()),
       levels_(assets_.levels()),
       sound_(services_.sound),

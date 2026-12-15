@@ -1,4 +1,5 @@
 #include "gameplay/gameplay_operations.hpp"
+#include "core/actor_motion_prefix.hpp"
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
@@ -1133,11 +1134,7 @@ void GameplayOperations::syncPlayerVelocityMirror(Player& player) {
     }
 
 int16_t GameplayOperations::actorFloorFriction(int16_t velocity) {
-        // Original shared helper 1000:5B86, called by players and bombs.
-        // Its word-sized absolute value leaves -32768 negative.
-        const int16_t magnitude = static_cast<int16_t>(std::abs(velocity));
-        return static_cast<int16_t>(magnitude < 43 ? 0 :
-                                    velocity + (velocity < 0 ? 42 : -42));
+        return lezac::core::actorFloorFriction(velocity);
     }
 
 int16_t GameplayOperations::playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom) {

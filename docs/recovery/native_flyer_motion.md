@@ -1,9 +1,10 @@
 # Native behavior-4 movement
 
 The [pre-terrain API](nonplayer-motion-app-20261019.md) now uses C++23 for
-the behavior-4 floor, clock, distance and random decisions. Other behaviors
-still use the instruction path. The full prefix interpreter remains available
-for differential tests. The caller still selects a target and owns the common
+the behavior-4 floor, clock, distance and random decisions. The other
+[dispatch paths](nonplayer-motion-app-20261019.md#native-ground-motion)
+are also native. Only the test target retains the prefix interpreter.
+The caller still selects a target and owns the common
 terrain response, integration and writeback after the jump to 1000:732C.
 
 ## Boundary checks

@@ -2,9 +2,9 @@
 
 ## Boundary
 
-The original actorMotionPrefix implementation executes 1000:7018..732C
-instructions on an owned 4 KiB stack. The [native behavior-4 path](native_flyer_motion.md)
-now handles flyer decisions. Both paths return before terrain consumption,
+The C++23 implementation of 1000:7018..732C covers [ground
+motion](#native-ground-motion), [behavior 4](native_flyer_motion.md)
+and pass-through selectors. It returns before terrain consumption,
 common collision response, coordinate/fraction integration and actor writeback.
 The existing App owners still perform those operations exactly once.
 Boss behavior 5/6 retains its dispatch. The player behavior-0 path before this
@@ -46,9 +46,65 @@ memory and original code bytes are unchanged.
 The typed API matches all 6,569 rows and 6,120,333 dispatched instructions,
 including RNG, animation, locals, shared scratch and 30 zero-period divide
 faults. Strict GCC, native MSVC /W4 /WX and ASan/UBSan replay the same corpus.
-Nine compiled boundary faults are rejected. Fixture authentication and
+The first test rejected nine compiled faults. Fixture authentication and
 tamper/retention controls run on Linux and native Windows. Cold Git checkouts
 preserve bytes and reproduce CRLF corruption when the protection rule is removed.
+
+## Native ground motion
+
+The production dispatch now has no fallback to
+`interpretActorMotionPrefix`. That function and its 4 KiB scratch stack
+live in the C++ test target. The unchanged interpreter and the native
+implementation independently match the original prefix projection:
+
+| Behavior | Cases | Instructions |
+| --- | ---: | ---: |
+| 2, timed objects | 2,085 | 42,803 |
+| 3, walkers | 2,570 | 249,382 |
+| 4, flyers | 1,660 | 5,826,116 |
+| All other selectors (pass through here) | 254 | 2,032 |
+
+The reported counts describe the selected instructions, not IRQ delivery
+or a native performance measurement. The test marker `owned_stack=1`
+refers to the instruction reference, not to the native implementation.
+
+- 701C/716E: add 64 in a signed word before capping at 2047. Only a
+  positive grounded velocity snaps Y. A timed object also calls the shared
+  5B86 friction rule whenever the bottom flag is set, even while rising.
+- 71B3: a zero velocity copies the unsigned speed at actor +14. Otherwise
+  compare sign-extended word ABS with that unsigned speed. At -32768,
+  word ABS stays negative, so dividing by the original velocity gives +1.
+  A normalization requests facing even when the low word is unchanged.
+- 7203: use the **outer** floor bytes at DS:2054 and 2057. Tiles 01..52
+  support a walker, unlike the center check for flyers. Any gap requests
+  facing. When both sides are gaps, keep the adjusted X. Otherwise restore
+  the original X and reverse only toward a gap. Facing reads the final
+  velocity and selectors at +3/+4 and writes only +22..24.
+
+`nonplayer_motion_unit` runs six 65,536-case differential sweeps: airborne
+and grounded timed velocities, signed walking velocity, unsigned speed,
+and every outer tile pair in each direction. These are generated checks,
+not original runs. `nonplayer_motion_mutations` now rejects 28 compiled
+faults, including replacing the saved X with the current X.
+
+The earlier projection does not distinguish the two X locals on a restore.
+To reproduce the additional original comparison with the pinned Unicorn
+2.1.4 runtime in Linux/WSL:
+
+```sh
+SDL_AUDIODRIVER=dummy python3 -B tools/audit_walker_ledges.py --api build/lezac_actor_motion_prefix_test
+```
+
+This executes the relocated, unmodified game from 1000:7018 to 1000:732C
+with original X 80 and adjusted X 87. Seven velocities, six speeds, five
+tiles per side and selectors 0/255 give 1,050 controlled cases. Each run
+with hooks must match its unobserved counterpart in registers and memory.
+The observed writes must reconstruct all memory. X returns to 80 in 882
+cases and remains 87 in 168. The audit directly compares all 12,600 bytes
+(X, velocity X, animation triple, facing request and instruction count)
+to the compiled test. Original SHA-256:
+`9770b000e98114dad1c5f25ce86b8b8c475148c646d43b323910a6f2a39b9339`.
+No natural-route, audio or complete-frame claim follows from these probes.
 
 ## Actual App Comparison
 
@@ -97,8 +153,8 @@ the corrected head remain required before merging.
 This is controlled boundary replay, not natural campaign or full-frame proof.
 The existing target owner still selects by wide Manhattan distance. Original
 extreme-word target selection, inactive-player stack locals and the full
-pre-prefix player path remain separate work. The API uses a normalized private
-stack and fixed original floor word 0x0200; 14 unusual parent stack/floor profiles
+pre-prefix player path remain separate work. The instruction reference uses a
+normalized private stack and fixed floor word 0x0200; 14 other stack/floor profiles
 are explicitly excluded.
 
 No IRQ schedule is delivered and instruction counts are not charged through

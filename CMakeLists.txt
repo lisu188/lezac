@@ -1478,7 +1478,7 @@ if(BUILD_TESTING)
         add_test(NAME actor_steering_vector_original COMMAND lezac_actor_steering_vector_test
             ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors.bin)
         set_tests_properties(actor_steering_vector_original PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 legacy_app_homing_cases=2097 legacy_app_gate_excluded=39 real_callsite_in_API=1 original_expected_writes=1 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "actor_steering_vector_original=ok cases=2136 original_live_caller_rows=64 legacy_app_homing_cases=2097 legacy_app_gate_excluded=39 native_callsite=1 instructions=9086116 caller_work=231200 original_expected_writes=1 full_frame_claim=0")
         add_test(NAME actor_steering_app_original COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
             $<TARGET_FILE:lezac_cpp> --debug-actor-steering-vectors ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vectors.bin)
         set_tests_properties(actor_steering_app_original PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 180
@@ -1502,7 +1502,7 @@ if(BUILD_TESTING)
                 --out ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-vector-mutations)
             set_tests_properties(actor_steering_vector_mutations PROPERTIES FIXTURES_REQUIRED actor_steering_vectors_corpus TIMEOUT 1800
                 ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "actor_steering_vector_mutations=ok faults=6 sources_preserved=1")
+                PASS_REGULAR_EXPRESSION "actor_steering_vector_mutations=ok faults=12 sources_preserved=1")
         endif()
         add_test(NAME actor_steering_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_steering_fixture.py

@@ -29,6 +29,7 @@ def derive(raw):
         return struct.unpack('<13HI',take(30))
     require(take(8)==b'LZSTEER1' and number(4)==3736,'Original steering domain differs')
     rows=[];domains=[0,0,0];outcomes=[0,0];excluded=dict(square_root=0,runtime_error=0,alias=0)
+    work=bytearray()
     for index in range(3736):
         require(number(4)==index,'Original steering case index differs')
         outcome,domain=number(4),number(4)
@@ -79,14 +80,21 @@ def derive(raw):
         require(all(a+n in written for a in (out_x,out_y) for n in (0,1)),'Original did not write both vector outputs')
         signed=lambda value:value-65536 if value>=32768 else value
         dx,dy=signed(word(memory,x)),signed(word(memory,y))
-        rows.append((index,dx,dy,word(memory,speed),signed(word(final,out_x)),signed(word(final,out_y)),domain,
+        vx,vy=signed(word(final,out_x)),signed(word(final,out_y))
+        work.extend(struct.pack('<IhhI',index,vx,vy,states-1+(17 if domain==0 else 0)))
+        rows.append((index,dx,dy,word(memory,speed),vx,vy,domain,
                      int(abs(dx)+abs(dy)<65535)))
     require(at==len(raw) and domains==[2136,64,1536] and outcomes==[2961,775],
         'Original steering extraction coverage differs')
     require(len(rows)==2136 and excluded==dict(square_root=1536,runtime_error=10,alias=54),
         'Typed vector extraction scope differs')
+    # Each trace includes the stop state. Direct 346B entries lack the
+    # sixteen caller instructions through CALL and the jump at 7129.
+    work_sha=hashlib.sha256(work).hexdigest()
+    require(len(work)==25632 and work_sha=='b3356117baa6031db960eaf3eba145b07358e44c52164d0d95565e1a319a570a',
+        'Original caller-adjusted steering work differs')
     output=MAGIC+struct.pack('<I',len(rows))+hashlib.sha256(raw).digest()+b''.join(struct.pack('<IhhHhhBB',*r) for r in rows)
-    info=dict(cases=len(rows),live_caller_cases=sum(r[6]==1 for r in rows),
+    info=dict(cases=len(rows),caller_work_sha256=work_sha,live_caller_cases=sum(r[6]==1 for r in rows),
         admission_scope='legacy-wide-sum-not-runtime',
         app_homing_cases=sum(r[7] for r in rows),app_gate_excluded=sum(not r[7] for r in rows),excluded=excluded,
         parent_projection_sha256=hashlib.sha256(raw).hexdigest(),bytes=len(output),sha256=hashlib.sha256(output).hexdigest())

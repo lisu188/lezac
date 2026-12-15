@@ -61,7 +61,7 @@ class OwnedScoutTests(unittest.TestCase):
             before = points[tick, "after_nonplayers"][0]["state"]["players"][0]
             after = points[tick, "post_update"][0]["state"]["players"][0]
             self.assertEqual(before["health"][2:], [1, 0, int(tick < 709)], tick)
-            self.assertEqual(after["health"], [100, 2, 1, 0, 0], tick)
+            self.assertEqual(after["health"], [100, 2, 1, 0, int(tick < 709)], tick)
 
     def test_original_two_player_second_reentry_window(self):
         points = self.check_original_window("two_player_second_reentry", 1204, 1804,
@@ -134,16 +134,21 @@ class OwnedScoutTests(unittest.TestCase):
             checkpoints[key] = normal, stored
         self.assertEqual(len(checkpoints), 2404)
         self.assertEqual(len(oracle["samples"]), 601)
-        # DOS retains DS:79E8..79E9 until the next frame. The App drains
-        # these counters in the player pass, so sample just before it.
+        # In these four DOS recordings each window starts with two zeros.
+        # DS:79E8..79E9 survive the player pass and the following display.
         contacts = bytearray()
+        previous = bytes(2)
         for tick, expected in enumerate(oracle["samples"], first):
             self.assertEqual(expected["tick"], tick)
             players = checkpoints[tick, "after_nonplayers"][0]["state"]["players"]
             self.assertEqual(len(players), 2)
-            contacts.extend(player["health"][4] for player in players)
+            current = bytes(player["health"][4] for player in players)
+            contacts.extend(current)
             for phase in ("present", "post_update"):
                 normal, stored = checkpoints[tick, phase]
+                counters = bytes(p["health"][4] for p in normal["state"]["players"])
+                self.assertEqual(counters, previous if phase == "present" else current,
+                                 f"damage counters at {tick}:{phase}")
                 payload = b""
                 for field, size in (("player1", 38), ("actors", 1178), ("visuals", 264), ("links", 128)):
                     part = bytes.fromhex(stored[field + "_hex"])
@@ -162,6 +167,7 @@ class OwnedScoutTests(unittest.TestCase):
                 if phase == "present":
                     pixels = fidelity.read_ppm(out / f"frame_{tick:06d}.ppm")
                     self.assertEqual(hashlib.sha256(pixels).hexdigest(), expected["rgb_sha256"], f"RGB at {tick}")
+            previous = current
         self.assertEqual(hashlib.sha256(contacts).hexdigest(), contact_sha256,
                          f"player contact counts in {name}")
         self.assertEqual(len(list(out.glob("frame_*.ppm"))), 601)

@@ -702,8 +702,10 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         }
         prepareHudObjectives();
         if (gameplayPresentation_) gameplayPresentation_();
-        // 7A61/7A66 clear the previous frame's pickups after display and
-        // before spawning or reentry. Granting a pickup does not clear it.
+        // 7A57..7A6A: both pairs survive the player pass and next display.
+        // Clear them before spawning or reentry, not when applying a hit.
+        pendingDamage_ = 0;
+        pendingDamage2_ = 0;
         pendingBonuses_.fill(0);
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
         // expires later this frame still occupies its slot during spawning.
@@ -772,7 +774,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
                 updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
             }
         }
-        drainPlayerDamageCounters(true);
+        applyPlayerDamageCounters(true);
         updateFlashes();
         advanceFrameTail();
         // DAC writes recolor the already-painted VGA frame without an actor redraw.
@@ -2125,27 +2127,21 @@ void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount )
         pending = static_cast<uint8_t>(pending + amount);
     }
 
-void GameplayOperations::drainPlayerDamageCounters(bool refreshScores) {
+void GameplayOperations::applyPlayerDamageCounters(bool refreshScores) {
         // 7F5C..8044: finish each player's health and score before the next
         // player reuses DS:2074. Damage-only probes stop before the reel.
-        drainPlayerDamageCounter(player_, energy_, lives_, playerDead_, reentryTimer_,
-                                 pendingDamage_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, pendingDamage_, 1);
         if (refreshScores) updateHudScore(0);
         if (playerCount_ > 1) {
-            drainPlayerDamageCounter(player2_, energy2_, lives2_, player2Dead_,
-                                     reentryTimer2_, pendingDamage2_, 2);
+            applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, pendingDamage2_, 2);
             if (refreshScores) updateHudScore(1);
-        } else {
-            pendingDamage2_ = 0;
         }
     }
 
-void GameplayOperations::drainPlayerDamageCounter(Player& player, int& energy, int& lives,
-                                  bool& dead, int& timer, uint8_t& pending,
-                                  uint8_t startMarker) {
+void GameplayOperations::applyPlayerDamage(Player& player, int& energy, int& lives,
+                                           bool& dead, int& timer, uint8_t amount,
+                                           uint8_t startMarker) {
         const uint8_t globalState = originalPlayerState(startMarker);
-        const uint8_t amount = pending;
-        pending = 0;
         if (!dead) {
             energy = static_cast<uint8_t>(std::clamp(energy, 0, 255) - amount);
             writePlayerHealth(startMarker, energy);
@@ -2166,9 +2162,7 @@ void GameplayOperations::drainPlayerDamageCounter(Player& player, int& energy, i
 void GameplayOperations::damagePlayer(Player& player, int& energy, int& lives, bool& dead,
                       int& timer, int& damageCooldown, uint8_t startMarker) {
         (void)damageCooldown;
-        uint8_t immediateDamage = 1;
-        drainPlayerDamageCounter(player, energy, lives, dead, timer,
-                                 immediateDamage, startMarker);
+        applyPlayerDamage(player, energy, lives, dead, timer, 1, startMarker);
     }
 
 bool GameplayOperations::playerOverlapsTileArea(const Player& player, int tx0, int ty0,

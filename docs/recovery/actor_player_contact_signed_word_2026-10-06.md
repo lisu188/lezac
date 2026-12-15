@@ -74,9 +74,17 @@ route, verify the original observer, executable, route and compressed reference
 hashes against the existing fixture. Check the SHA-256 of every decompressed
 64 KiB segment against its capture receipt and the corresponding 1,612-byte
 backing projection against the fixture. Hash the concatenated post-update
-DS:79E8 and DS:79E9 bytes in tick order, including both endpoints. DOS clears
-these at 7A57/7A5C next frame. The App drains its counters during the player
-pass; compare its `after_nonplayers` phase, not its cleared post-update values.
+DS:79E8 and DS:79E9 bytes in tick order, including both endpoints. In these
+recordings each first display has two zero bytes. Every subsequent display
+retains the previous post-update pair (2,400 consecutive transitions).
+7A57/7A5C clear both bytes after display, before spawning or reentry.
+
+The App checks the same stream at `after_nonplayers` and `post_update`,
+and its one-frame delay at `present`. Clearing at health application used
+to lose 172 nonzero bytes at update and another 172 at display, even though
+all 2,404 frame samples matched the recorded RGB hashes. The four windows
+overlap; these are not 2,404 distinct ticks of a single run. Only isolated
+diagnostic passes without a display explicitly drain their inputs.
 
 | Route | Ticks | Single hits | Double hits |
 | --- | --- | ---: | ---: |

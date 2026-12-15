@@ -8627,6 +8627,12 @@ if(BUILD_TESTING)
         set_tests_properties(records_typing_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 150
             PASS_REGULAR_EXPRESSION "^records_typing_original=ok visits=3 scores=518 fades=192 titles=471 rgb_pixels=75584000")
+        add_test(NAME game_over_return_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_information.py
+                    $<TARGET_FILE:lezac_gameplay_api_test> --game-over-return)
+        set_tests_properties(game_over_return_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 150
+            PASS_REGULAR_EXPRESSION "^game_over_return_original=ok visits=3 intros=84 endings=79 fades=192 titles=471 rgb_pixels=52864000")
         add_test(NAME end_text_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_end_text.py
                     $<TARGET_FILE:lezac_gameplay_api_test>)
@@ -9297,7 +9303,7 @@ if(BUILD_TESTING)
                 PASS_REGULAR_EXPRESSION "buffered_menu_live=ok held_choices=2 consumed_intro_skip=1 modifiers_ignored=1 gameplay_observed=3 audio=dummy gameplay_seeded=0 whole_game_parity=0")
             add_test(NAME main_menu_live_xvfb
                 COMMAND ${CMAKE_COMMAND} -E env SDL_AUDIODRIVER=dummy
-                        ${XVFB_RUN_EXECUTABLE} -a ${Python3_EXECUTABLE} -B
+                        ${XVFB_RUN_EXECUTABLE} -a -s "${LEZAC_BIOS_XVFB_ARGS}" ${Python3_EXECUTABLE} -B
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_main_menu_xdotool.py
                         --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/main-menu-live-checks)
             set_tests_properties(main_menu_live_xvfb PROPERTIES

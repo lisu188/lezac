@@ -33,6 +33,23 @@ RECORDS = {
     "skip-title.rgb": (156, "d63c0da438a916bbe15eb4d594f5230944bd37d3983c2cb39e2f4da2e1efd644"),
 }
 
+# Intro, Game Over and the next title in one original session. The third
+# ending suppresses nine and ten delays; keep the blocking waits.
+GAME_OVER = {
+    "solo-intro.rgb": (32, "c1ee5d15f6295839d344e286ab5ec287148ca324c6ddc88dd62653caa9566703"),
+    "solo-over.rgb": (36, "9979bf9762ad4f43d2c7750a3a4b0dd4d11755f6b277a32c8297f8f88e2c12f8"),
+    "solo-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "solo-title.rgb": (159, "148f99fd3d4775661e63eae908ec1f8481ed14f9e53661bbd2ba3f803b319e5f"),
+    "duo-intro.rgb": (26, "817cf512f9428caade10b76abe9e7c9f12f2ecca7e88e1144034b576c873e494"),
+    "duo-over.rgb": (31, "3e33ad97c4214242706168e17978613333888b01f29dc1c944a7c78998643229"),
+    "duo-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "duo-title.rgb": (156, "d63c0da438a916bbe15eb4d594f5230944bd37d3983c2cb39e2f4da2e1efd644"),
+    "skip-intro.rgb": (26, "9622a81f37f60ea265f03074ff5d5f396db27f39e0f1cead63e52b2d70c6acb6"),
+    "skip-over.rgb": (12, "c86c1ed929853140401ac685df8f96c209e24b662b96090e792e319b01e263f6"),
+    "skip-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "skip-title.rgb": (156, "d63c0da438a916bbe15eb4d594f5230944bd37d3983c2cb39e2f4da2e1efd644"),
+}
+
 
 def check(directory, streams=EXPECTED):
     if {entry.name for entry in directory.iterdir()} != set(streams):
@@ -50,16 +67,24 @@ def check(directory, streams=EXPECTED):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
-    parser.add_argument("--records-typing", action="store_true")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--records-typing", action="store_true")
+    choice.add_argument("--game-over-return", action="store_true")
     args = parser.parse_args()
-    command = "--records-typing" if args.records_typing else "--information"
+    command, streams = "--information", EXPECTED
+    if args.records_typing:
+        command, streams = "--records-typing", RECORDS
+    elif args.game_over_return:
+        command, streams = "--game-over-return", GAME_OVER
     with tempfile.TemporaryDirectory(prefix="lezac-information-") as temp:
         target = Path(temp) / "frames"
         subprocess.run([args.exe.resolve(), command, target],
                        cwd=Path(__file__).resolve().parents[1], check=True, timeout=120,
                        env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"))
-        check(target, RECORDS if args.records_typing else EXPECTED)
-    if args.records_typing:
+        check(target, streams)
+    if args.game_over_return:
+        print("game_over_return_original=ok visits=3 intros=84 endings=79 fades=192 titles=471 rgb_pixels=52864000")
+    elif args.records_typing:
         print("records_typing_original=ok visits=3 scores=518 fades=192 titles=471 rgb_pixels=75584000")
     else:
         print("information_original=ok languages=2 pages=8 steps=3360 waits=8 rgb_pixels=215552000")

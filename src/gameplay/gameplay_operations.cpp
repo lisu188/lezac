@@ -366,6 +366,7 @@ UiActions GameplayOperations::uiActions() {
             [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
         if (levelFlow_.interactiveEnabled()) {
+            actions.menuClock = [this] { return presentationMilliseconds(); };
             actions.prepareInformation = [this](MenuPage page, ui::InformationScreen screen) {
                 endScreenPattern_ = makeLevelIntroPattern();
                 levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::informationLines(

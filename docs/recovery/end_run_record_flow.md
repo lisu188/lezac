@@ -53,13 +53,12 @@ behavior instead of claiming a strict cutoff.
 
 ## Settled Return Regression
 
-The incoming eight-flow test used an inactive title state. Its saved-byte
-comparisons passed even though the generic controller footer restarted an
-active title after the final record or an empty end-run acknowledgement. A new
-active-title probe reproduces both the unsettled state and the consumed next
-player choice. End-run completion now restores a settled active title and skips
-that generic restart; other page transitions and language-triggered fades keep
-their previous behavior.
+The controller-only return tests model a settled title without a presentation
+clock. They check that the next player choice is accepted immediately in this
+mode. The interactive Game Over path instead restarts the full title at the
+clock reading after the last prompt or acknowledgement, as observed in the
+[interactive return](timed_end_pages.md). A victory still shows its two
+information pages first.
 
 `end_run_return_unit` checks 192 cases across both languages, four clocks, both
 end reasons and player settings, three previous title states and two
@@ -76,8 +75,7 @@ from successful completion. Original fixtures are not modified by these checks.
 The existing no-record main-menu fixture now supplies seven positive cutoff
 rows explicitly. An empty port-extension table qualifies zero scores and was
 not a valid fixture for testing a no-prompt end return.
-Its end-acknowledgement assertion also requires the observed settled menu and
-an immediately accepted next choice, instead of expecting a restarted fade.
+Its immediate next-choice assertion applies only to the settled controller.
 
 ## Limits
 

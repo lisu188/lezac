@@ -273,6 +273,10 @@ def observe(exe, output, scenario, expected):
             for _ in range(3):
                 key("key", "Return")
                 time.sleep(.2)
+            require(full() is None, "Game Over acknowledgement bypassed the title fade")
+            for _ in range(2):
+                key("key", "space")
+                time.sleep(.2)
             capture("returned-main-menu", wait(full, 3))
             time.sleep(.15)
             key("key", "Escape")

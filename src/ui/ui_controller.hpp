@@ -24,6 +24,7 @@ struct UiActions {
     std::function<bool()> canAdjustViewWidth;
     std::function<void(uint8_t)> recordCharacterSound{};
     std::function<void(MenuPage, InformationScreen)> prepareInformation{};
+    std::function<uint32_t()> menuClock{};
 };
 
 class UiController {

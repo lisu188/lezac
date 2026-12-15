@@ -203,7 +203,10 @@ def main():
             rows = samples()
             result = validate_live(rows, events, original)
             context = objective_context()
-            command("key", "--delay", "100", "Escape", "Escape", "Escape", "Escape")
+            # Skip both headings, any solo score and the end-page read.
+            # Space is harmless at a settled menu, unlike a premature Escape.
+            command("key", "--delay", "200", "Escape", "Return", "Return", "Return", "Return",
+                    "space", "space", "Escape")
             if child.wait(timeout=10) != 0:
                 raise RuntimeError("C++ process failed during exit")
             for phase in ("active", "dying", "resumed") + (("waiting",) if original["waiting_seq"] else ()):

@@ -3655,6 +3655,17 @@ if(BUILD_TESTING)
                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_startup_held_fire.py)
         set_tests_properties(startup_held_fire_capture_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        add_executable(lezac_startup_held_replay tests/gameplay/startup_held_replay.cpp)
+        target_compile_definitions(lezac_startup_held_replay PRIVATE SDL_MAIN_HANDLED)
+        target_link_libraries(lezac_startup_held_replay PRIVATE lezac_gameplay)
+        add_test(NAME startup_held_replay_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_startup_held_replay.py
+                    $<TARGET_FILE:lezac_startup_held_replay>)
+        set_tests_properties(startup_held_replay_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+            TIMEOUT 90 LABELS "level1;original;fullframe"
+            PASS_REGULAR_EXPRESSION "^startup_held_replay=ok frames=290 makes=267 breaks=1 death=205 resumed=266 rgb_pixels=18560000")
 
         add_test(NAME startup_rng_capture_self_check
             COMMAND ${Python3_EXECUTABLE} -B

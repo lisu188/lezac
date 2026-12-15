@@ -81,6 +81,60 @@ Menu screenshots were inspected and shown from the original natural run and
 the C++ controlled-clock diagnostic. They show different menu presentation
 moments and are not a pixel-parity result. Startup RNG equality does not settle
 menu cycling, physical typematic timing, actor/collision behavior, objective
-destruction or rendering during the route. A controlled C++ physical replay
-using the recorded startup clock and IRQ/update boundaries is the next step.
-Natural full-campaign fidelity and reconstruction completion remain unproven.
+destruction or rendering during the route. Natural full-campaign fidelity
+and reconstruction completion remain unproven.
+
+## Controlled replay of run A
+
+`startup_held_replay_original` takes the startup seed and per-update differences
+of the cumulative make/break counters from the hash-pinned natural run above.
+The gameplay-only route starts after the menu and intro. It contains one N
+down, 266 repeats and one up, including 17 updates with two makes. The
+session receives no recorded latches, map, player, actor, RNG checkpoints
+or death decisions. It uses interactive initialization without a preview,
+fixed calibration and a nominal 40,800 us step, not the original wall clock.
+It calls the normal UI key and release handlers and renders at presentation.
+The test records cumulative dispatch counts and rejects fixture copies and
+legacy actor seeding.
+
+At all 290 presentations (1000:7A57, natural CS:DS 03B8:0E5A), compare
+frame, RNG, level, objective identity and counts, gate, fallback, live actor
+count, both player states, reserves, HUD energy caches, fire latches,
+inventories and selections, P1's 38 bytes at DS:1B88 and the eight visual
+bytes at DS:C21E. IRQ counts are not inferred from the consumable fire byte
+at DS:1B7B. Check the distinct 1000:30F6 callback between presentations
+205 and 206, including its own RNG, objective counts, player and gate.
+The first visible countdown is 60 at 206, the last is 1 at 265.
+Reentry at 266 retains 119 small bombs and one reserve; frame 267 has 118.
+This is event replay, not SDL keyboard delivery or a new natural run B.
+
+## Separate original RGB reference
+
+A second DOSBox capture used `tools/level1_original.py capture` in a temporary
+copy with private Xvfb, dummy audio, normal core, 6000 cycles, and default
+10 s startup / 3 s intro waits. This observer sets one RNG seed before level
+initialization and writes the normalized control bank on events. It pauses
+the main routine at hooks, not interrupts. The four restored hooks were
+1000:77D2/7A13/7A57/8283 (runtime CS=02AD, DS=0D4F, SS=19BE; ES=A000
+at presentation). It did **not** capture pixels during the natural IRQ run.
+
+To reconstruct the controlled input from `gameplay_route`, use seed
+`861090797`, ticks 293, the same step, and the standard single-player
+prefix: 0 down 1, 1 up 1, 3 down return, 4 up return. Append each gameplay
+event at its tick plus three. The existing diagnostic replay advances 390
+preview draws, so `level1_original.initial_seed(861090797) == 85791767`.
+The original observer applies that exact latter seed at DS:1AFE. Do not
+apply the preview adjustment to the direct game session.
+
+- Controlled route SHA-256: `18342112c3167cad30ff431b11858108aed4cc8bcc6d3835cea7ec5ada28e879`.
+- Canonical original fingerprint: `1613a33727be6c70e1f6b670cc0da545d4f95d0b3ff110117dcaa20f9c62fd34`.
+- DOSBox SHA-256: `9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b`.
+- Capture script SHA-256: `f1797c57fe6363f9e189fb2ab0b9c76d32b5d2f46305458e2ba513b1d7d18758`.
+- Ordered 290 x 320 x 200 RGB24 SHA-256: `91c1f08fdc0048de190bbfa62b51c74906bda567a4a34e467032fa3c28e8aad8`.
+
+`level1_fidelity.py record --original-intro-wait` and
+`level1_original.py compare` matched both projected phases (580 states)
+and all 18,560,000 pixels. The direct game session also matched the same
+RGB stream byte for byte. CTest pins that stream digest and the original
+IRQ files; the separate raw reference and initial DS stay private. This
+does not compare the entire actor pool, audio waveform or physical timing.

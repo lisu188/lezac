@@ -209,18 +209,24 @@ inline void checkReentryReset(const resources::AssetCatalog& assets) {
     state.reentryGate_ = true;
     constexpr std::array<uint8_t, 2> prior{7, 6};
     state.pendingBonuses_ = prior;
+    state.pendingDamage_ = 3;
+    state.pendingDamage2_ = 2;
+    const auto priorRetained = [&] {
+        return state.pendingBonuses_ == prior && state.pendingDamage_ == 3 && state.pendingDamage2_ == 2;
+    };
     host.ui.setMenu(true);
     replay.updateWithControls({}, 0);
-    if (state.pendingBonuses_ != prior)
-        throw std::runtime_error("Menu unexpectedly reset a reward");
+    if (!priorRetained())
+        throw std::runtime_error("Menu unexpectedly reset a reward or damage counter");
     host.ui.setMenu(false);
     bool presented = false;
     bool reentered = false;
-    host.present = [&] { presented = state.pendingBonuses_ == prior; };
+    host.present = [&] { presented = priorRetained(); };
     host.health = [&](uint8_t marker, uint8_t energy) {
         if (marker == 1 && energy == 100) {
-            if (!presented || state.pendingBonuses_[0] || state.pendingBonuses_[1])
-                throw std::runtime_error("Reward reset must follow display and precede reentry");
+            if (!presented || state.pendingBonuses_[0] || state.pendingBonuses_[1] ||
+                state.pendingDamage_ || state.pendingDamage2_)
+                throw std::runtime_error("Contact reset must follow display and precede reentry");
             reentered = true;
         }
     };

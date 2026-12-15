@@ -316,10 +316,10 @@ protected:
     void releaseMonsterSlot(ActiveMonster& monster);
     void updateDamageCooldowns();
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1);
-    void drainPlayerDamageCounters(bool refreshScores);
-    void drainPlayerDamageCounter(Player& player, int& energy, int& lives,
-                                  bool& dead, int& timer, uint8_t& pending,
-                                  uint8_t startMarker);
+    void applyPlayerDamageCounters(bool refreshScores);
+    void applyPlayerDamage(Player& player, int& energy, int& lives,
+                           bool& dead, int& timer, uint8_t amount,
+                           uint8_t startMarker);
     void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
                       int& timer, int& damageCooldown, uint8_t startMarker);
     bool playerOverlapsTileArea(const Player& player, int tx0, int ty0,

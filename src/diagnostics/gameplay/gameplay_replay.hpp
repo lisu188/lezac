@@ -69,8 +69,8 @@ public:
     using GameplayOperations::damagePlayersInTileArea;
     using GameplayOperations::deathStateTimerFor;
     using GameplayOperations::destructionPercent;
-    using GameplayOperations::drainPlayerDamageCounter;
-    using GameplayOperations::drainPlayerDamageCounters;
+    using GameplayOperations::applyPlayerDamage;
+    using GameplayOperations::applyPlayerDamageCounters;
     using GameplayOperations::endMenuPage;
     using GameplayOperations::enterMonsterDeath;
     using GameplayOperations::explode;

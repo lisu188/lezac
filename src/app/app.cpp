@@ -6362,8 +6362,12 @@ public:
         seedPlayer(1, 1, 346, 96, false);
         seedPlayer(2, 1, 316, 96, false);
         energy_ = energy2_ = 0;
-        queuePlayerDamage(1); queuePlayerDamage(2);
+        debugActorPassObserver_ = [&] {
+            queuePlayerDamage(1);
+            queuePlayerDamage(2);
+        };
         updateWithControls({}, 1.0f / 60.0f);
+        debugActorPassObserver_ = {};
         if (!playerDead_ || !player2Dead_ || !pendingLifeLoss_ || !pendingLifeLoss2_ ||
             originalPlayerState(1) != 1 || originalPlayerState(2) != 1 || !reentryGate_) {
             throw std::runtime_error("behavior-4 death did not retain active original states");
@@ -30124,11 +30128,25 @@ void initSdl() {
 
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1) { return gameplayReplay_.queuePlayerDamage(startMarker, amount); }
 
-    void drainPlayerDamageCounters(bool refreshScores = false) { return gameplayReplay_.drainPlayerDamageCounters(refreshScores); }
+    void applyPlayerDamageCounters(bool refreshScores) { return gameplayReplay_.applyPlayerDamageCounters(refreshScores); }
+
+    void applyPlayerDamage(Player& player, int& energy, int& lives,
+                           bool& dead, int& timer, uint8_t amount,
+                           uint8_t startMarker) { return gameplayReplay_.applyPlayerDamage(player, energy, lives, dead, timer, amount, startMarker); }
+
+    // Isolated diagnostics run successive damage passes without a display.
+    // Only these probes consume their inputs immediately.
+    void drainPlayerDamageCounters(bool refreshScores = false) {
+        applyPlayerDamageCounters(refreshScores);
+        pendingDamage_ = 0;
+        pendingDamage2_ = 0;
+    }
 
     void drainPlayerDamageCounter(Player& player, int& energy, int& lives,
                                   bool& dead, int& timer, uint8_t& pending,
-                                  uint8_t startMarker) { return gameplayReplay_.drainPlayerDamageCounter(player, energy, lives, dead, timer, pending, startMarker); }
+                                  uint8_t startMarker) {
+        applyPlayerDamage(player, energy, lives, dead, timer, std::exchange(pending, 0), startMarker);
+    }
 
     void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
                       int& timer, int& damageCooldown, uint8_t startMarker) { return gameplayReplay_.damagePlayer(player, energy, lives, dead, timer, damageCooldown, startMarker); }

@@ -1558,10 +1558,9 @@ void GameplayOperations::queueMonsterContacts(const ActiveMonster& monster) {
 
         // A dying player still has global state 1. Behavior 2 suppresses
         // subtraction at 7F61, not the two independent 63F0/6491 increments.
-        if (originalPlayerState(1) == 1 && actorTouchesPlayer(player_, monster.x, monster.y))
-            queuePlayerDamage(1);
-        if (originalPlayerState(2) == 1 && actorTouchesPlayer(player2_, monster.x, monster.y))
-            queuePlayerDamage(2);
+        const auto touching = touchingPlayers(monster.x, monster.y);
+        if (touching[0]) queuePlayerDamage(1);
+        if (touching[1]) queuePlayerDamage(2);
     }
 
 uint16_t GameplayOperations::randomRangeValue(uint16_t base, uint16_t range) {
@@ -3125,7 +3124,7 @@ void GameplayOperations::spawnBonusDrop(float x, float y, BonusType type) {
         drop.x = x;
         drop.y = y;
         drop.type = type;
-        drop.hotspotY = static_cast<uint8_t>(16 - sprites_.sprites.at(bonusSpriteIndex(type)).height);
+        drop.hotspotY = static_cast<uint8_t>(16 - actorSpriteBank().sprites.at(bonusSpriteIndex(type)).height);
         drop.actorOrder = allocateActor({static_cast<uint8_t>(static_cast<uint8_t>(type) + 0x13), drop.timer, 2,
             static_cast<uint16_t>(bonusSpriteIndex(type) + 1), 0, 0, static_cast<int16_t>(x), static_cast<int16_t>(y)});
         if (!drop.actorOrder) throw std::runtime_error("reward allocation disagrees with capacity");
@@ -3179,15 +3178,15 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
             if (drop.collected) continue;
             const int collisionX = static_cast<int16_t>(drop.x);
             const int collisionY = static_cast<int16_t>(static_cast<int>(drop.y) - static_cast<int8_t>(drop.hotspotY));
-            const std::array<bool, 2> touching{{
-                !playerDead_ && actorTouchesPlayer(player_, collisionX, collisionY),
-                playerCount_ > 1 && !player2Dead_ && actorTouchesPlayer(player2_, collisionX, collisionY)}};
+            // Even behavior 2 can consume the pickup and draw a marker velocity.
+            // Only the live player motion path applies the pending bonus.
+            const auto touching = touchingPlayers(collisionX, collisionY);
             const auto step = lezac::gameplay::advanceBonusDrop(drop, conversionBackup(drop.actorOrder),
                 logicTick_, touching, pendingBonuses_,
                 [&](int& x, int& y, int16_t& vx, int16_t& vy, uint8_t& fracX, uint8_t& fracY) {
                     updateTimedActorMotion(x, y, vx, vy, fracX, fracY, scanActorEdges(x, y));
                 }, [&] { return randomInclusive(1, 3); },
-                [&](uint8_t sprite) { return static_cast<uint8_t>(16 - sprites_.sprites.at(sprite).height); });
+                [&](uint8_t sprite) { return static_cast<uint8_t>(16 - actorSpriteBank().sprites.at(sprite).height); });
             if (step.converted) {
                 const auto descriptor = actorSpriteDescriptor(static_cast<uint16_t>(step.conversion.spriteIndex) + 1);
                 actorSlots_.setSpriteDescriptor(drop.actorOrder, descriptor);

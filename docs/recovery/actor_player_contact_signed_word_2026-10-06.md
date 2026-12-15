@@ -91,3 +91,45 @@ records one hit each tick while keeping health at 100. At distance 10 on
 tick 709, contact stops. The previous port missed all five increments even
 though the 601 RGB frames and player health matched. These are input-driven
 runs with a controlled initial RNG, not manual input or whole-game proof.
+
+## Shared Reward Contacts
+
+The same signed deltas and state-1 gates feed 63F6 and 6497. Each player
+with an empty pending byte can convert the same original kind (19..25) to
+a kind-11 marker. Each accepted contact draws its own random velocity; the
+last accepted draw wins. The current call still runs the cached behavior-2
+motion and timer. Only the next call sees behavior 5.
+
+A dying player therefore **can trigger a marker without receiving points**.
+Behavior 2 skips the grant path at 6E42. A living player touching the same
+reward still receives it, after both velocity draws. On the controlled yellow
+box example (initial RNG 12345678 hex), a living player starts with 20 in
+the second inventory slot and ends with 27, not the 22 from a single draw.
+The dying player retains 20. Waiting and absent players do not make a draw.
+
+Run `tools/audit_reward_contacts.py --api build/lezac_gameplay_api_test`
+with the pinned Unicorn environment. It checks both original sprite banks,
+restores the original score-sprite table, observes 6053..777F twice and
+reconstructs the memory changes from ordered writes. The C++ comparison
+uses the real actor allocator, ordered pass and physical writeback.
+
+- 8,960 cases: two banks, four states per player, seven kinds, ten signed
+  position pairs and four pending-byte pairs. Each 28-byte projection
+  includes both pending bytes, RNG, selected actor fields and all eight
+  visual bytes. The banks have equal reward heights but different pixel
+  offsets. There are 2,520 conversions, 1,344 accepted dying contacts and
+  168 simultaneous pairs.
+- 42 paired grants: each kind with each choice of dying player and three
+  seeds. After the two marker draws, decimal seeds 13899 and 7780 hit
+  the minimum and maximum of all five inventory rolls, respectively.
+  Separate original calls receive the pickup bytes and RNG in order.
+  Check score, health and four inventory counts per player (756 bytes).
+  The C++ side also advances a second frame to check that pending rewards
+  do not persist.
+- On the first bank the former live-only filter differed in 651 cases,
+  including 609 missing markers. The other 42 still made a marker but used
+  the wrong draw. No differences occurred without a dying player.
+
+These are controlled calls, not continuous original frames or a claim that
+the four two-player routes above contain pickups. They do not compare the
+lifetime of the consumed pending byte for a living player.

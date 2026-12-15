@@ -242,6 +242,11 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "monster_contacts=ok cases=4800 dying_hits=720 wrapped=480 both=180 natural_route=0")
+    add_test(NAME reward_contacts_original COMMAND lezac_gameplay_api_test --reward-contacts)
+    set_tests_properties(reward_contacts_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "reward_contacts=ok cases=8960 banks=2 grant_pairs=42 frames=84 natural_route=0")
     add_test(NAME gran_actors_original COMMAND lezac_gameplay_api_test --gran-actors)
     set_tests_properties(gran_actors_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

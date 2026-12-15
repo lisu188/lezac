@@ -280,6 +280,12 @@ protected:
     std::array<int, 2> monsterDirectionalFrameRange(uint8_t kind, int16_t vx8) const;
     static uint8_t monsterHotspotY(uint8_t kind);
     bool actorTouchesPlayer(const Player& player, int ax, int ayCollide) const;
+    // 62DA/6315 gate both the damage and reward branches on global state,
+    // before either player receives a grant or takes damage.
+    [[nodiscard]] std::array<bool, 2> touchingPlayers(int x, int collisionY) const {
+        return {originalPlayerState(1) == 1 && actorTouchesPlayer(player_, x, collisionY),
+                originalPlayerState(2) == 1 && actorTouchesPlayer(player2_, x, collisionY)};
+    }
     void queueMonsterContacts(const ActiveMonster& monster);
     uint16_t randomRangeValue(uint16_t base, uint16_t range);
     int randomInclusive(int low, int high);

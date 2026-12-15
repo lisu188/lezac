@@ -112,12 +112,12 @@ def check_cmake(cmake_path: Path) -> None:
     block = test_block(text, "visual_table_debug_capture_helper_dry_run")
     collapsed = collapse_ws(block)
     for snippet in [
-        "LEZAC_VISUAL_TABLE_DEBUG_DRY_RUN=1",
-        "${BASH_EXECUTABLE}",
-        "tools/capture_original_visual_table_debug.sh",
-        "/tmp/lezac-visual-table-debug-dry-run",
-        "${CMAKE_CURRENT_SOURCE_DIR}",
-        "state2_death_table_consumption",
+        (
+            "LEZAC_VISUAL_TABLE_DEBUG_DRY_RUN=1 "
+            "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+            "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_visual_table_debug.sh "
+            "lezac-visual-table-debug-dry-run ${CMAKE_CURRENT_SOURCE_DIR} state2_death_table_consumption)"
+        ),
         "^visual_table_debug_capture=ok mode=dry_run scenario=state2_death_table_consumption route=debugger_seeded .*manifest=.*raw_dump=.*candidate_fixture=.*environment_preflight=dry_run",
     ]:
         if collapse_ws(snippet) not in collapsed:

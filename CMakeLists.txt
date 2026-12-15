@@ -4427,13 +4427,17 @@ if(BUILD_TESTING)
             PASS_REGULAR_EXPRESSION
                 "^actor_contact_static_model=ok image_base=0x0770 scanner=0x5cb0..0x604f scanner_entry_bytes=5589 scanner_return_bytes=c9c20200 actor_update=0x6053..0x777f actor_entry_bytes=5589 actor_return_bytes=c9c20400 gates=3 bp31=0x654e:0x0006,0x65a2:0x0005,0x7595:0x0005 scanner_call_count=1 scanner_calls=0x6555 scanner_call_context=gate6 gate6_skip=0x655b gate6_call=0x5cb0 gate6_integration=0x73e5 gate5_skip=0x65da gate5_integration=0x73e5 gate5_exit_skip=0x759e gate5_exit=0x777f integration_jumps=0x6558,0x65d7")
 
+        add_test(NAME capture_directory_isolation
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_capture_directories.py)
+
         find_program(BASH_EXECUTABLE bash)
         if(BASH_EXECUTABLE)
             add_test(NAME behavior4_debug_capture_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_debug.sh
-                        /tmp/lezac-behavior4-debug-dry-run
+                        lezac-behavior4-debug-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_behavior4_target_selection)
             set_tests_properties(behavior4_debug_capture_helper_dry_run PROPERTIES
@@ -4443,9 +4447,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_debug_capture_helper_level2_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_debug.sh
-                        /tmp/lezac-behavior4-debug-level2-dry-run
+                        lezac-behavior4-debug-level2-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_spawner_behavior4_level2)
             set_tests_properties(behavior4_debug_capture_helper_level2_dry_run PROPERTIES
@@ -4455,9 +4460,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_debug_capture_helper_level3_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_debug.sh
-                        /tmp/lezac-behavior4-debug-level3-dry-run
+                        lezac-behavior4-debug-level3-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_spawner_behavior4_level3)
             set_tests_properties(behavior4_debug_capture_helper_level3_dry_run PROPERTIES
@@ -4467,9 +4473,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_spawner_loop_start_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-spawner-start-dry-run
+                        lezac-behavior4-procmem-spawner-start-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         spawner_loop_start)
             set_tests_properties(behavior4_procmem_helper_spawner_loop_start_dry_run PROPERTIES
@@ -4479,9 +4486,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_spawner_loop_end_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-spawner-end-dry-run
+                        lezac-behavior4-procmem-spawner-end-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         spawner_loop_end)
             set_tests_properties(behavior4_procmem_helper_spawner_loop_end_dry_run PROPERTIES
@@ -4491,9 +4499,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_branch_start_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-branch-start-dry-run
+                        lezac-behavior4-procmem-branch-start-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         behavior4_motion_start)
             set_tests_properties(behavior4_procmem_helper_branch_start_dry_run PROPERTIES
@@ -4503,9 +4512,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_branch_end_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-branch-end-dry-run
+                        lezac-behavior4-procmem-branch-end-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         behavior4_motion_end)
             set_tests_properties(behavior4_procmem_helper_branch_end_dry_run PROPERTIES
@@ -4515,9 +4525,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_integration_start_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-integration-start-dry-run
+                        lezac-behavior4-procmem-integration-start-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         integration_8_8_start)
             set_tests_properties(behavior4_procmem_helper_integration_start_dry_run PROPERTIES
@@ -4527,9 +4538,10 @@ if(BUILD_TESTING)
 
             add_test(NAME behavior4_procmem_helper_integration_end_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh
-                        /tmp/lezac-behavior4-procmem-integration-end-dry-run
+                        lezac-behavior4-procmem-integration-end-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         integration_8_8_end)
             set_tests_properties(behavior4_procmem_helper_integration_end_dry_run PROPERTIES
@@ -4539,9 +4551,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_update_debug_capture_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_UPDATE_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_update_debug.sh
-                        /tmp/lezac-actor-update-debug-dry-run
+                        lezac-actor-update-debug-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         object_collision_jump_live)
             set_tests_properties(actor_update_debug_capture_helper_dry_run PROPERTIES
@@ -4551,9 +4564,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_update_debug_capture_helper_contact_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_UPDATE_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_update_debug.sh
-                        /tmp/lezac-actor-update-debug-contact-dry-run
+                        lezac-actor-update-debug-contact-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_contact_damage_live)
             set_tests_properties(actor_update_debug_capture_helper_contact_dry_run PROPERTIES
@@ -4563,9 +4577,10 @@ if(BUILD_TESTING)
 
             add_test(NAME actor_update_debug_capture_helper_behavior4_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_UPDATE_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_update_debug.sh
-                        /tmp/lezac-actor-update-debug-behavior4-dry-run
+                        lezac-actor-update-debug-behavior4-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_behavior4_chase)
             set_tests_properties(actor_update_debug_capture_helper_behavior4_dry_run PROPERTIES
@@ -4575,9 +4590,10 @@ if(BUILD_TESTING)
 
             add_test(NAME contact_scanner_debug_capture_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_CONTACT_SCANNER_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_contact_scanner_debug.sh
-                        /tmp/lezac-contact-scanner-debug-dry-run
+                        lezac-contact-scanner-debug-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_contact_damage_live)
             set_tests_properties(contact_scanner_debug_capture_helper_dry_run PROPERTIES
@@ -4587,9 +4603,10 @@ if(BUILD_TESTING)
 
             add_test(NAME contact_scanner_debug_capture_helper_object_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_CONTACT_SCANNER_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_contact_scanner_debug.sh
-                        /tmp/lezac-contact-scanner-debug-object-dry-run
+                        lezac-contact-scanner-debug-object-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         object_collision_jump_live)
             set_tests_properties(contact_scanner_debug_capture_helper_object_dry_run PROPERTIES
@@ -4599,9 +4616,10 @@ if(BUILD_TESTING)
 
             add_test(NAME contact_scanner_debug_capture_helper_behavior4_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_CONTACT_SCANNER_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_contact_scanner_debug.sh
-                        /tmp/lezac-contact-scanner-debug-behavior4-dry-run
+                        lezac-contact-scanner-debug-behavior4-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         monster_behavior4_chase)
             set_tests_properties(contact_scanner_debug_capture_helper_behavior4_dry_run PROPERTIES
@@ -4611,9 +4629,10 @@ if(BUILD_TESTING)
 
             add_test(NAME visual_table_debug_capture_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_VISUAL_TABLE_DEBUG_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_visual_table_debug.sh
-                        /tmp/lezac-visual-table-debug-dry-run
+                        lezac-visual-table-debug-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         state2_death_table_consumption)
             set_tests_properties(visual_table_debug_capture_helper_dry_run PROPERTIES
@@ -4640,9 +4659,10 @@ if(BUILD_TESTING)
                     actor_update_runtime_cursor_0021_sound)
                 add_test(NAME sound_callsite_debug_capture_helper_${sound_callsite_scenario}_dry_run
                     COMMAND ${CMAKE_COMMAND} -E env LEZAC_SOUND_CALLSITE_DEBUG_DRY_RUN=1
+                            ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                             ${BASH_EXECUTABLE}
                             ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_debug.sh
-                            /tmp/lezac-sound-callsite-debug-${sound_callsite_scenario}-dry-run
+                            lezac-sound-callsite-debug-${sound_callsite_scenario}-dry-run
                             ${CMAKE_CURRENT_SOURCE_DIR}
                             ${sound_callsite_scenario})
                 set_tests_properties(sound_callsite_debug_capture_helper_${sound_callsite_scenario}_dry_run PROPERTIES
@@ -4653,9 +4673,10 @@ if(BUILD_TESTING)
 
             add_test(NAME state2_visual_frame_capture_helper_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_STATE2_VISUAL_FRAME_CAPTURE_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_state2_visual_frames.sh
-                        /tmp/lezac-state2-visual-frame-dry-run
+                        lezac-state2-visual-frame-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         state2_death_table_consumption)
             set_tests_properties(state2_visual_frame_capture_helper_dry_run PROPERTIES
@@ -4782,9 +4803,10 @@ if(BUILD_TESTING)
 
             add_test(NAME sound_callsite_procmem_helper_contact_scanner_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_procmem.sh
-                        /tmp/lezac-sound-callsite-procmem-contact-dry-run
+                        lezac-sound-callsite-procmem-contact-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_runtime_sound)
             set_tests_properties(sound_callsite_procmem_helper_contact_scanner_dry_run PROPERTIES
@@ -4794,9 +4816,10 @@ if(BUILD_TESTING)
 
             add_test(NAME sound_callsite_procmem_helper_actor_update_cursor_0024_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_procmem.sh
-                        /tmp/lezac-sound-callsite-procmem-actor-update-0024-dry-run
+                        lezac-sound-callsite-procmem-actor-update-0024-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_runtime_cursor_0024_sound)
             set_tests_properties(sound_callsite_procmem_helper_actor_update_cursor_0024_dry_run PROPERTIES
@@ -4806,9 +4829,10 @@ if(BUILD_TESTING)
 
             add_test(NAME sound_callsite_procmem_helper_actor_update_cursor_0035_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_procmem.sh
-                        /tmp/lezac-sound-callsite-procmem-actor-update-0035-dry-run
+                        lezac-sound-callsite-procmem-actor-update-0035-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_runtime_cursor_0035_sound)
             set_tests_properties(sound_callsite_procmem_helper_actor_update_cursor_0035_dry_run PROPERTIES
@@ -4818,9 +4842,10 @@ if(BUILD_TESTING)
 
             add_test(NAME sound_callsite_procmem_helper_actor_update_cursor_0021_dry_run
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1
+                        ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_procmem.sh
-                        /tmp/lezac-sound-callsite-procmem-actor-update-0021-dry-run
+                        lezac-sound-callsite-procmem-actor-update-0021-dry-run
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_runtime_cursor_0021_sound)
             set_tests_properties(sound_callsite_procmem_helper_actor_update_cursor_0021_dry_run PROPERTIES

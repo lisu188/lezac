@@ -19,27 +19,27 @@ TARGETS = {
 CMAKE_TESTS = {
     "spawner_loop_start": (
         "behavior4_procmem_helper_spawner_loop_start_dry_run",
-        "/tmp/lezac-behavior4-procmem-spawner-start-dry-run",
+        "lezac-behavior4-procmem-spawner-start-dry-run",
     ),
     "spawner_loop_end": (
         "behavior4_procmem_helper_spawner_loop_end_dry_run",
-        "/tmp/lezac-behavior4-procmem-spawner-end-dry-run",
+        "lezac-behavior4-procmem-spawner-end-dry-run",
     ),
     "behavior4_motion_start": (
         "behavior4_procmem_helper_branch_start_dry_run",
-        "/tmp/lezac-behavior4-procmem-branch-start-dry-run",
+        "lezac-behavior4-procmem-branch-start-dry-run",
     ),
     "behavior4_motion_end": (
         "behavior4_procmem_helper_branch_end_dry_run",
-        "/tmp/lezac-behavior4-procmem-branch-end-dry-run",
+        "lezac-behavior4-procmem-branch-end-dry-run",
     ),
     "integration_8_8_start": (
         "behavior4_procmem_helper_integration_start_dry_run",
-        "/tmp/lezac-behavior4-procmem-integration-start-dry-run",
+        "lezac-behavior4-procmem-integration-start-dry-run",
     ),
     "integration_8_8_end": (
         "behavior4_procmem_helper_integration_end_dry_run",
-        "/tmp/lezac-behavior4-procmem-integration-end-dry-run",
+        "lezac-behavior4-procmem-integration-end-dry-run",
     ),
 }
 
@@ -127,17 +127,17 @@ def check_script(script_path: Path) -> None:
 def check_cmake(cmake_path: Path) -> None:
     text = cmake_path.read_text(encoding="utf-8")
     require(text, "find_program(BASH_EXECUTABLE bash)", "CMake")
-    for target, (test_name, out_dir) in CMAKE_TESTS.items():
+    for target, (test_name, label) in CMAKE_TESTS.items():
         block = test_block(text, test_name)
         collapsed = collapse_ws(block)
         ghidra, region = TARGETS[target]
         for snippet in [
-            "LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1",
-            "${BASH_EXECUTABLE}",
-            "tools/capture_original_behavior4_procmem.sh",
-            out_dir,
-            "${CMAKE_CURRENT_SOURCE_DIR}",
-            target,
+            (
+                "LEZAC_BEHAVIOR4_PROCMEM_DRY_RUN=1 "
+                "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+                "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_procmem.sh "
+                f"{label} ${{CMAKE_CURRENT_SOURCE_DIR}} {target})"
+            ),
             (
                 "^behavior4_procmem=ok mode=dry_run "
                 f"target={target} ghidra={ghidra} "

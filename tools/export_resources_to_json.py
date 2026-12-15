@@ -29,7 +29,7 @@ def le32(data: bytes, off: int) -> int:
     return data[off] | (data[off + 1] << 8) | (data[off + 2] << 16) | (data[off + 3] << 24)
 
 
-def decode_level_rle3(encoded: bytes, target_size: int) -> bytes:
+def decode_level_rle3(encoded: bytes, target_size: int, *, require_full_stream: bool = False) -> bytes:
     out = bytearray(target_size + 32)
     pos = 0
     i = 0
@@ -51,6 +51,8 @@ def decode_level_rle3(encoded: bytes, target_size: int) -> bytes:
             break
         run(b, (cmd & 0x0F) + 1)
 
+    if require_full_stream and (pos < target_size or i != len(encoded)):
+        raise ValueError("RLE payload does not describe exactly one screen")
     return bytes(out[:target_size])
 
 
@@ -72,32 +74,22 @@ def export_palette() -> None:
 
 def export_background() -> None:
     data = read("SFONLEF.ZBG")
-    if len(data) < 768:
+    if len(data) < 770:
         raise ValueError("SFONLEF.ZBG too small")
+    length = le16(data, 768)
+    if length % 3 or len(data) != 770 + length:
+        raise ValueError("invalid SFONLEF.ZBG payload length")
 
     pal = []
     for i in range(256):
         r, g, b = data[i * 3 : i * 3 + 3]
         pal.append({"index": i, "rgb8": [vga6_to_8(r), vga6_to_8(g), vga6_to_8(b)]})
 
-    pixels = bytearray()
-    off = 768
-    while off < len(data):
-        cmd = data[off]
-        off += 1
-        if cmd >= 0xC0:
-            if off >= len(data):
-                raise ValueError("truncated RLE run")
-            pixels.extend([data[off]] * (cmd & 0x3F))
-            off += 1
-        else:
-            pixels.append(cmd)
-
-    width, height = 321, 388
-    if len(pixels) != width * height:
-        raise ValueError(f"unexpected background decoded size {len(pixels)}")
-
-    rows = bytes_to_hex_rows(bytes(pixels), width)
+    # 1000:030B uses the same nibble pairs as the level planes. The shipped
+    # last pair runs 15 pixels beyond the visible mode-13h screen.
+    width, height = 320, 200
+    pixels = decode_level_rle3(data[770:], width * height, require_full_stream=True)
+    rows = bytes_to_hex_rows(pixels, width)
     write_json(
         "SFONLEF.ZBG.json",
         {

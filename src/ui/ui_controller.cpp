@@ -43,7 +43,18 @@ void UiController::cancelPendingRecord(RecordStore& records, const UiActions& ac
     if (startNextPendingRecord(records, actions)) return;
     finishEndRun(actions);
 }
+void UiController::showInformation(InformationScreen screen, const UiActions& actions) {
+    state_.page = MenuPage::Info;
+    state_.information = screen;
+    actions.prepareInformation(screen);
+}
 void UiController::finishEndRun(const UiActions& actions) {
+    // 1BC4 sets DS:208C. After any record prompts, 2393 selects the same
+    // information pages as I. A new game, not this return, clears both scores.
+    if (state_.lastEndReason == EndReason::CompletedGame && actions.prepareInformation) {
+        showInformation(InformationScreen::First, actions);
+        return;
+    }
     actions.clearScores();
     state_.page = MenuPage::Main;
     state_.mainMenu = {true, state_.mainMenu.startedAt, 0, true};
@@ -65,7 +76,7 @@ void UiController::beginEndRun(EndReason reason, int levelIndex, int playerCount
     records.beginEndRun(reason, levelIndex, playerCount, score, score2);
     state_.menu = true;
     state_.lastEndReason = reason;
-    state_.page = endMenuPage(reason);
+    setPage(endMenuPage(reason));
     actions.resetAfterEndRun();
 }
 void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount,
@@ -73,6 +84,14 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
     const bool wasMenu = state_.menu;
     const MenuPage wasPage = state_.page;
     const bool wasItalian = state_.italian;
+    if (state_.menu && state_.information) {
+        // 22CD reads a character even for Escape at the page break.
+        if (*state_.information == InformationScreen::First)
+            showInformation(InformationScreen::Second, actions);
+        else
+            beginMainMenu(now);
+        return;
+    }
     if (state_.menu && state_.page == MenuPage::Main && !mainMenuProgress(now).waitingForKey) {
         const uint32_t elapsed = now - state_.mainMenu.startedAt;
         if (elapsed < state_.mainMenu.fadeEnd) {
@@ -115,8 +134,10 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
             actions.clearScores(); records.clearQueue(); records.clearPendingRecord();
             actions.beginLevel(0);
             state_.menu = false; state_.page = MenuPage::Main;
-        } else if (key == Key::I) state_.page = MenuPage::Info;
-        else if (key == Key::Z) state_.page = MenuPage::Instructions;
+        } else if (key == Key::I) {
+            if (actions.prepareInformation) showInformation(InformationScreen::First, actions);
+            else state_.page = MenuPage::Info;
+        } else if (key == Key::Z) state_.page = MenuPage::Instructions;
         else if (key == Key::R) enterRecordsPage(actions);
         else if (key == Key::S) state_.showBackground = !state_.showBackground;
         else if (key == Key::L) state_.italian = !state_.italian;

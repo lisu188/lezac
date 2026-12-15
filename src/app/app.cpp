@@ -453,6 +453,9 @@ public:
                 };
             }
             levelFlow_.setInteractiveEnabled(true);
+            // The campaign oracle has one DS:78CE value for level text and the
+            // returning title. Do not mix in the isolated 80 ms menu fixture.
+            if (campaign) ui_.setTypingDelay(lezac::ui::TypingDelay{lezac::ui::kLevelIntroCharacterDelayMs});
             replayKeyboard_ = keys.data();
             draw();
             checkpoint("initial", true);
@@ -15091,11 +15094,22 @@ public:
             if (!levelFlow_.intro().active || levelFlow_.intro().typingSkipped)
                 throw std::runtime_error("non-buffered intro modifier changed presentation");
             const uint32_t before = logicTick_;
+            replayTime_ += std::chrono::milliseconds{8};
             pushKeyDown(choice, true);
             pushKeyDown(choice, true);
             processEvents(running);
             if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || logicTick_ != before)
                 throw std::runtime_error("intro typing repeat did not remain a consumed skip");
+            replayTime_ += std::chrono::milliseconds{1};
+            pushKeyDown(choice, true);
+            processEvents(running);
+            if (!levelFlow_.intro().active || levelFlow_.introWaitingForKey(presentationMilliseconds()) ||
+                levelFlow_.intro().typingSteps(presentationMilliseconds()) != 1 || logicTick_ != before)
+                throw std::runtime_error("second repeat acknowledged before the intro poll");
+            replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms() - 9};
+            if (!levelFlow_.introWaitingForKey(presentationMilliseconds()) ||
+                levelFlow_.intro().typingSteps(presentationMilliseconds()) != levelFlow_.intro().caption.stepCount())
+                throw std::runtime_error("intro skip did not settle on the poll");
             inspectRenderedFrame("buffered-menu-repeat-intro");
             pushKeyDown(choice, true);
             processEvents(running);
@@ -15183,8 +15197,12 @@ public:
             inspectRenderedFrame(victory ? "buffered-victory" : "buffered-game-over");
             pushKeyDown(SDLK_RETURN, true);
             processEvents(running);
-            if (running && ui_.snapshot().page == MenuPage::Main &&
-                !levelFlow_.endTextElapsed(presentationMilliseconds())) ++acknowledgements;
+            if (victory) {
+                if (running && ui_.snapshot().page == MenuPage::Info &&
+                    ui_.snapshot().information == lezac::ui::InformationScreen::First &&
+                    levelFlow_.endTextElapsed(presentationMilliseconds()) == 0) ++acknowledgements;
+            } else if (running && ui_.snapshot().page == MenuPage::Main &&
+                       !levelFlow_.endTextElapsed(presentationMilliseconds())) ++acknowledgements;
         }
         if (ignoredModifiers != 2 || repeatedSkips != 3 || acknowledgements != 2)
             throw std::runtime_error("end-page SDL modifiers ignored=" + std::to_string(ignoredModifiers) +
@@ -28455,6 +28473,7 @@ public:
         if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || !bombs_.empty()) {
             throw std::runtime_error("level intro skip key leaked into gameplay");
         }
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         if (levelFlow_.intro().active || !bombs_.empty())
@@ -28475,6 +28494,7 @@ public:
         processEvents(running);
         if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || ui_.snapshot().menu)
             throw std::runtime_error("level intro typing Escape was not consumed");
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
         if (levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 2) {
@@ -28495,6 +28515,7 @@ public:
         requirePalette();
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
+        replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         if (levelFlow_.intro().active || levelIndex_ != 2)
@@ -29422,7 +29443,7 @@ void initSdl() {
         const auto& state = ui_.snapshot();
         return levelFlow_.intro().active ||
                (state.menu && (state.page == MenuPage::Main || state.page == MenuPage::GameOver ||
-                               state.page == MenuPage::CompletedGame ||
+                               state.page == MenuPage::CompletedGame || state.information ||
                                (state.page == MenuPage::NameEntry && levelFlow_.endTextTyping(presentationMilliseconds()))));
     }
 

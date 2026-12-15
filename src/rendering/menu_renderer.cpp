@@ -220,11 +220,13 @@ void GameRenderer::drawPatternBackground(const LevelIntroPattern& pattern) {
 void GameRenderer::drawMenu(const MenuView& menu) {
     const bool victory = menu.page == MenuPage::CompletedGame;
     const bool ending = victory || menu.page == MenuPage::GameOver;
-    if (ending || menu.page == MenuPage::Records ||
+    if (menu.information || ending || menu.page == MenuPage::Records ||
         menu.page == MenuPage::NameEntry) {
         drawPatternBackground(menu.endScreenPattern);
         std::vector<TypingLine> lines;
-        if (ending) {
+        if (menu.information) {
+            lines = LevelFlow::informationLines(menu.italian, *menu.information, menu.endTextDelay);
+        } else if (ending) {
             const auto reason = victory ? EndReason::CompletedGame : EndReason::GameOver;
             lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores, menu.endTextDelay);
         } else if (menu.page == MenuPage::NameEntry) {
@@ -236,10 +238,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             for (size_t i = 0; i < menu.records.size() && i < 7; ++i) {
                 const Record& record = menu.records[i];
                 std::string name = encodedRecordName(record).substr(0, record.nameLength);
-                constexpr char punctuation[]{'.', ':', ';', ',', '!', '\''};
-                for (char& ch : name) {
-                    if (ch >= ':' && ch <= '?') ch = punctuation[ch - ':'];
-                }
+                for (char& ch : name) ch = displayPunctuation(ch);
                 const int64_t score = record.score < 0x80000000u ? int64_t(record.score) :
                                      int64_t(record.score) - 0x100000000LL;
                 lines.push_back({name + "    " + std::to_string(score), 9, 10, 6,
@@ -253,7 +252,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             total += lines[i].durationMs();
             segments.push_back({start, total, static_cast<int>(i), -1, true});
         }
-        const bool timed = ending || menu.page == MenuPage::NameEntry;
+        const bool timed = menu.information || ending || menu.page == MenuPage::NameEntry;
         const uint32_t elapsed = timed ? menu.endTextElapsed.value_or(total) : total;
         drawLevelOutro({true, elapsed, lines, segments});
         if (menu.page == MenuPage::NameEntry && elapsed >= total) {

@@ -31,6 +31,35 @@ std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
     return lines;
 }
 
+std::vector<TypingLine> LevelFlow::informationLines(bool italian, InformationScreen screen,
+                                                    TypingDelay delay) {
+    static constexpr std::string_view records[2][3]{
+#include "information_text.inc"
+    };
+
+    std::vector<TypingLine> lines;
+    auto current = InformationScreen::First;
+    int y = 20;
+    for (auto record : records[italian ? 0 : 1]) {
+        // 216C advances past each delimiter. A trailing one does not add a line.
+        while (!record.empty()) {
+            const auto end = record.find('\\');
+            const auto part = record.substr(0, end);
+            record.remove_prefix(end == record.npos ? record.size() : end + 1);
+            if (part == "*") {
+                current = InformationScreen::Second;
+                continue;
+            }
+            if (current != screen) continue;
+            std::string text(part);
+            for (char& ch : text) ch = displayPunctuation(ch);
+            lines.push_back({std::move(text), 9, 10, 6, y, -1, true, delay});
+            y += 10;
+        }
+    }
+    return lines;
+}
+
 std::vector<TypingLine> LevelFlow::recordPromptLines(uint8_t player, uint32_t score,
         std::span<const resources::Record> records, TypingDelay delay) {
     const auto rank = RecordStore::insertionIndex(records, score) + 1;
@@ -128,12 +157,19 @@ void LevelFlow::updateLevelIntro(uint32_t now) {
 }
 
 bool LevelFlow::introWaitingForKey(uint32_t now) const {
-    return levelIntro_.active && (levelIntro_.typingSkipped ||
-        now - levelIntro_.startedAt >= levelIntro_.caption.durationMs());
+    return levelIntro_.waitingForKey(now);
 }
 
-void LevelFlow::skipIntroTyping() {
-    if (levelIntro_.active) levelIntro_.typingSkipped = true;
+void LevelFlow::skipIntroTyping(uint32_t now) {
+    if (!levelIntro_.active || levelIntro_.typingSkipped || introWaitingForKey(now)) return;
+    // 1619 reads the buffered key after the current 1611 delay. Latch it
+    // now, but do not paint the remaining zero-delay steps prematurely.
+    const auto elapsed = now - levelIntro_.startedAt;
+    const auto delay = levelIntro_.caption.delay.ms();
+    // A key exactly on a poll belongs to that poll; there is no poll at time zero.
+    const auto polls = elapsed == 0 ? 1u : 1u + (elapsed - 1) / delay;
+    levelIntro_.settleAfter = polls * delay;
+    levelIntro_.typingSkipped = true;
 }
 
 std::vector<TypingLine> LevelFlow::levelOutroLines(bool italian) const {

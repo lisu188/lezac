@@ -115,6 +115,14 @@ enum class MenuPage {
     CompletedGame,
 };
 
+enum class InformationScreen { First, Second };
+
+// FONTS.SPR slots 62..67 are contiguous in the DOS text encoding.
+constexpr char displayPunctuation(char ch) {
+    constexpr std::string_view punctuation = ".:;,!'";
+    return ch >= ':' && ch <= '?' ? punctuation[static_cast<size_t>(ch - ':')] : ch;
+}
+
 enum class EndReason {
     GameOver,
     CompletedGame,
@@ -158,10 +166,15 @@ struct LevelIntroState {
     LevelIntroPattern pattern;
     bool typingSkipped = false;
     TypingLine caption{};
+    uint32_t settleAfter = 0;
+
+    bool waitingForKey(uint32_t now) const {
+        return active && now - startedAt >= (typingSkipped ? settleAfter : caption.durationMs());
+    }
 
     size_t typingSteps(uint32_t now) const {
         if (!active) return 0;
-        return typingSkipped ? caption.stepCount() : caption.stepsAt(now - startedAt);
+        return waitingForKey(now) ? caption.stepCount() : caption.stepsAt(now - startedAt);
     }
 };
 
@@ -207,6 +220,7 @@ struct UiState {
     EndReason lastEndReason = EndReason::GameOver;
     MainMenuState mainMenu;
     std::optional<TypingDelay> calibratedDelay{};
+    std::optional<InformationScreen> information{};
 };
 
 }

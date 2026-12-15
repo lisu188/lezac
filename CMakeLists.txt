@@ -67,8 +67,11 @@ target_link_libraries(lezac_rendering PUBLIC lezac_resources PRIVATE ${SDL2_LIBR
 target_link_directories(lezac_rendering PUBLIC ${SDL2_LIBRARY_DIRS})
 target_compile_options(lezac_rendering PRIVATE ${SDL2_CFLAGS_OTHER})
 
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/LEZAC.EXE")
+include(tools/extract_information.cmake)
 add_library(lezac_ui STATIC src/ui/record_store.cpp src/ui/ui_controller.cpp src/ui/level_flow.cpp)
 target_include_directories(lezac_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(lezac_ui PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(lezac_ui PUBLIC lezac_resources)
 target_link_libraries(lezac_rendering PUBLIC lezac_ui)
 add_library(lezac_ui_diagnostics STATIC src/diagnostics/ui_diagnostics.cpp)
@@ -704,6 +707,10 @@ if(BUILD_TESTING)
     target_link_libraries(lezac_ui_components_test PRIVATE lezac_ui)
     add_test(NAME ui_components COMMAND lezac_ui_components_test)
     set_tests_properties(ui_components PROPERTIES PASS_REGULAR_EXPRESSION "^ui_components=ok input=1 records=1 timing=1 callback_order=1 rng_order=1")
+
+    add_executable(lezac_information_test tests/ui/information_test.cpp)
+    target_link_libraries(lezac_information_test PRIVATE lezac_ui)
+    add_test(NAME information_pages COMMAND lezac_information_test)
 
     add_executable(lezac_abort_run_test tests/ui/abort_run_test.cpp)
     target_link_libraries(lezac_abort_run_test PRIVATE lezac_ui)

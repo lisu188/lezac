@@ -23,6 +23,7 @@ struct UiActions {
     std::function<void()> prepareNameEntryPage;
     std::function<bool()> canAdjustViewWidth;
     std::function<void(uint8_t)> recordCharacterSound{};
+    std::function<void(InformationScreen)> prepareInformation{};
 };
 
 class UiController {
@@ -30,11 +31,14 @@ public:
     const UiState& snapshot() const { return state_; }
     void restoreSnapshot(UiState state) { state_ = state; }
     void setMenu(bool value) { state_.menu = value; }
-    void setPage(MenuPage value) { state_.page = value; }
+    void setPage(MenuPage value) { state_.page = value; state_.information.reset(); }
     void setPaused(bool value) { state_.paused = value; }
     void setShowBackground(bool value) { state_.showBackground = value; }
     void setItalian(bool value) { state_.italian = value; }
-    void beginMainMenu(uint32_t now) { state_.mainMenu = {true, now, kMainMenuFadeDurationMs, false}; }
+    void beginMainMenu(uint32_t now) {
+        setPage(MenuPage::Main);
+        state_.mainMenu = {true, now, kMainMenuFadeDurationMs, false};
+    }
     void setTypingDelay(TypingDelay delay) { state_.calibratedDelay = delay; }
     TypingDelay levelTypingDelay() const {
         return state_.calibratedDelay.value_or(TypingDelay{kLevelIntroCharacterDelayMs});
@@ -60,6 +64,7 @@ public:
 private:
     void finishEndRun(const UiActions& actions);
     void enterRecordsPage(const UiActions& actions);
+    void showInformation(InformationScreen screen, const UiActions& actions);
     UiState state_;
 };
 }

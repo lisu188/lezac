@@ -2,6 +2,7 @@
 
 #include "gameplay/actor_storage.hpp"
 #include "gameplay/gran_group.hpp"
+#include "resources/binary.hpp"
 
 #include <algorithm>
 #include <array>
@@ -113,6 +114,55 @@ public:
         group.append(loaded,x,y,descriptor,range);
         storage_.restore(loaded);
         for (size_t i=0;i<group.actorCount();++i) orders_[oldCount+i+1]=firstOrder+i;
+    }
+
+    // Read a member of the group just appended. The loader allocates visual
+    // rows in file order, independently of the actor-to-visual permutation.
+    [[nodiscard]] ActiveMonster loadedGranActor(const GranGroup& group, uint64_t firstOrder, size_t index) const {
+        if (index >= group.actorCount() || group.actorCount() > count())
+            throw std::out_of_range("invalid GRAN actor index");
+        const auto order = firstOrder + index;
+        const auto& row = actor(order);
+        const auto& position = visual(order);
+        const size_t visualBase = state().visualCount - group.actorCount();
+        const size_t entry = row[1] - visualBase;
+        ActiveMonster monster;
+        monster.actorOrder = order;
+        monster.bossVisual = row[1];
+        monster.animFrame = static_cast<uint8_t>(group.sprite(entry) - 1);
+        monster.bossVisualOrder = firstOrder + entry;
+        monster.kind = row[0];
+        monster.behavior = row[21];
+        monster.stateTimer = row[2];
+        monster.animationSetLeft = row[3];
+        monster.animationSetRight = row[4];
+        setMonsterAnimation(monster, activeAnimation(order));
+        monster.animationBackup = animationBackup(order);
+
+        // 1000:625C..62B6 reads signed velocity words but only the low
+        // carry bytes. The visual holds Y before signed hotspot subtraction.
+        monster.vx8 = static_cast<int16_t>(resources::recLe16(row, 6));
+        monster.vy8 = static_cast<int16_t>(resources::recLe16(row, 8));
+        monster.fracX = row[10];
+        monster.fracY = row[12];
+        monster.hotspotY = static_cast<int8_t>(row[20]);
+        monster.x = static_cast<int16_t>(resources::recLe16(position, 0));
+        monster.y = static_cast<int16_t>(resources::recLe16(position, 2) - monster.hotspotY);
+        if (monster.kind == 0x1e) {
+            monster.bossGroup = resources::recLe16(row, 18);
+            monster.bossHpByte = row[36];
+            monster.bossLives = row[2];
+            monster.bossBoxW = row[14];
+            monster.bossBoxH = row[15];
+            monster.hp = monster.bossHpByte;
+        } else {
+            monster.bossGroup = row[37];
+            monster.linkA = row[14];
+            monster.linkB = row[15];
+            monster.linkC = row[16];
+            monster.hp = 255;
+        }
+        return monster;
     }
 
     void writeLinkMotion(size_t index,uint8_t phase,int16_t x,int16_t y) {

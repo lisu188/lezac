@@ -1,4 +1,5 @@
 #include "gameplay/session_host.hpp"
+#include "gameplay/gran_actor_projection.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "gameplay/damage_lane_memory.hpp"
 #include <algorithm>
@@ -205,6 +206,27 @@ void checkActorTargets(const resources::AssetCatalog& assets, const char* path) 
     }
     std::cout << "actor_targets=ok cases=" << cases << " differs_from_zero=" << different
               << " one_active_differences=" << mixed << " supplied_stack=1 natural_route=0\n";
+}
+
+void checkGranActors(const resources::AssetCatalog& assets, const char* path) {
+    std::vector<uint8_t> bytes;
+    for (int mode : {0, 1, 2}) {
+        const auto bank = test::granControl(assets, mode);
+        for (const auto actors : std::array<uint8_t, 3>{0, 1, 23})
+            for (const auto prior : std::array<uint8_t, 2>{0, 1})
+                test::projectGranActors(bytes, assets, bank, actors, prior);
+    }
+    PatternDigest digest;
+    for (uint8_t byte : bytes) digest.byte(byte);
+    require(bytes.size() == 11052 && digest.value == 0x2355ec7e7e5c5a66ULL,
+            "GRAN actors differ from the original");
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write GRAN actor projection");
+    }
+    std::cout << "gran_actors=ok loads=18 original_bank=6 controlled=12 actors=126 prior_links=9 natural_route=0\n";
 }
 
 // tools/audit_hud_palette_tail.py runs the original from 1000:806A to 81F6.
@@ -1412,6 +1434,10 @@ int main(int argc, char** argv) {
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-targets") {
         checkActorTargets(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gran-actors") {
+        checkGranActors(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--level-loading") {

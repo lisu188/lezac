@@ -1715,12 +1715,9 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
 
         const lezac::gameplay::GranGroup group(granBytes);
         const size_t recordCount = group.actorCount();
-        const size_t extraCount = group.linkCount();
-        const uint64_t firstBossVisualOrder = nextActorOrder_;
-        const auto bossGroup = static_cast<uint16_t>(sharedActorCount() + 1);
-        const auto visualBase = actorSlots_.state().visualCount;
-        const auto linkBase = actorSlots_.state().links[0][15];
-        actorSlots_.appendGranGroup(firstBossVisualOrder,group,100,100,
+        adoptUnorderedActors();
+        const uint64_t firstOrder = nextActorOrder_;
+        actorSlots_.appendGranGroup(firstOrder, group, 100, 100,
             [this](uint8_t sprite) { return actorSpriteDescriptor(sprite); },
             [](uint8_t selector) {
                 if (selector >= kBossAnimSets.size()) throw std::out_of_range("Unknown GRAN animation set");
@@ -1729,63 +1726,17 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
             });
         nextActorOrder_ += recordCount;
 
+        // Segment serials address the complete one-based DS:79EA table.
+        // Omitting an earlier row shifts every subsequent write back a slot.
+        const auto& links = actorSlots_.state().links;
+        const size_t linkCount = links[0][15];
         bossLinks_.clear();
-        for (size_t i = 0; i < extraCount; ++i) {
-            const auto& row = actorSlots_.state().links[linkBase + i + 1];
-            bossLinks_.push_back(BossMotionLink::fromPacked(row));
-        }
+        bossLinks_.reserve(linkCount);
+        for (size_t serial = 1; serial <= linkCount; ++serial)
+            bossLinks_.push_back(BossMotionLink::fromPacked(links[serial]));
 
-        for (size_t i = 0; i < recordCount; ++i) {
-            const auto order = firstBossVisualOrder+i;
-            const uint8_t* record = actorSlots_.actor(order).data();
-            ActiveMonster actor;
-            actor.kind = record[0x00];
-            actor.behavior = record[0x15];
-            actor.bossVisual = record[0x01];
-            // The GRAN reader rewrites the head +0x12 and segment +0x25
-            // owner fields to the group's first one-based actor slot.
-            actor.bossGroup = bossGroup;
-            const size_t entryOrder = static_cast<size_t>(actor.bossVisual) - visualBase;
-            if (entryOrder >= recordCount) continue;
-            const auto& entry = group.visual(entryOrder);
-            actor.x = 100 + entry.dx;
-            actor.y = 100 + entry.dy;
-            const uint8_t entrySprite = entry.sprite;
-            actor.animCursor = static_cast<uint8_t>(record[0x16] - 1);
-            actor.animStart = static_cast<uint8_t>(record[0x17] - 1);
-            actor.animEnd = static_cast<uint8_t>(record[0x18] - 1);
-            actor.animTick = record[0x19];
-            actor.animMode = record[0x1b];
-            actor.animStep = static_cast<int8_t>(record[0x1c]);
-            actor.stateTimer = record[2];
-            actor.animationSetLeft = record[3]; actor.animationSetRight = record[4];
-            // GRAN.MST and the animation table carry one-based descriptors.
-            actor.animFrame = entrySprite - 1;
-            // Raw delay byte: the shared advance (1000:608F) fires when the
-            // counter exceeds it, so 0 keeps the old every-tick cadence and
-            // any nonzero byte means period byte+1.
-            actor.animDelay = record[0x1a];
-            actor.animationBackup = {record[0x1d], record[0x1e], record[0x1f], record[0x20],
-                                     record[0x21], record[0x22], static_cast<int8_t>(record[0x23])};
-            if (actor.kind == 0x1e) {
-                actor.bossHpByte = record[0x24];
-                actor.bossLives = record[0x02];
-                actor.bossBoxW = record[0x0e];
-                actor.bossBoxH = record[0x0f];
-                actor.hp = actor.bossHpByte;
-            } else {
-                // Segments carry serial link bytes at +0x0e/+0x10; at level
-                // entry the DS:0x79F9 rebase base is zero, so the shipped
-                // serials index bossLinks_ 1-based directly.
-                actor.linkA = record[0x0e];
-                actor.linkB = record[0x0f];
-                actor.linkC = record[0x10];
-                actor.hp = 255;
-            }
-            actor.actorOrder = order;
-            actor.bossVisualOrder = firstBossVisualOrder + entryOrder;
-            monsters_.push_back(actor);
-        }
+        for (size_t i = 0; i < recordCount; ++i)
+            monsters_.push_back(actorSlots_.loadedGranActor(group, firstOrder, i));
         bossPresent_ = true;
     }
 

@@ -1,5 +1,5 @@
 # 1000:2226 reads Pascal strings with 256-byte slots and a 13-slot language bank.
-# Extract only the six requested string payloads, never DOS code or the unused tails.
+# Extract the I and Z string payloads, never DOS code or the unused tails.
 function(lezac_information_text)
     set(image "${CMAKE_CURRENT_LIST_DIR}/../LEZAC.EXE")
     file(SHA256 "${image}" digest)
@@ -10,7 +10,7 @@ function(lezac_information_text)
     set(table "")
     foreach(language RANGE 0 1)
         string(APPEND table "{\n")
-        foreach(slot RANGE 0 2)
+        foreach(slot RANGE 0 6)
             math(EXPR offset "0x770 + 0xaa20 + 0x008a + ${language} * 0xd00 + ${slot} * 0x100")
             file(READ "${image}" size_hex OFFSET ${offset} LIMIT 1 HEX)
             math(EXPR length "0x${size_hex}")

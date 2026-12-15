@@ -225,7 +225,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
         drawPatternBackground(menu.endScreenPattern);
         std::vector<TypingLine> lines;
         if (menu.information) {
-            lines = LevelFlow::informationLines(menu.italian, *menu.information, menu.endTextDelay);
+            lines = LevelFlow::informationLines(menu.page, menu.italian, *menu.information, menu.endTextDelay);
         } else if (ending) {
             const auto reason = victory ? EndReason::CompletedGame : EndReason::GameOver;
             lines = LevelFlow::endRunLines(reason, menu.italian, menu.scores, menu.endTextDelay);

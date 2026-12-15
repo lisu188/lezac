@@ -43,16 +43,16 @@ void UiController::cancelPendingRecord(RecordStore& records, const UiActions& ac
     if (startNextPendingRecord(records, actions)) return;
     finishEndRun(actions);
 }
-void UiController::showInformation(InformationScreen screen, const UiActions& actions) {
-    state_.page = MenuPage::Info;
+void UiController::showInformation(MenuPage page, InformationScreen screen, const UiActions& actions) {
+    state_.page = page;
     state_.information = screen;
-    actions.prepareInformation(screen);
+    actions.prepareInformation(page, screen);
 }
 void UiController::finishEndRun(const UiActions& actions) {
     // 1BC4 sets DS:208C. After any record prompts, 2393 selects the same
     // information pages as I. A new game, not this return, clears both scores.
     if (state_.lastEndReason == EndReason::CompletedGame && actions.prepareInformation) {
-        showInformation(InformationScreen::First, actions);
+        showInformation(MenuPage::Info, InformationScreen::First, actions);
         return;
     }
     actions.clearScores();
@@ -87,7 +87,7 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
     if (state_.menu && state_.information) {
         // 22CD reads a character even for Escape at the page break.
         if (*state_.information == InformationScreen::First)
-            showInformation(InformationScreen::Second, actions);
+            showInformation(state_.page, InformationScreen::Second, actions);
         else
             beginMainMenu(now);
         return;
@@ -134,11 +134,11 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
             actions.clearScores(); records.clearQueue(); records.clearPendingRecord();
             actions.beginLevel(0);
             state_.menu = false; state_.page = MenuPage::Main;
-        } else if (key == Key::I) {
-            if (actions.prepareInformation) showInformation(InformationScreen::First, actions);
-            else state_.page = MenuPage::Info;
-        } else if (key == Key::Z) state_.page = MenuPage::Instructions;
-        else if (key == Key::R) enterRecordsPage(actions);
+        } else if (key == Key::I || key == Key::Z) {
+            const auto page = key == Key::I ? MenuPage::Info : MenuPage::Instructions;
+            if (actions.prepareInformation) showInformation(page, InformationScreen::First, actions);
+            else setPage(page);
+        } else if (key == Key::R) enterRecordsPage(actions);
         else if (key == Key::S) state_.showBackground = !state_.showBackground;
         else if (key == Key::L) state_.italian = !state_.italian;
     } else if (key == Key::P) state_.paused = !state_.paused;

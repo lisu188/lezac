@@ -2,6 +2,7 @@
 #include "ui/record_store.hpp"
 #include "resources/palette.hpp"
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace lezac::ui {
@@ -31,16 +32,21 @@ std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
     return lines;
 }
 
-std::vector<TypingLine> LevelFlow::informationLines(bool italian, InformationScreen screen,
-                                                    TypingDelay delay) {
-    static constexpr std::string_view records[2][3]{
+std::vector<TypingLine> LevelFlow::informationLines(MenuPage page, bool italian, InformationScreen screen,
+                                                     TypingDelay delay) {
+    static constexpr std::string_view records[2][7]{
 #include "information_text.inc"
     };
 
+    // 241B selects slots 1..3 for I; 2436 selects 4..7 for Z.
+    if (page != MenuPage::Info && page != MenuPage::Instructions)
+        throw std::invalid_argument("Not a typed information page");
+    const std::span<const std::string_view> bank = records[italian ? 0 : 1];
+    const auto chapter = page == MenuPage::Info ? bank.first(3) : bank.subspan(3);
     std::vector<TypingLine> lines;
     auto current = InformationScreen::First;
     int y = 20;
-    for (auto record : records[italian ? 0 : 1]) {
+    for (auto record : chapter) {
         // 216C advances past each delimiter. A trailing one does not add a line.
         while (!record.empty()) {
             const auto end = record.find('\\');

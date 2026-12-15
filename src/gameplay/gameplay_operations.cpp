@@ -362,10 +362,10 @@ UiActions GameplayOperations::uiActions() {
             [this](uint8_t selector) { requestSoundCursor(kRecordNameCharacterSoundCursor, selector); },
         };
         if (levelFlow_.interactiveEnabled()) {
-            actions.prepareInformation = [this](ui::InformationScreen screen) {
+            actions.prepareInformation = [this](MenuPage page, ui::InformationScreen screen) {
                 endScreenPattern_ = makeLevelIntroPattern();
                 levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::informationLines(
-                    ui_.snapshot().italian, screen, ui_.levelTypingDelay()));
+                    page, ui_.snapshot().italian, screen, ui_.levelTypingDelay()));
             };
         }
         return actions;
@@ -397,7 +397,7 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
         }
         const bool title = state.menu && state.page == MenuPage::Main;
         const bool menuSkip = title && !ui_.mainMenuProgress(now).waitingForKey;
-        if (title && !menuSkip && domainKey == Key::I && levelFlow_.interactiveEnabled())
+        if (title && !menuSkip && (domainKey == Key::I || domainKey == Key::Z) && levelFlow_.interactiveEnabled())
             presentation_.setPalette(assets_.backgroundPalette());
         ui_.onKey(domainKey, running, levelIndex_, playerCount_, recordStore_, uiActions(), now);
         if (menuSkip) flushBufferedMenuKeys();

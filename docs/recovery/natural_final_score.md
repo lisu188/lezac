@@ -118,8 +118,9 @@ clock with the presentation clock.
 - The [extractor](../../tools/extract_information.cmake) uses the
   fingerprinted source executable at configure time only. The first
   length-prefixed slot is at file offset 0xB21A (DS:008A), with stride
-  0x100 and language offset 0xD00. Only the six Pascal payloads enter
-  the build. Routine 216C splits on backslash, not on record boundaries;
+  0x100 and language offset 0xD00. The information screens use six
+  Pascal payloads; the [instructions](title_text_banks.md) use eight more.
+  Routine 216C splits on backslash, not on record boundaries;
   a line consisting of * alone starts the second screen. A trailing
   backslash adds no extra line. Italian has 356/324 steps and English
   348/276, including the five-cell trails.

@@ -951,6 +951,79 @@ void writeMenuFrame(Host& host, const rendering::MenuView& view, std::ofstream& 
     output.write(rgb.data(), static_cast<std::streamsize>(rgb.size()));
 }
 
+void checkRecordsTyping(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
+    using ui::Key;
+    using ui::MenuPage;
+    require(std::filesystem::create_directory(out), "record sequence output already exists");
+    Host host(assets);
+    GameSession game(host.services());
+    game.initializeAssetState(false);
+    game.resetLevel(0, false);
+    host.records.replaceRecords(assets.initialRecords());
+    host.flow.setInteractiveEnabled(true);
+    host.ui.setMenu(true);
+    host.milliseconds = UINT32_MAX - 20000;
+    game.startFrameClock({{81, 16, 2}, {}});
+    game.setRandomSeed(691142948u);
+    host.ui.beginMainMenu(host.milliseconds);
+    bool running = true;
+    const auto visit = [&](const std::string& tag, bool italian, Key ack, uint32_t seed, bool skip) {
+        const auto start = host.milliseconds;
+        require(host.ui.mainMenuProgress(start).waitingForKey, "records entered before title wait");
+        game.onUiKey(Key::R, running);
+        std::ofstream records(out / (tag + "-records.rgb"), std::ios::binary);
+        records.exceptions(std::ios::failbit | std::ios::badbit);
+        // The DOS skips zero the remaining 17 delays of two separate lines.
+        const uint32_t steps = skip ? 149u : 183u;
+        for (uint32_t i = 0; i <= steps; ++i) {
+            host.milliseconds = start + i * 81;
+            const auto view = game.menuRenderView();
+            const uint32_t omitted = !skip ? 0u : (i < 5 ? 0u : (i < 34 ? 17u : 34u));
+            require(running && host.ui.snapshot().menu && view.page == MenuPage::Records &&
+                    view.italian == italian && view.endTextElapsed == (i + omitted) * 81 &&
+                    host.flow.endTextTyping(host.milliseconds) == (i < steps),
+                    "record line delay or final wait differs");
+            writeMenuFrame(host, view, records);
+            require(game.view().randomSeed_ == seed, "record entry or redraw consumed unexpected RNG");
+            if (skip && (i == 4 || i == 33)) {
+                ++host.milliseconds;
+                game.onUiKey(i == 4 ? Key::Escape : Key::Return, running);
+                host.milliseconds += 79;
+                require(game.menuRenderView().endTextElapsed == (i + omitted) * 81 + 80,
+                        "record line skip ignored the pending delay");
+            }
+        }
+        records.close();
+        const auto back = host.milliseconds;
+        game.onUiKey(ack, running);
+        require(!host.flow.endTextElapsed(back) && !host.flow.intro().active,
+                "record acknowledgement entered gameplay or retained page text");
+        const auto render = [&](const std::string& part, uint32_t lead, uint32_t interval, uint32_t count) {
+            std::ofstream output(out / (tag + "-" + part + ".rgb"), std::ios::binary);
+            output.exceptions(std::ios::failbit | std::ios::badbit);
+            for (uint32_t i = 0; i < count; ++i) {
+                host.milliseconds = back + lead + i * interval;
+                const auto view = game.menuRenderView();
+                const bool ready = part == "title" && i + 1 == count;
+                require(running && host.ui.snapshot().menu && view.page == MenuPage::Main &&
+                        view.italian == italian && host.ui.mainMenuProgress(host.milliseconds).waitingForKey == ready,
+                        "record acknowledgement skipped the title or dispatched another command");
+                writeMenuFrame(host, view, output);
+                require(game.view().randomSeed_ == seed, "return to title advanced RNG");
+            }
+            output.close();
+        };
+        render("fade", 0, 22, 64);
+        render("title", 1408, 81, italian ? 159 : 156);
+    };
+    host.milliseconds += 20000;
+    visit("it", true, Key::Return, 3949224476u, false);
+    game.onUiKey(Key::L, running);
+    host.milliseconds += 20000;
+    visit("en", false, Key::Escape, 3156472852u, false);
+    visit("skip", false, Key::One, 864065292u, true);
+}
+
 void checkInformation(const resources::AssetCatalog& assets, const std::filesystem::path& out) {
     using ui::InformationScreen;
     using ui::Key;
@@ -1197,6 +1270,10 @@ int main(int argc, char** argv) {
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--hud-palette-tail") {
         checkHudPaletteTail(assets, argc == 3 ? argv[2] : nullptr);
         std::cout << "hud_palette_tail=ok cases=2304 natural_gameplay=0\n";
+        return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--records-typing") {
+        checkRecordsTyping(assets, argv[2]);
         return 0;
     }
     if (argc == 3 && std::string_view(argv[1]) == "--information") {

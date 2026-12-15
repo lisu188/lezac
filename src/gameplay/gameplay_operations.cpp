@@ -348,6 +348,10 @@ UiActions GameplayOperations::uiActions() {
             [this] {
                 presentation_.setPalette(assets_.backgroundPalette());
                 endScreenPattern_ = makeLevelIntroPattern();
+                if (levelFlow_.interactiveEnabled()) {
+                    levelFlow_.beginEndText(presentationMilliseconds(), LevelFlow::recordsPageLines(
+                        recordStore_.records(), ui_.levelTypingDelay()));
+                }
             },
             [this] {
                 presentation_.setPalette(assets_.palette());
@@ -387,6 +391,12 @@ void GameplayOperations::onUiKey(Key domainKey, bool& running) {
             return;
         }
         const auto& state = ui_.snapshot();
+        if (state.menu && state.page == MenuPage::Records && levelFlow_.interactiveEnabled()) {
+            // 20AC ignores the line skip reason, even Escape. Only the extra
+            // ReadKey at 2160 returns to the full 23A8 title sequence.
+            if (!levelFlow_.skipEndLine(now)) ui_.beginMainMenu(now);
+            return;
+        }
         if (state.menu && (state.page == MenuPage::GameOver || state.page == MenuPage::CompletedGame ||
                            state.page == MenuPage::NameEntry || state.information) && levelFlow_.skipEndLine(now)) {
             if (state.information && domainKey == Key::Escape) {

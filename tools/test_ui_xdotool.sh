@@ -39,44 +39,54 @@ if [[ -z "$win" ]]; then
 fi
 
 xdotool windowfocus "$win"
-sleep 0.1
+sleep 0.2
+
+# Each typed line consumes a key after the current character delay.
+press() {
+    xdotool key "$1"
+    sleep 0.2
+}
 
 skip_menu_animation() {
-    xdotool key space
-    sleep 0.1
-    xdotool key space
-    sleep 0.1
+    press space
+    press space
+}
+
+enter_level() {
+    press Return
+    press Return
+}
+
+finish_game() {
+    press Escape
+    # Game Over, score heading, then a separate ReadKey. A player choice
+    # used for that last key would never reach the main menu.
+    press Return
+    press Return
+    press Return
+    skip_menu_animation
 }
 
 skip_menu_animation
-xdotool key i
-sleep 0.1
-xdotool key z
-sleep 0.1
-xdotool key r
-sleep 0.1
-xdotool key Escape
-sleep 0.1
+for page in i z; do
+    press "$page"
+    press Escape
+    skip_menu_animation
+done
+press r
+# Heading, seven records, then the acknowledgement at 2160.
+for _ in {1..8}; do
+    press space
+done
+press Return
 skip_menu_animation
-xdotool key 2
-sleep 0.2
-xdotool key Return
-sleep 0.15
-xdotool key Return
-sleep 0.1
-xdotool key n
-sleep 0.2
-xdotool key Insert
-sleep 0.2
-xdotool key Escape
-sleep 0.1
-skip_menu_animation
-xdotool key 1
-sleep 0.2
-xdotool key Return
-sleep 0.15
-xdotool key Return
-sleep 0.1
+press 2
+enter_level
+press n
+press Insert
+finish_game
+press 1
+enter_level
 xdotool keydown Right
 sleep 0.4
 xdotool keyup Right
@@ -90,21 +100,12 @@ xdotool key space
 xdotool key s
 xdotool key r
 xdotool key e
-xdotool key Page_Up
-sleep 0.1
-xdotool key Return
-sleep 0.1
-xdotool key Page_Down
-sleep 0.1
-xdotool key Return
-sleep 0.1
-xdotool key F5
-sleep 0.1
-xdotool key Return
-sleep 0.1
-xdotool key Escape
-sleep 0.1
-skip_menu_animation
+for choice in Page_Up Page_Down F5; do
+    press "$choice"
+    enter_level
+done
+finish_game
+kill -0 "$pid"
 xdotool key Escape
 sleep 0.3
 

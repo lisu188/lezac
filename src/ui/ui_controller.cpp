@@ -120,7 +120,7 @@ void UiController::onKey(Key key, bool& running, int levelIndex, int playerCount
         if (state_.page == MenuPage::NameEntry) {
             handleNameEntryKey(key, records, actions);
         } else if (state_.page == MenuPage::Records) {
-            // 1000:2160 consumes one ReadKey and returns to the settled title.
+            // Settled controller fixtures omit the interactive title animation.
             state_.page = MenuPage::Main;
             state_.mainMenu = {true, now, 0, true};
             return;

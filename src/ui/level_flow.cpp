@@ -2,6 +2,7 @@
 #include "ui/record_store.hpp"
 #include "resources/palette.hpp"
 #include <algorithm>
+#include <bit>
 #include <stdexcept>
 #include <utility>
 
@@ -62,6 +63,20 @@ std::vector<TypingLine> LevelFlow::informationLines(MenuPage page, bool italian,
             lines.push_back({std::move(text), 9, 10, 6, y, -1, true, delay});
             y += 10;
         }
+    }
+    return lines;
+}
+
+std::vector<TypingLine> LevelFlow::recordsPageLines(std::span<const resources::Record> records, TypingDelay delay) {
+    // 20AC always uses the Italian heading, followed by up to seven Pascal names.
+    std::vector<TypingLine> lines{{"PUNTEGGI MIGLIORI", 9, 10, 6, 10, -1, true, delay}};
+    for (size_t i = 0; i < records.size() && i < 7; ++i) {
+        const auto& record = records[i];
+        auto name = resources::encodedRecordName(record).substr(0, record.nameLength);
+        for (char& ch : name) ch = displayPunctuation(ch);
+        const auto score = std::bit_cast<int32_t>(record.score);
+        lines.push_back({name + "    " + std::to_string(score), 9, 10, 6,
+                         72 + static_cast<int>(i) * 11, -1, true, delay});
     }
     return lines;
 }

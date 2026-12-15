@@ -91,6 +91,20 @@ int main() {
         require(records.pending().player == 2 && records.pending().name.empty(),
                 "cancellation did not advance to the next player");
 
+        std::vector<lezac::resources::Record> rows(8);
+        rows[0].encodedName = "a:secret";
+        rows[0].nameLength = 2;
+        rows[0].score = 0x80000000u;
+        rows[1].nameLength = 0;
+        rows[1].score = 0xffffffffu;
+        const auto recordLines = LevelFlow::recordsPageLines(rows, TypingDelay{76});
+        require(recordLines.size() == 8 && recordLines.front().text == "PUNTEGGI MIGLIORI" &&
+                recordLines.front().y == 10 && recordLines.front().durationMs() == 22 * 76 &&
+                recordLines[1].text == "a.    -2147483648" && recordLines[1].y == 72 &&
+                recordLines[1].durationMs() == 22 * 76 && recordLines[2].text == "    -1" &&
+                recordLines[2].durationMs() == 11 * 76 && recordLines.back().y == 138,
+                "records must type only the declared name, four spaces and signed score for seven rows");
+
         LevelFlow flow;
         std::vector<std::pair<int, int>> randomCalls;
         const auto pattern = LevelFlow::makeLevelIntroPattern([&](int low, int high) {

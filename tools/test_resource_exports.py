@@ -15,6 +15,11 @@ def zbg(payload: bytes) -> bytes:
     return bytes(768) + len(payload).to_bytes(2, "little") + payload
 
 
+def text_sha256(path: Path) -> str:
+    # Keep failures small even for large arrays of almost identical rows.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 class ResourceExportTests(unittest.TestCase):
     def test_shipped_resources_round_trip(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(exporter, "OUT", Path(temp)):
@@ -30,8 +35,7 @@ class ResourceExportTests(unittest.TestCase):
                         self.assertEqual(hashlib.sha256(pixels).hexdigest(),
                                          "8c8d1653b3cb4ca418d49d351a1fb197519d1d168ac3f7e79a4a2d6467e04a17")
                     committed = exporter.ROOT / "src" / path.name
-                    self.assertEqual(actual, json.loads(committed.read_bytes()))
-                    self.assertEqual(path.read_text(encoding="utf-8"), committed.read_text(encoding="utf-8"))
+                    self.assertEqual(text_sha256(path), text_sha256(committed))
 
     def test_high_palette_indices_and_last_pair_crossing_screen_end(self):
         payload = b"\x21\xc0\xfe" + b"\xff\x01\x02" * 1999 + b"\xff\x03\x04"
@@ -49,6 +53,8 @@ class ResourceExportTests(unittest.TestCase):
         full = b"\xff\x01\x02" * 2000
         for name, data in {
             "short header": bytes(769),
+            "understated length": zbg(full[:-3]) + full[-3:],
+            "overstated length": zbg(full + b"\0\0\0")[:-3],
             "truncated payload": zbg(full)[:-1],
             "trailing byte": zbg(full) + b"\0",
             "partial group": zbg(full + b"\0"),

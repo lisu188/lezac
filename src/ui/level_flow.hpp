@@ -28,6 +28,7 @@ public:
                                               TypingDelay delay = TypingDelay{kLevelIntroCharacterDelayMs});
     static std::vector<TypingLine> informationLines(MenuPage page, bool italian, InformationScreen screen,
                                                      TypingDelay delay);
+    static std::vector<TypingLine> recordsPageLines(std::span<const resources::Record> records, TypingDelay delay);
     static std::vector<TypingLine> recordPromptLines(uint8_t player, uint32_t score,
         std::span<const resources::Record> records, TypingDelay delay);
     void beginEndText(uint32_t now, std::span<const TypingLine> lines);

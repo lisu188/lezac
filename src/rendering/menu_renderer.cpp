@@ -233,17 +233,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             lines = LevelFlow::recordPromptLines(menu.pendingPlayer, menu.pendingScore,
                                                  menu.records, menu.endTextDelay);
         } else {
-            // 1000:20AC centers each Pascal name + four spaces + signed score.
-            lines.push_back({"PUNTEGGI MIGLIORI", 9, 10, 6, 10, -1});
-            for (size_t i = 0; i < menu.records.size() && i < 7; ++i) {
-                const Record& record = menu.records[i];
-                std::string name = encodedRecordName(record).substr(0, record.nameLength);
-                for (char& ch : name) ch = displayPunctuation(ch);
-                const int64_t score = record.score < 0x80000000u ? int64_t(record.score) :
-                                     int64_t(record.score) - 0x100000000LL;
-                lines.push_back({name + "    " + std::to_string(score), 9, 10, 6,
-                                 72 + static_cast<int>(i) * 11, -1});
-            }
+            lines = LevelFlow::recordsPageLines(menu.records, menu.endTextDelay);
         }
         std::vector<OutroSegment> segments;
         uint32_t total = 0;
@@ -252,8 +242,7 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             total += lines[i].durationMs();
             segments.push_back({start, total, static_cast<int>(i), -1, true});
         }
-        const bool timed = menu.information || ending || menu.page == MenuPage::NameEntry;
-        const uint32_t elapsed = timed ? menu.endTextElapsed.value_or(total) : total;
+        const uint32_t elapsed = menu.endTextElapsed.value_or(total);
         drawLevelOutro({true, elapsed, lines, segments});
         if (menu.page == MenuPage::NameEntry && elapsed >= total) {
             // 1962 frames a fixed string[8]; 197E uses 9px cells and +1/+1 shadow.

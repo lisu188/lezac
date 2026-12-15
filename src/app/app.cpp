@@ -15243,6 +15243,32 @@ public:
         recordStore_.clearQueue();
         ui_.setPage(MenuPage::Main);
         ui_.setMenu(true);
+        const auto beforeRecords = replayTime_;
+        ui_.beginMainMenu(presentationMilliseconds());
+        replayTime_ += std::chrono::milliseconds{20000};
+        pushKeyDown(SDLK_r, true);
+        processEvents(running);
+        if (ui_.snapshot().page != MenuPage::Records || levelFlow_.endTextElapsed(presentationMilliseconds()) != 0)
+            throw std::runtime_error("repeated R did not start a timed record page");
+        pushKeyDown(SDLK_LSHIFT, true);
+        processEvents(running);
+        replayTime_ += std::chrono::milliseconds{delay};
+        if (levelFlow_.endTextElapsed(presentationMilliseconds()) != delay)
+            throw std::runtime_error("modifier advanced the records page");
+        pushKeyDown(SDLK_ESCAPE, true);
+        processEvents(running);
+        replayTime_ += std::chrono::milliseconds{delay};
+        if (!running || ui_.snapshot().page != MenuPage::Records ||
+            levelFlow_.endTextElapsed(presentationMilliseconds()) != 22 * delay)
+            throw std::runtime_error("repeated Escape did not skip just the records heading");
+        replayTime_ += std::chrono::milliseconds{30000};
+        pushKeyDown(SDLK_1, true);
+        processEvents(running);
+        if (!running || levelFlow_.intro().active || !ui_.snapshot().menu ||
+            ui_.snapshot().page != MenuPage::Main || ui_.mainMenuProgress(presentationMilliseconds()).waitingForKey ||
+            levelFlow_.endTextElapsed(presentationMilliseconds()))
+            throw std::runtime_error("records acknowledgement did not restart the animated title");
+        replayTime_ = beforeRecords;
         ui_.beginMainMenu(0);
         pushKeyDown(SDLK_ESCAPE, true);
         processEvents(running);
@@ -29444,6 +29470,7 @@ void initSdl() {
         return levelFlow_.intro().active ||
                (state.menu && (state.page == MenuPage::Main || state.page == MenuPage::GameOver ||
                                state.page == MenuPage::CompletedGame || state.information ||
+                               (state.page == MenuPage::Records && levelFlow_.interactiveEnabled()) ||
                                (state.page == MenuPage::NameEntry && levelFlow_.endTextTyping(presentationMilliseconds()))));
     }
 

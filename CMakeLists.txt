@@ -8621,6 +8621,12 @@ if(BUILD_TESTING)
         set_tests_properties(information_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 150
             PASS_REGULAR_EXPRESSION "^information_original=ok languages=2 pages=8 steps=3360 waits=8 rgb_pixels=215552000")
+        add_test(NAME records_typing_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_information.py
+                    $<TARGET_FILE:lezac_gameplay_api_test> --records-typing)
+        set_tests_properties(records_typing_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 150
+            PASS_REGULAR_EXPRESSION "^records_typing_original=ok visits=3 scores=518 fades=192 titles=471 rgb_pixels=75584000")
         add_test(NAME end_text_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_end_text.py
                     $<TARGET_FILE:lezac_gameplay_api_test>)

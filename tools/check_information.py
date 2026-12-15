@@ -1,10 +1,10 @@
-"""Compare both interactive text banks with a continuous Italian/English DOS session."""
+"""Compare typed title pages and score returns with their original DOS sessions."""
 
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 
@@ -20,11 +20,24 @@ EXPECTED = {
     "1-z-1.rgb": (508, "7b05e86df2b4660b6589190dd95e137538c23f430f1bccccf118619a7e764c68"),
 }
 
+# R, the title fade and the title text. Omit only the 34 zero-delay writes.
+RECORDS = {
+    "it-records.rgb": (184, "281e2d2d70391ba35086c7fb3f3a92d7062d0992b06444e7ae556feffca48597"),
+    "it-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "it-title.rgb": (159, "148f99fd3d4775661e63eae908ec1f8481ed14f9e53661bbd2ba3f803b319e5f"),
+    "en-records.rgb": (184, "091d8d2b6cc7f1b27bbf9711d8753687cf2bdbb2e9a504ec07aa06c53c96ad28"),
+    "en-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "en-title.rgb": (156, "d63c0da438a916bbe15eb4d594f5230944bd37d3983c2cb39e2f4da2e1efd644"),
+    "skip-records.rgb": (150, "1e134732174f1804d84e294e261b1951c4057a97fa4a779f89b4d569b9b2d4e8"),
+    "skip-fade.rgb": (64, "0d62ce194fbec9515b347f7ba868988c7a0e84e2ec236cec684ea58abeb8e2ec"),
+    "skip-title.rgb": (156, "d63c0da438a916bbe15eb4d594f5230944bd37d3983c2cb39e2f4da2e1efd644"),
+}
 
-def check(directory):
-    if {entry.name for entry in directory.iterdir()} != set(EXPECTED):
+
+def check(directory, streams=EXPECTED):
+    if {entry.name for entry in directory.iterdir()} != set(streams):
         raise ValueError("unexpected set of text pages")
-    for name, (count, expected) in EXPECTED.items():
+    for name, (count, expected) in streams.items():
         path = directory / name
         digest = hashlib.sha256()
         with path.open("rb") as stream:
@@ -35,13 +48,21 @@ def check(directory):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    parser.add_argument("--records-typing", action="store_true")
+    args = parser.parse_args()
+    command = "--records-typing" if args.records_typing else "--information"
     with tempfile.TemporaryDirectory(prefix="lezac-information-") as temp:
         target = Path(temp) / "frames"
-        subprocess.run([Path(sys.argv[1]).resolve(), "--information", target],
+        subprocess.run([args.exe.resolve(), command, target],
                        cwd=Path(__file__).resolve().parents[1], check=True, timeout=120,
                        env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"))
-        check(target)
-    print("information_original=ok languages=2 pages=8 steps=3360 waits=8 rgb_pixels=215552000")
+        check(target, RECORDS if args.records_typing else EXPECTED)
+    if args.records_typing:
+        print("records_typing_original=ok visits=3 scores=518 fades=192 titles=471 rgb_pixels=75584000")
+    else:
+        print("information_original=ok languages=2 pages=8 steps=3360 waits=8 rgb_pixels=215552000")
 
 
 if __name__ == "__main__":

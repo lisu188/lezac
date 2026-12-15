@@ -1,5 +1,6 @@
 #include "gameplay/gameplay_operations.hpp"
 #include "core/actor_motion_prefix.hpp"
+#include "core/fixed_point.hpp"
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
@@ -64,6 +65,29 @@ struct FragmentSeedBank {
         debris.setLiveBound(static_cast<uint16_t>(limit + 1), kDebrisRecordIndexBase);
     }
 };
+
+// 1000:738F..741E. The caller has already consumed floor tiles and facing.
+// Boss heads use a different reflection order at 5FCE and skip this response.
+void integrateActorContact(int& x, int& y, int16_t& vx, int16_t& vy,
+                           uint8_t& fracX, uint8_t& fracY, ActiveMonster::EdgeFlags edges) {
+    core::Fixed8_8Axis horizontal{static_cast<int16_t>(x), fracX};
+    core::Fixed8_8Axis vertical{static_cast<int16_t>(y), fracY};
+    if (edges.top && vy < 0) vy = 1;
+    if (edges.left && edges.right) {
+        vx = 0;
+    } else if ((edges.left && vx < 0) || (edges.right && vx > 0)) {
+        // NEG AX before CWD/IDIV: -32768 stays negative. Zero pushes right.
+        const auto negated = static_cast<int16_t>(-vx);
+        vx = static_cast<int16_t>(negated / 2);
+        horizontal.position += vx < 0 ? -1 : 1;
+    }
+    core::integrateFixed8_8(vertical, vy);
+    core::integrateFixed8_8(horizontal, vx);
+    y = static_cast<int16_t>(vertical.position);
+    x = static_cast<int16_t>(horizontal.position);
+    fracY = vertical.fraction;
+    fracX = horizontal.fraction;
+}
 
 void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
     game.damageLaneData_[0x2082] = slot;
@@ -1111,15 +1135,7 @@ void GameplayOperations::updateDyingPlayerMotion(Player& player) {
 
 void GameplayOperations::integratePlayerMotion(Player& player, int x, int y,
                                       const ActiveMonster::EdgeFlags& edges) {
-        if (edges.top && player.vy8 < 0) player.vy8 = 1;
-        if (edges.left && edges.right) {
-            player.vx8 = 0;
-        } else if ((edges.left && player.vx8 < 0) || (edges.right && player.vx8 > 0)) {
-            player.vx8 = static_cast<int16_t>(-player.vx8 / 2);
-            x += player.vx8 < 0 ? -1 : 1;
-        }
-        integrateAxis8_8(y, player.fracY, player.vy8);
-        integrateAxis8_8(x, player.fracX, player.vx8);
+        integrateActorContact(x, y, player.vx8, player.vy8, player.fracX, player.fracY, edges);
         player.x = static_cast<float>(x);
         player.y = static_cast<float>(y);
         writePlayerPosition(player);
@@ -2145,21 +2161,8 @@ void GameplayOperations::updateMonsters(float, uint64_t onlyOrder ) {
                 if (monster.kind == 4) {
                     consumeMonsterObjectTiles(terrain.origin);
                 }
-                const ActiveMonster::EdgeFlags e = monster.edges;
-                if (e.top && monster.vy8 < 0) monster.vy8 = 1;
-                if (e.left && e.right) {
-                    monster.vx8 = 0;
-                } else if ((e.left && monster.vx8 < 0) || (e.right && monster.vx8 > 0)) {
-                    // 1000:73CC negates the word before IDIV, including -32768.
-                    const int16_t negated = static_cast<int16_t>(-monster.vx8);
-                    monster.vx8 = static_cast<int16_t>(negated / 2);
-                    monster.x += monster.vx8 < 0 ? -1 : 1;
-                }
-                integrateAxis8_8(monster.y, monster.fracY, monster.vy8);
-                integrateAxis8_8(monster.x, monster.fracX, monster.vx8);
-                // The common native ADCs store signed 16-bit coordinate locals.
-                monster.x = static_cast<int16_t>(monster.x);
-                monster.y = static_cast<int16_t>(monster.y);
+                integrateActorContact(monster.x, monster.y, monster.vx8, monster.vy8,
+                                      monster.fracX, monster.fracY, monster.edges);
             } else {
                 integrateAxis8_8(monster.x, monster.fracX, monster.vx8);
                 integrateAxis8_8(monster.y, monster.fracY, monster.vy8);
@@ -2674,18 +2677,7 @@ void GameplayOperations::updateTimedActorMotion(int& x, int& y, int16_t& vx, int
         const auto result=runActorMotionPrefix(input);
         x=result.x;y=result.y;vx=result.vx8;vy=result.vy8;
         requireMotionTerrain(result);
-        if (edges.top && vy < 0) vy = 1;
-        if (edges.left && edges.right) vx = 0;
-        else if ((edges.left && vx < 0) || (edges.right && vx > 0)) {
-            // 1000:73CC narrows NEG before signed IDIV, including -32768.
-            const int16_t reflected = static_cast<int16_t>(-vx);
-            vx = static_cast<int16_t>(reflected / 2);
-            x += vx < 0 ? -1 : 1;
-        }
-        integrateAxis8_8(y, fracY, vy);
-        integrateAxis8_8(x, fracX, vx);
-        x = static_cast<int16_t>(x);
-        y = static_cast<int16_t>(y);
+        integrateActorContact(x, y, vx, vy, fracX, fracY, edges);
     }
 
 void GameplayOperations::updateBombs(uint64_t onlyOrder ) {

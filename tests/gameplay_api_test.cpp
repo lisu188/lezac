@@ -54,6 +54,83 @@ struct PatternDigest {
     }
 };
 
+// tools/audit_actor_contact_step.py captures 1000:738F..741E. Replay the
+// same inputs through each owned player and check both physical records.
+void checkActorContactStep(const resources::AssetCatalog& assets, const char* path) {
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    auto& state = replay.fixture();
+    auto& slots = state.actorSlots_;
+    const auto word = [](const auto& row, size_t offset) {
+        return static_cast<uint16_t>(row[offset] | (uint16_t{row[offset + 1]} << 8));
+    };
+    constexpr size_t cases = 65536 + 16 * 9 * 9;
+    std::vector<uint8_t> bytes;
+    bytes.reserve(10 * cases);
+    for (size_t index = 0; index < 2; ++index) {
+        auto& player = index == 0 ? state.player_ : state.player2_;
+        PatternDigest digest;
+        size_t used = 0;
+        const auto byte = [&](uint8_t b) {
+            digest.byte(b);
+            if (index == 0) bytes.push_back(b);
+            else require(bytes.at(used) == b, "Player contact steps disagree");
+            ++used;
+        };
+        const auto emit = [&](uint16_t value) {
+            byte(static_cast<uint8_t>(value));
+            byte(static_cast<uint8_t>(value >> 8));
+        };
+        const auto step = [&](int x, int y, int16_t vx, int16_t vy, uint8_t fx, uint8_t fy, int mask) {
+            const ActiveMonster::EdgeFlags edges{
+                (mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0};
+            player.vx8 = vx;
+            player.vy8 = vy;
+            player.fracX = fx;
+            player.fracY = fy;
+            replay.integratePlayerMotion(player, x, y, edges);
+            const auto& visual = slots.state().visuals[index];
+            const auto& record = slots.playerRecord(index);
+            require(player.x == static_cast<int16_t>(word(visual, 0)) &&
+                    player.y == static_cast<int16_t>(word(visual, 2)) &&
+                    player.vx8 == static_cast<int16_t>(word(record, 6)) &&
+                    player.vy8 == static_cast<int16_t>(word(record, 8)) &&
+                    player.fracX == word(record, 10) && player.fracY == word(record, 12),
+                    "Player contact writeback differs from signed word locals");
+            require(player.vx == player.vx8 / 256.0f && player.vy == player.vy8 / 256.0f &&
+                    player.grounded == (edges.bottom && player.vy8 == 0), "Player motion mirrors differ");
+            emit(word(visual, 0));
+            emit(word(visual, 2));
+            emit(word(record, 6));
+            emit(word(record, 8));
+            byte(player.fracX);
+            byte(player.fracY);
+        };
+        for (int vx = -32768; vx <= 32767; ++vx)
+            step(100, 100, static_cast<int16_t>(vx), 0, 0, 0, vx < 0 ? 4 : 8);
+        constexpr int16_t values[]{-32768, -32767, -257, -1, 0, 1, 255, 256, 32767};
+        for (int mask = 0; mask < 16; ++mask) {
+            for (size_t i = 0; i < std::size(values); ++i) {
+                for (size_t j = 0; j < std::size(values); ++j) {
+                    const auto fx = static_cast<uint8_t>(73 * i + 151 * j + 17 * static_cast<size_t>(mask));
+                    step(i % 2 ? 32767 : -32768, j % 2 ? 32767 : -32768, values[i], values[j],
+                         fx, static_cast<uint8_t>(255 - fx), mask);
+                }
+            }
+        }
+        require(used == 10 * cases && digest.value == 0x5de9356316d17747ULL,
+                "Player contact step differs from the original");
+    }
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write actor contact step projection");
+    }
+    std::cout << "actor_contact_step=ok players=2 cases_per_player=" << cases
+              << " wall_words=65536 edge_masks=16 physical_records=1 natural_route=0\n";
+}
+
 // tools/audit_hud_palette_tail.py runs the original from 1000:806A to 81F6.
 // Groups: no rain, blocked, falling, full debris queue, flagged, collapse.
 // Then zero: isolated, against a 128-cell group at slot 250, and over capacity.
@@ -1253,6 +1330,10 @@ int main(int argc, char** argv) {
     }
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-contact-step") {
+        checkActorContactStep(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--level-loading") {
         const auto json = resources::AssetCatalog::load(resources::AssetFormat::Json);
         for (int players : {1, 2}) checkLevelLoading(assets, json, players);

@@ -227,6 +227,11 @@ if(BUILD_TESTING)
     target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
+    add_test(NAME actor_contact_step_original COMMAND lezac_gameplay_api_test --actor-contact-step)
+    set_tests_properties(actor_contact_step_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "actor_contact_step=ok players=2 cases_per_player=66832 wall_words=65536 edge_masks=16 physical_records=1 natural_route=0")
     add_test(NAME level_loading_parity COMMAND lezac_gameplay_api_test --level-loading)
     set_tests_properties(level_loading_parity PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

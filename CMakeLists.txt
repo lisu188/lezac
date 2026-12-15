@@ -232,6 +232,11 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "actor_contact_step=ok players=2 cases_per_player=66832 wall_words=65536 edge_masks=16 physical_records=1 natural_route=0")
+    add_test(NAME actor_targets_original COMMAND lezac_gameplay_api_test --actor-targets)
+    set_tests_properties(actor_targets_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "actor_targets=ok cases=7290 differs_from_zero=3306 one_active_differences=666 supplied_stack=1 natural_route=0")
     add_test(NAME level_loading_parity COMMAND lezac_gameplay_api_test --level-loading)
     set_tests_properties(level_loading_parity PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
@@ -1590,7 +1595,7 @@ if(BUILD_TESTING)
         add_test(NAME actor_contact_original COMMAND lezac_actor_contact_test
             ${CMAKE_CURRENT_BINARY_DIR}/actor-contact.bin ${CMAKE_CURRENT_SOURCE_DIR})
         set_tests_properties(actor_contact_original PROPERTIES FIXTURES_REQUIRED actor_contact_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "actor_contact_original=ok cases=5570 replays=50130 comparisons=61090647 dispatches=172852956 writes=3245802 computed_irq_cases=27 irq_register_sensitive=0 irq_target_locals_sensitive=1 sound_irq_cases=4 irq_instructions=1004 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0")
+            PASS_REGULAR_EXPRESSION "actor_contact_original=ok cases=5570 replays=50130 comparisons=61090647 dispatches=172852956 writes=3245802 computed_irq_cases=27 irq_register_sensitive=0 irq_target_locals_sensitive=1 sound_irq_cases=4 irq_instructions=1004 gameplay_targets=3996 inactive_y_pairs=64 inactive_copies=23 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0")
         add_test(NAME actor_contact_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_contact_fixture.py -v)
         set_tests_properties(actor_contact_fixture_rejections PROPERTIES TIMEOUT 1800
@@ -4657,7 +4662,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_start)
             set_tests_properties(actor_contact_procmem_helper_dry_run PROPERTIES
@@ -4669,7 +4674,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-actor-update-end-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-actor-update-end-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_end)
             set_tests_properties(actor_contact_procmem_helper_actor_update_end_dry_run PROPERTIES
@@ -4681,7 +4686,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-gate5-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_dry_run PROPERTIES
@@ -4693,7 +4698,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-gate5-integration-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-integration-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5_integration)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_integration_dry_run PROPERTIES
@@ -4705,7 +4710,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-gate5-exit-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate5-exit-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate5_exit)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate5_exit_dry_run PROPERTIES
@@ -4717,7 +4722,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-gate6-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-gate6-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         actor_update_gate6)
             set_tests_properties(actor_contact_procmem_helper_actor_update_gate6_dry_run PROPERTIES
@@ -4729,7 +4734,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-contact-callsite-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-callsite-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_callsite)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_callsite_dry_run PROPERTIES
@@ -4741,7 +4746,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-contact-start-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-start-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_start)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_start_dry_run PROPERTIES
@@ -4753,7 +4758,7 @@ if(BUILD_TESTING)
                 COMMAND ${CMAKE_COMMAND} -E env LEZAC_ACTOR_CONTACT_PROCMEM_DRY_RUN=1
                         ${BASH_EXECUTABLE}
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_actor_contact_procmem.sh
-                        /tmp/lezac-actor-contact-procmem-contact-end-dry-run
+                        "${CMAKE_CURRENT_BINARY_DIR}/lezac-actor-contact-procmem-contact-end-dry-run"
                         ${CMAKE_CURRENT_SOURCE_DIR}
                         contact_scanner_end)
             set_tests_properties(actor_contact_procmem_helper_contact_scanner_end_dry_run PROPERTIES

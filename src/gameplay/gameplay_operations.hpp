@@ -316,7 +316,7 @@ protected:
     void releaseMonsterSlot(ActiveMonster& monster);
     void updateDamageCooldowns();
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1);
-    void applyPlayerDamageCounters(bool refreshScores);
+    void finishPlayerSlot(uint8_t marker, bool refreshScore);
     void applyPlayerDamage(Player& player, int& energy, int& lives,
                            bool& dead, int& timer, uint8_t amount,
                            uint8_t startMarker);

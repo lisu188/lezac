@@ -175,7 +175,8 @@ inline void projectGrants(std::vector<uint8_t>& bytes, const resources::AssetCat
 }
 
 // One or two overlapping rewards, then a second update with no new actors.
-inline void projectRewardFrames(std::vector<uint8_t>& bytes, const resources::AssetCatalog& assets,
+inline void projectRewardFrames(std::vector<uint8_t>& bytes, std::vector<uint8_t>& health,
+                                const resources::AssetCatalog& assets,
                                 unsigned count, unsigned deaths, unsigned touching, unsigned bonus) {
     Host host(assets);
     diagnostics::GameplayReplay replay(host.services());
@@ -191,8 +192,17 @@ inline void projectRewardFrames(std::vector<uint8_t>& bytes, const resources::As
     };
     host.present = latches;
     host.actorPass = latches;
+    // Retain every write, including stores that leave the health unchanged.
+    host.health = [&](uint8_t marker, uint8_t value) {
+        health.insert(health.end(), {marker, state.damageLaneData_[0x2082], state.damageLaneData_[0x2083], value});
+    };
     for (int update = 0; update < 2; ++update) {
+        const auto start = health.size();
+        health.push_back(0);
         replay.updateWithControls({}, 0);
+        const auto writes = (health.size() - start - 1) / 4;
+        if (writes > 8) throw std::runtime_error("Too many health writes in reward frame");
+        health[start] = static_cast<uint8_t>(writes);
         latches();
         appendDword(bytes, state.randomSeed_);
         appendGrants(bytes, state);

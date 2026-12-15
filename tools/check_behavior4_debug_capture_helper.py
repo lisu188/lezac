@@ -35,17 +35,17 @@ CMAKE_TESTS = [
     (
         "behavior4_debug_capture_helper_dry_run",
         "monster_behavior4_target_selection",
-        "/tmp/lezac-behavior4-debug-dry-run",
+        "lezac-behavior4-debug-dry-run",
     ),
     (
         "behavior4_debug_capture_helper_level2_dry_run",
         "monster_spawner_behavior4_level2",
-        "/tmp/lezac-behavior4-debug-level2-dry-run",
+        "lezac-behavior4-debug-level2-dry-run",
     ),
     (
         "behavior4_debug_capture_helper_level3_dry_run",
         "monster_spawner_behavior4_level3",
-        "/tmp/lezac-behavior4-debug-level3-dry-run",
+        "lezac-behavior4-debug-level3-dry-run",
     ),
 ]
 
@@ -66,7 +66,7 @@ def test_block(text: str, name: str) -> str:
     prop_start = text.find(f"set_tests_properties({name}", start)
     if prop_start < 0:
         raise RuntimeError(f"missing CMake properties for {name}")
-    next_test = text.find("\n        add_test(NAME ", prop_start + 1)
+    next_test = text.find("\n            add_test(NAME ", prop_start + 1)
     if next_test < 0:
         next_test = text.find("\n    endif()", prop_start + 1)
     if next_test < 0:
@@ -128,16 +128,16 @@ def check_script(script_path: Path) -> None:
 def check_cmake(cmake_path: Path) -> None:
     text = cmake_path.read_text(encoding="utf-8")
     require(text, "find_program(BASH_EXECUTABLE bash)", "CMake")
-    for test_name, scenario, out_dir in CMAKE_TESTS:
+    for test_name, scenario, label in CMAKE_TESTS:
         block = test_block(text, test_name)
         collapsed = collapse_ws(block)
         for snippet in [
-            "LEZAC_BEHAVIOR4_DEBUG_DRY_RUN=1",
-            "${BASH_EXECUTABLE}",
-            "tools/capture_original_behavior4_debug.sh",
-            out_dir,
-            "${CMAKE_CURRENT_SOURCE_DIR}",
-            scenario,
+            (
+                "LEZAC_BEHAVIOR4_DEBUG_DRY_RUN=1 "
+                "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+                "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_behavior4_debug.sh "
+                f"{label} ${{CMAKE_CURRENT_SOURCE_DIR}} {scenario})"
+            ),
             (
                 "^behavior4_debug_capture=ok mode=dry_run "
                 f"scenario={scenario} route=debugger_seeded "

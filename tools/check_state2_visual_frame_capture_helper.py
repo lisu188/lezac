@@ -8,7 +8,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+
+from run_isolated_capture_test import capture_directory
 
 
 SCRIPT = Path("tools/capture_original_state2_visual_frames.sh")
@@ -61,6 +62,14 @@ def check_docs(root: Path) -> None:
 
 def check_cmake(root: Path) -> None:
     text = read(root, CMAKE)
+    require(
+        " ".join(text.split()),
+        "LEZAC_STATE2_VISUAL_FRAME_CAPTURE_DRY_RUN=1 "
+        "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+        "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_state2_visual_frames.sh "
+        "lezac-state2-visual-frame-dry-run ${CMAKE_CURRENT_SOURCE_DIR} state2_death_table_consumption)",
+        str(CMAKE),
+    )
     for snippet in (
         "capture_original_state2_visual_frames.sh",
         "check_state2_visual_frame_capture_helper.py",
@@ -75,7 +84,12 @@ def run_dry_run(root: Path, out_dir: Path) -> bool:
     if bash is None:
         return False
     if out_dir == root or root in out_dir.parents:
-        out_dir = Path(tempfile.mkdtemp(prefix="lezac-state2-visual-frame-helper-"))
+        with capture_directory(root, "lezac-state2-visual-frame-helper") as scratch:
+            return check_dry_run(root, Path(scratch), bash)
+    return check_dry_run(root, out_dir, bash)
+
+
+def check_dry_run(root: Path, out_dir: Path, bash: str) -> bool:
     out_dir.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run(
         [

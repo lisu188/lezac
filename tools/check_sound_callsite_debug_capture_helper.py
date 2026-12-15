@@ -129,9 +129,15 @@ def check_cmake(cmake_path: Path) -> None:
     require(text, "find_program(BASH_EXECUTABLE bash)", "CMake")
     require(text, "foreach(sound_callsite_scenario", "CMake")
     require(text, "sound_callsite_debug_capture_helper_${sound_callsite_scenario}_dry_run", "CMake")
-    require(text, "LEZAC_SOUND_CALLSITE_DEBUG_DRY_RUN=1", "CMake")
-    require(text, "tools/capture_original_sound_callsite_debug.sh", "CMake")
-    require(text, "${sound_callsite_scenario}", "CMake")
+    require(
+        " ".join(text.split()),
+        "LEZAC_SOUND_CALLSITE_DEBUG_DRY_RUN=1 "
+        "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+        "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_debug.sh "
+        "lezac-sound-callsite-debug-${sound_callsite_scenario}-dry-run "
+        "${CMAKE_CURRENT_SOURCE_DIR} ${sound_callsite_scenario})",
+        "CMake",
+    )
     require(
         text,
         "^sound_callsite_debug_capture=ok mode=dry_run scenario=${sound_callsite_scenario} route=debugger_seeded capture_class=[^ ]+ static_region=[^ ]+ .*manifest=.*raw_dump=.*candidate_fixture=.*environment_preflight=dry_run",

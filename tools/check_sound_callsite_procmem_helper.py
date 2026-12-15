@@ -17,19 +17,19 @@ TARGETS = {
 CMAKE_TESTS = {
     "contact_scanner_runtime_sound": (
         "sound_callsite_procmem_helper_contact_scanner_dry_run",
-        "/tmp/lezac-sound-callsite-procmem-contact-dry-run",
+        "lezac-sound-callsite-procmem-contact-dry-run",
     ),
     "actor_update_runtime_cursor_0024_sound": (
         "sound_callsite_procmem_helper_actor_update_cursor_0024_dry_run",
-        "/tmp/lezac-sound-callsite-procmem-actor-update-0024-dry-run",
+        "lezac-sound-callsite-procmem-actor-update-0024-dry-run",
     ),
     "actor_update_runtime_cursor_0035_sound": (
         "sound_callsite_procmem_helper_actor_update_cursor_0035_dry_run",
-        "/tmp/lezac-sound-callsite-procmem-actor-update-0035-dry-run",
+        "lezac-sound-callsite-procmem-actor-update-0035-dry-run",
     ),
     "actor_update_runtime_cursor_0021_sound": (
         "sound_callsite_procmem_helper_actor_update_cursor_0021_dry_run",
-        "/tmp/lezac-sound-callsite-procmem-actor-update-0021-dry-run",
+        "lezac-sound-callsite-procmem-actor-update-0021-dry-run",
     ),
 }
 
@@ -122,17 +122,17 @@ def check_script(script_path: Path) -> None:
 def check_cmake(cmake_path: Path) -> None:
     text = cmake_path.read_text(encoding="utf-8")
     require(text, "find_program(BASH_EXECUTABLE bash)", "CMake")
-    for target, (test_name, out_dir) in CMAKE_TESTS.items():
+    for target, (test_name, label) in CMAKE_TESTS.items():
         block = test_block(text, test_name)
         collapsed = collapse_ws(block)
         ghidra, region = TARGETS[target]
         for snippet in [
-            "LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1",
-            "${BASH_EXECUTABLE}",
-            "tools/capture_original_sound_callsite_procmem.sh",
-            out_dir,
-            "${CMAKE_CURRENT_SOURCE_DIR}",
-            target,
+            (
+                "LEZAC_SOUND_CALLSITE_PROCMEM_DRY_RUN=1 "
+                "${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/run_isolated_capture_test.py "
+                "${BASH_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/capture_original_sound_callsite_procmem.sh "
+                f"{label} ${{CMAKE_CURRENT_SOURCE_DIR}} {target})"
+            ),
             (
                 "^sound_callsite_procmem=ok mode=dry_run "
                 f"target={target} ghidra={ghidra} "

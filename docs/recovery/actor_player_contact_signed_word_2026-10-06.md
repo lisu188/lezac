@@ -133,3 +133,32 @@ uses the real actor allocator, ordered pass and physical writeback.
 These are controlled calls, not continuous original frames or a claim that
 the four two-player routes above contain pickups. They do not compare the
 lifetime of the consumed pending byte for a living player.
+
+## Pickup Byte Lifetime
+
+The two bytes at DS:79AE/79AF are frame latches. After display, 7A61
+and 7A66 clear them **before** spawning and reentry. A contact writes
+the slot at 6405 or 64A6. Neither grant clears it. Both player returns
+at 7F5C, the transient pass at 804E and the next tick at 7903 still see
+the latched bytes. A second overlapping item can be collected on the next
+update. The first is not granted again.
+
+Run `tools/audit_reward_frames.py --api build/lezac_gameplay_api_test`
+with the pinned Linux Unicorn environment. The reference executes two
+controlled post-render passes from 7A57 through the tick increment at
+7903. It carries the memory and registers forward, redirecting IP to
+7A57 instead of simulating clock, input and rendering. These are not two
+uninterrupted full game frames. Each pass runs with and without observation;
+the full endpoints and palette outputs must match, and replaying the
+ordered writes must reconstruct memory.
+
+- 224 scenarios: one or two overlapping items, four death masks, four
+  contact masks and seven initial kinds. Both global slots are active.
+- 448 updates: each 28-byte projection contains the prior, post-nonplayer
+  and final latch pairs, final RNG, scores, energy and inventory counts.
+  The C++ replay samples the first two pairs via its presentation and
+  actor-pass observers. A separate C++ control checks the menu gate and
+  the reset before reentry writes health.
+- Clearing at grant time differed in 98 scenarios and 280 latch bytes.
+  The grant values and random sequence in this corpus already matched.
+  This check does not establish a natural two-player pickup route.

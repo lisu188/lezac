@@ -8168,6 +8168,8 @@ public:
             throw std::runtime_error("jolly cloud collection did not defer map rain");
         }
 
+        // These isolated contact cases bypass the normal post-display reset.
+        pendingBonuses_.fill(0);
         playerCount_ = 2;
         playerDead_ = false;
         player2Dead_ = false;
@@ -8222,6 +8224,7 @@ public:
         expectScore(BonusType::BigDiamond, 5000);
 
         clearSoundLatch();
+        pendingBonuses_.fill(0);
         BonusDrop soundDrop;
         soundDrop.x = collector.x;
         soundDrop.y = collector.y;
@@ -8318,7 +8321,7 @@ public:
                     const int health = kind == 1 ? 100 : kind == 2 ? 73 : 40;
                     require(score_ == scores[kind] && energy_ == health &&
                         bombInventory_.counts == inventory && bombInventory_.selected == BombType::Super &&
-                        randomSeed_ == expected.seed() && pendingBonuses_[0] == 0,
+                        randomSeed_ == expected.seed() && pendingBonuses_[0] == kind + 1,
                         "deferred bonus changed its original grant or draw order");
                     ++cases;
                 }

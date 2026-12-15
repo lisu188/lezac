@@ -276,6 +276,27 @@ void checkRewardContacts(const resources::AssetCatalog& assets, const char* path
     std::cout << "reward_contacts=ok cases=8960 banks=2 grant_pairs=42 frames=84 natural_route=0\n";
 }
 
+void checkRewardFrames(const resources::AssetCatalog& assets, const char* path) {
+    std::vector<uint8_t> bytes;
+    for (unsigned count : {1u, 2u})
+        for (unsigned deaths = 0; deaths < 4; ++deaths)
+            for (unsigned touching = 0; touching < 4; ++touching)
+                for (unsigned bonus = 0; bonus < 7; ++bonus)
+                    test::contact::projectRewardFrames(bytes, assets, count, deaths, touching, bonus);
+    PatternDigest digest;
+    for (auto v : bytes) digest.byte(v);
+    require(bytes.size() == 12544 && digest.value == 0xc7275a7bb41d8e15ULL,
+            "Original reward frame projection differs");
+    test::contact::checkReentryReset(assets);
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write reward frame projection");
+    }
+    std::cout << "reward_frames=ok cases=224 updates=448 reentry_reset=1 natural_route=0\n";
+}
+
 void checkGranActors(const resources::AssetCatalog& assets, const char* path) {
     std::vector<uint8_t> bytes;
     for (int mode : {0, 1, 2}) {
@@ -1510,6 +1531,10 @@ int main(int argc, char** argv) {
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--reward-contacts") {
         checkRewardContacts(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--reward-frames") {
+        checkRewardFrames(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gran-actors") {

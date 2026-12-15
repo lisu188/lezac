@@ -1,4 +1,4 @@
-"""Audit two controlled post-render updates of the original reward latches."""
+"""Audit reward latches and player health writes in two post-render updates."""
 
 import argparse
 import hashlib
@@ -16,6 +16,8 @@ from nonplayer_motion_oracle import REGS, UC_X86_INS_IN, UC_X86_INS_OUT, require
 
 DATA = frame.DATA
 PENDING = DATA + 0x79ae
+SLOT = DATA + 0x2082
+HEALTH = (DATA + 0x1bac, DATA + 0x1bd2)
 
 
 def starting_state(image, sines, bank, count):
@@ -103,7 +105,15 @@ def original_update(image, entry, initial):
         ends.append((end, ports, bytes(engine.mem_read(0, 1048576))))
         del engine
     require(ends[0] == ends[1], "observer changed frame")
+    # Read the active slot at the write, not from the completed frame.
+    health = bytearray([0])
     for address, raw in writes:
+        for marker, target in enumerate(HEALTH, 1):
+            if address <= target < address + len(raw):
+                slot = struct.unpack_from("<H", initial, SLOT)[0]
+                require(len(raw) == 1 and marker == slot, "unexpected health write or slot")
+                health[0] += 1
+                health.extend(struct.pack("<BHB", marker, slot, raw[0]))
         initial[address:address + len(raw)] = raw
     require(initial == ends[0][2], "write log differs from frame endpoint")
     require(tuple(at for at, _ in snapshots) == (*sites[:6], *sites[5:]), "frame boundaries differ")
@@ -114,12 +124,13 @@ def original_update(image, entry, initial):
     require(stores == expected and [p for _, p in snapshots[:4]] == [prior, prior, bytes((0, prior[1])), bytes(2)]
             and all(p == result for _, p in snapshots[5:]) and initial[PENDING:PENDING + 2] == result,
             "pickup byte write order or lifetime differs")
-    return end, prior + result
+    return end, prior + result, health
 
 
 def observe():
     bank = descriptors(ROOT / BANKS[0][0], BANKS[0][1])
     projection = bytearray()
+    health = bytearray()
     with original_motion_image() as image:
         sines, _ = frame.body.actors.boss.sine_table(image)
         for count in (1, 2):
@@ -128,7 +139,8 @@ def observe():
                 memory = arrange(initial, bank, count, deaths, touching, bonus)
                 regs = entry
                 for _ in range(2):
-                    end, latches = original_update(image, regs, memory)
+                    end, latches, row = original_update(image, regs, memory)
+                    health.extend(row)
                     projection.extend(latches)
                     projection.extend(memory[PENDING:PENDING + 2])
                     projection.extend(memory[DATA + 0x1afe:DATA + 0x1b02])
@@ -142,17 +154,21 @@ def observe():
     require(len(projection) == 12544 and hashlib.sha256(projection).hexdigest() ==
             "d709dd740509ad0a9b52c685d4c45bf77b5783b0ddb31ba177d226a9bc4d9d61",
             "original reward frame projection changed")
-    return bytes(projection)
+    require(len(health) == 4256 and hashlib.sha256(health).hexdigest() ==
+            "9fc5a90e74176b57d349318865219dcf800026f0ec47a3112247f427cfe04b98",
+            "original player health write order changed")
+    return bytes(projection), bytes(health)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api", type=Path, required=True)
     args = parser.parse_args()
-    expected = observe()
+    expected, health = observe()
     with tempfile.TemporaryDirectory() as folder:
-        output = Path(folder) / "reward-frames.bin"
-        subprocess.run([args.api.resolve(), "--reward-frames", output], check=True, timeout=90,
-                       cwd=ROOT, env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"))
-        require(output.read_bytes() == expected, "native reward frame projection differs from original")
-    print(f"reward_frames_original=ok cases=224 updates=448 bytes={len(expected)} observed_twice=1")
+        for mode, reference in (("reward-frames", expected), ("player-write-order", health)):
+            output = Path(folder) / f"{mode}.bin"
+            subprocess.run([args.api.resolve(), f"--{mode}", output], check=True, timeout=90,
+                           cwd=ROOT, env=dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy"))
+            require(output.read_bytes() == reference, f"native {mode} differs from original")
+    print(f"reward_frames_original=ok cases=224 updates=448 bytes={len(expected)} observed_twice=1 writes=952")

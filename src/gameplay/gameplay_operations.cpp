@@ -756,6 +756,9 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         } else {
             updatePlayer(player_, controls.p1Left, controls.p1Right, p1Jump, p1Switch, 0, p1Down);
         }
+        // 7F5C..8044 still owns DS:2082 and DS:2074 for the current player.
+        // Finish that slot before 7F3C selects the next one.
+        finishPlayerSlot(1, true);
         storeFrameSlot(fixture_, 2);
         if (playerCount_ > 1) {
             if (player2Dead_) {
@@ -773,8 +776,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
                 p2Down = portalDownControl(controls, true) && !controls.p2Jump;
                 updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
             }
+            finishPlayerSlot(2, true);
         }
-        applyPlayerDamageCounters(true);
         updateFlashes();
         advanceFrameTail();
         // DAC writes recolor the already-painted VGA frame without an actor redraw.
@@ -2127,15 +2130,13 @@ void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount )
         pending = static_cast<uint8_t>(pending + amount);
     }
 
-void GameplayOperations::applyPlayerDamageCounters(bool refreshScores) {
-        // 7F5C..8044: finish each player's health and score before the next
-        // player reuses DS:2074. Damage-only probes stop before the reel.
-        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, pendingDamage_, 1);
-        if (refreshScores) updateHudScore(0);
-        if (playerCount_ > 1) {
+void GameplayOperations::finishPlayerSlot(uint8_t marker, bool refreshScore) {
+        if (marker == 1) {
+            applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, pendingDamage_, 1);
+        } else {
             applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, pendingDamage2_, 2);
-            if (refreshScores) updateHudScore(1);
         }
+        if (refreshScore) updateHudScore(marker - 1);
     }
 
 void GameplayOperations::applyPlayerDamage(Player& player, int& energy, int& lives,

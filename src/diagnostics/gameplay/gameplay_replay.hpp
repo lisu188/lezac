@@ -70,7 +70,7 @@ public:
     using GameplayOperations::deathStateTimerFor;
     using GameplayOperations::destructionPercent;
     using GameplayOperations::applyPlayerDamage;
-    using GameplayOperations::applyPlayerDamageCounters;
+    using GameplayOperations::finishPlayerSlot;
     using GameplayOperations::endMenuPage;
     using GameplayOperations::enterMonsterDeath;
     using GameplayOperations::explode;

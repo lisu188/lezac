@@ -170,3 +170,19 @@ ordered writes must reconstruct memory.
 - Clearing at grant time differed in 98 scenarios and 280 latch bytes.
   The grant values and random sequence in this corpus already matched.
   This check does not establish a natural two-player pickup route.
+
+## Player Slot Order
+
+The same 448 controlled updates also compare 952 ordered health writes.
+7F34 chooses player one at DS:2082. Each 7F59 actor call returns to 7F5C;
+the damage store at 7F75 and score work through 8044 precede the next
+slot selection at 7F3C. Deferring both players' damage until after the
+second actor call put 224 first-player writes under slot two. The health
+values matched when filtered by player, hiding the ordering error.
+
+`--player-write-order` exports a count byte per update, followed by the
+target player byte (DS:1BAC or DS:1BD2), current slot word (little endian)
+and stored health byte for every write, including unchanged values. The
+original audit recovers the slot by replaying the ordered writes from the
+initial image before checking the entire final image. This projection
+does not check all HUD or sound writes.

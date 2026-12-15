@@ -30128,7 +30128,7 @@ void initSdl() {
 
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1) { return gameplayReplay_.queuePlayerDamage(startMarker, amount); }
 
-    void applyPlayerDamageCounters(bool refreshScores) { return gameplayReplay_.applyPlayerDamageCounters(refreshScores); }
+    void finishPlayerSlot(uint8_t marker, bool refreshScore) { return gameplayReplay_.finishPlayerSlot(marker, refreshScore); }
 
     void applyPlayerDamage(Player& player, int& energy, int& lives,
                            bool& dead, int& timer, uint8_t amount,
@@ -30137,7 +30137,8 @@ void initSdl() {
     // Isolated diagnostics run successive damage passes without a display.
     // Only these probes consume their inputs immediately.
     void drainPlayerDamageCounters(bool refreshScores = false) {
-        applyPlayerDamageCounters(refreshScores);
+        finishPlayerSlot(1, refreshScores);
+        if (playerCount_ > 1) finishPlayerSlot(2, refreshScores);
         pendingDamage_ = 0;
         pendingDamage2_ = 0;
     }

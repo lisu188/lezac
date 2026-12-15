@@ -263,10 +263,17 @@ struct ActorTargetDelta {
         return second.distance() < first.distance() ? second : first;
     }
 
+    [[nodiscard]] constexpr bool touchesPlayer() const noexcept {
+        return magnitude(x) < 10 && magnitude(y) < 10;
+    }
+
 private:
+    // ABS is a word (-32768 stays negative) for both contact and targeting.
+    static constexpr int16_t magnitude(int16_t v) noexcept {
+        return static_cast<int16_t>(v < 0 ? -v : v);
+    }
+
     constexpr int distance() const noexcept {
-        // ABS is a word (-32768 stays negative); only the sum is wide.
-        const auto magnitude = [](int16_t v) { return static_cast<int16_t>(v < 0 ? -v : v); };
         return magnitude(x) + magnitude(y);
     }
 };

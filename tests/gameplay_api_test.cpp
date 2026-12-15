@@ -208,6 +208,83 @@ void checkActorTargets(const resources::AssetCatalog& assets, const char* path) 
               << " one_active_differences=" << mixed << " supplied_stack=1 natural_route=0\n";
 }
 
+// Match tools/audit_monster_contacts.py at 654E, before motion. Dying
+// players and waiting players both have behavior 2 but different slot states.
+void checkMonsterContacts(const resources::AssetCatalog& assets, const char* path) {
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    auto& state = replay.fixture();
+    state.playerCount_ = 2;
+    state.levelRestartPromoted_ = false;
+    struct Phase {
+        uint8_t slot;
+        bool dead;
+        bool pending;
+    };
+    constexpr Phase phases[]{{0, true, false}, {1, false, false}, {1, true, true}, {2, true, false}};
+    constexpr uint8_t kinds[]{0, 1, 8, 9, 18, 19, 29, 30, 31, 255};
+    constexpr int16_t deltas[][4]{
+        {0, 0, 0, 0}, {9, -9, -9, 9}, {10, 0, 0, 9}, {0, -9, -10, 0},
+        {-9, 10, 10, -9}, {-32768, 0, 0, -32768}, {-32768, -32768, 10, 9},
+        {32767, 1, 0, 0}, {0, -10, 0, -9}, {1, 1, 10, -32768},
+    };
+    constexpr uint8_t counters[][2]{{0, 0}, {255, 254}, {254, 255}};
+    ActiveMonster monster;
+    monster.x = 32767;
+    monster.y = -32768;
+    monster.hotspotY = 6;
+    PatternDigest digest;
+    std::vector<uint8_t> bytes;
+    const auto setPosition = [&](Player& player, int dx, int dy) {
+        player.x = static_cast<float>(static_cast<int16_t>(monster.x + dx));
+        player.y = static_cast<float>(static_cast<int16_t>(monster.y + dy));
+    };
+    unsigned dying = 0, wrapped = 0, both = 0;
+    for (const auto first : phases) {
+        state.lives_ = first.slot == 0 ? -1 : 2;
+        state.playerDead_ = first.dead;
+        state.pendingLifeLoss_ = first.pending;
+        for (const auto second : phases) {
+            state.lives2_ = second.slot == 0 ? -1 : 2;
+            state.player2Dead_ = second.dead;
+            state.pendingLifeLoss2_ = second.pending;
+            require(replay.originalPlayerState(1) == first.slot && replay.originalPlayerState(2) == second.slot,
+                    "Monster contact player states differ");
+            for (const auto kind : kinds) {
+                monster.kind = kind;
+                for (const auto& delta : deltas) {
+                    setPosition(state.player_, delta[0], delta[1]);
+                    setPosition(state.player2_, delta[2], delta[3]);
+                    for (const auto& before : counters) {
+                        state.pendingDamage_ = before[0];
+                        state.pendingDamage2_ = before[1];
+                        replay.queueMonsterContacts(monster);
+                        const auto a = state.pendingDamage_;
+                        const auto b = state.pendingDamage2_;
+                        dying += (first.pending && a != before[0]) + (second.pending && b != before[1]);
+                        wrapped += (a < before[0]) + (b < before[1]);
+                        both += a != before[0] && b != before[1];
+                        digest.byte(a);
+                        digest.byte(b);
+                        bytes.push_back(a);
+                        bytes.push_back(b);
+                    }
+                }
+            }
+        }
+    }
+    require(bytes.size() == 9600 && digest.value == 0x9aacd4ab53f55595ULL &&
+            dying == 720 && wrapped == 480 && both == 180, "Original monster contact counters differ");
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write monster contact projection");
+    }
+    std::cout << "monster_contacts=ok cases=4800 dying_hits=" << dying << " wrapped=" << wrapped
+              << " both=" << both << " natural_route=0\n";
+}
+
 void checkGranActors(const resources::AssetCatalog& assets, const char* path) {
     std::vector<uint8_t> bytes;
     for (int mode : {0, 1, 2}) {
@@ -1434,6 +1511,10 @@ int main(int argc, char** argv) {
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-targets") {
         checkActorTargets(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--monster-contacts") {
+        checkMonsterContacts(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gran-actors") {

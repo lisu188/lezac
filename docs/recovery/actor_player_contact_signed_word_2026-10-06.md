@@ -33,9 +33,8 @@ the absolute-value comparison, rather than being a property of the C++ model.
 
 ## Recovery And Checks
 
-`actorTouchesPlayer` now reproduces wrapped differences, word negation and
-the signed comparison without C++ signed-overflow dependence. Neither update
-order nor the contact caller's death gates change.
+`actorTouchesPlayer` uses the same wrapped differences and signed word
+magnitudes as target selection, without depending on C++ signed overflow.
 
 - `actor_player_contact_opcodes` pins all four word subtractions, four
   comparison windows and both
@@ -51,3 +50,44 @@ These are static-original-backed arithmetic checks, not a new native runtime
 capture of every boundary. The historical natural contact traces remain
 separate evidence. Full actor-field equivalence, natural later-level routes,
 sound, physical timing and whole-game completion are not claimed here.
+
+## Contact During Player Death
+
+The global state and actor behavior are separate bytes. At 62DA and 6315
+only **global state 1** computes a real delta. Other states set X to 6000.
+A dying player can still be in state 1 with behavior 2: 7F61 skips the
+health subtraction, but 7F7D still tests the contact count for a sound request.
+A waiting player (state 2) is not eligible. The two players are tested
+independently, before the nearer pair is selected for steering.
+
+`tools/audit_monster_contacts.py --api build/lezac_gameplay_api_test`
+executes 4,800 controlled entries in the verified, relocated image from
+6053 to 654E. Observed and unobserved executions must agree, and ordered
+writes must reconstruct the endpoint. The 9,600-byte counter stream covers
+720 contacts during behavior 2 on active slots, 480 byte wraps and 180
+simultaneous pairs. Reward slots are already occupied in these controls;
+they test exclusion from damage, not reward conversion.
+
+The four 601-tick two-player windows in `owned_actor_scout` also pin the
+counter stream independently of the physical actor and RGB digests. For each
+route, verify the original observer, executable, route and compressed reference
+hashes against the existing fixture. Check the SHA-256 of every decompressed
+64 KiB segment against its capture receipt and the corresponding 1,612-byte
+backing projection against the fixture. Hash the concatenated post-update
+DS:79E8 and DS:79E9 bytes in tick order, including both endpoints. DOS clears
+these at 7A57/7A5C next frame. The App drains its counters during the player
+pass; compare its `after_nonplayers` phase, not its cleared post-update values.
+
+| Route | Ticks | Single hits | Double hits |
+| --- | --- | ---: | ---: |
+| two_player_fire_stress | 4..604 | 37 | 16 |
+| two_player_reentry | 604..1204 | 31 | 0 |
+| two_player_second_reentry | 1204..1804 | 36 | 0 |
+| two_player_empty_selection | 4..604 | 39 | 13 |
+
+In the reentry run, tick 703 is fatal. The walker still overlaps Player 1
+at horizontal distances 6, 7, 7, 8 and 9 on ticks 704..708. The original
+records one hit each tick while keeping health at 100. At distance 10 on
+tick 709, contact stops. The previous port missed all five increments even
+though the 601 RGB frames and player health matched. These are input-driven
+runs with a controlled initial RNG, not manual input or whole-game proof.

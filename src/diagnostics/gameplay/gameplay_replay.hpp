@@ -133,6 +133,7 @@ public:
     using GameplayOperations::prepareHudObjectives;
     using GameplayOperations::prepareRenderState;
     using GameplayOperations::pumpSoundLatch;
+    using GameplayOperations::queueMonsterContacts;
     using GameplayOperations::queuePhysicalTileDamage;
     using GameplayOperations::queuePlayerDamage;
     using GameplayOperations::queueTileDamage;

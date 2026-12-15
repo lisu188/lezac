@@ -48,15 +48,25 @@ class OwnedScoutTests(unittest.TestCase):
 
     def test_original_two_player_fire_stress_window(self):
         self.check_original_window("two_player_fire_stress", 4, 604,
-            "3f286b06b12670110a167ceeafc08dea356e68bf3bbbfe23fdc6fafcf3500352")
+            fixture_sha256="3f286b06b12670110a167ceeafc08dea356e68bf3bbbfe23fdc6fafcf3500352",
+            contact_sha256="f9ab8e57cb15e229e4aa33d22f1ad37127b4721a5d590d7623650438c0ad8d76")
 
     def test_original_two_player_reentry_window(self):
-        self.check_original_window("two_player_reentry", 604, 1204,
-            "e2d5562294d6d131d452a601df8a802b3fe8cf926292e6087a1c8a4db84bcca9")
+        points = self.check_original_window("two_player_reentry", 604, 1204,
+            fixture_sha256="e2d5562294d6d131d452a601df8a802b3fe8cf926292e6087a1c8a4db84bcca9",
+            contact_sha256="b885d3a32bdf62d44471e0aa8a47e9988c4c244939decec09ca8a32fe91e77a7")
+        # Tick 703 is fatal. A dying player is still in global state 1:
+        # the next five contacts register, but the refilled health stays at 100.
+        for tick in range(704, 710):
+            before = points[tick, "after_nonplayers"][0]["state"]["players"][0]
+            after = points[tick, "post_update"][0]["state"]["players"][0]
+            self.assertEqual(before["health"][2:], [1, 0, int(tick < 709)], tick)
+            self.assertEqual(after["health"], [100, 2, 1, 0, 0], tick)
 
     def test_original_two_player_second_reentry_window(self):
         points = self.check_original_window("two_player_second_reentry", 1204, 1804,
-            "db209007ec54a3f442c127795cc3290e2d286d7783dfdc20b6202956534fbcfe")
+            fixture_sha256="db209007ec54a3f442c127795cc3290e2d286d7783dfdc20b6202956534fbcfe",
+            contact_sha256="0d1927e8cd511291d1e6087897563e3567ca2e3956b3ae68ebb52a5f20685b47")
         def players(tick):
             return points[tick, "post_update"][0]["state"]["players"]
         self.assertEqual(players(1253)[1]["health"][:3], [100, 1, 1])
@@ -72,7 +82,8 @@ class OwnedScoutTests(unittest.TestCase):
 
     def test_original_two_player_empty_selection(self):
         points = self.check_original_window("two_player_empty_selection", 4, 604,
-            "ad67477afe676af5725fa992cbde248b8adf51fe0368c8d45ea70c1d020aa34d",
+            fixture_sha256="ad67477afe676af5725fa992cbde248b8adf51fe0368c8d45ea70c1d020aa34d",
+            contact_sha256="fc4288d3ff0a37765d3b9b547b15e400444ed10fe9e916106f6bf568adf23615",
             check_fire=True)
 
         def inventories(tick, phase):
@@ -90,7 +101,7 @@ class OwnedScoutTests(unittest.TestCase):
             self.assertEqual([p["waiting"][3] for p in players], [1, 0], tick)
         self.assertEqual(inventories(203, "post_update")[0], [200, 20, 0, 0, 0])
 
-    def check_original_window(self, name, first, last, fixture_sha256, *, check_fire=False):
+    def check_original_window(self, name, first, last, *, fixture_sha256, contact_sha256, check_fire=False):
         fixture = ROOT / f"tests/fixtures/{name}_original.json"
         raw_fixture = fixture.read_bytes()
         self.assertEqual(hashlib.sha256(raw_fixture).hexdigest(), fixture_sha256)
@@ -123,8 +134,14 @@ class OwnedScoutTests(unittest.TestCase):
             checkpoints[key] = normal, stored
         self.assertEqual(len(checkpoints), 2404)
         self.assertEqual(len(oracle["samples"]), 601)
+        # DOS retains DS:79E8..79E9 until the next frame. The App drains
+        # these counters in the player pass, so sample just before it.
+        contacts = bytearray()
         for tick, expected in enumerate(oracle["samples"], first):
             self.assertEqual(expected["tick"], tick)
+            players = checkpoints[tick, "after_nonplayers"][0]["state"]["players"]
+            self.assertEqual(len(players), 2)
+            contacts.extend(player["health"][4] for player in players)
             for phase in ("present", "post_update"):
                 normal, stored = checkpoints[tick, phase]
                 payload = b""
@@ -145,6 +162,8 @@ class OwnedScoutTests(unittest.TestCase):
                 if phase == "present":
                     pixels = fidelity.read_ppm(out / f"frame_{tick:06d}.ppm")
                     self.assertEqual(hashlib.sha256(pixels).hexdigest(), expected["rgb_sha256"], f"RGB at {tick}")
+        self.assertEqual(hashlib.sha256(contacts).hexdigest(), contact_sha256,
+                         f"player contact counts in {name}")
         self.assertEqual(len(list(out.glob("frame_*.ppm"))), 601)
         self.assertEqual(backing[-1]["retained_checkpoints"], 2404)
         self.assertEqual(main[-1]["retained_checkpoints"], 2404)

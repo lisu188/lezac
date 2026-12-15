@@ -15,12 +15,18 @@ def run(cxx,fixture,out):
     test=ROOT/'tests/core/actor_steering_vector_test.cpp';test_bytes=test.read_bytes()
     parser=ROOT/'src/diagnostics/actor_steering_fixture.hpp';parser_bytes=parser.read_bytes()
     faults=(
-        ('negated_x_input','writeWord(stackSegment,bp-4,static_cast<uint16_t>(dx));','writeWord(stackSegment,bp-4,static_cast<uint16_t>(-dx));'),
-        ('negated_y_input','writeWord(stackSegment,bp-6,static_cast<uint16_t>(dy));','writeWord(stackSegment,bp-6,static_cast<uint16_t>(-dy));'),
-        ('narrow_unsigned_speed','static_cast<uint8_t>(speed>>8);','static_cast<uint8_t>((speed>>8)&127u);'),
-        ('wrong_speed_low_byte','static_cast<uint8_t>(speed);','static_cast<uint8_t>(speed+1u);'),
-        ('wrong_output_axis','std::bit_cast<int16_t>(word(stackSegment,bp-12))','std::bit_cast<int16_t>(word(stackSegment,bp-14))'),
-        ('wrong_instruction_reserve','dispatchedInstructions>=65536','dispatchedInstructions>=1'))
+        ('negated_x_input','calculate(dx, dy, speed);','calculate(static_cast<int16_t>(-dx), dy, speed);'),
+        ('negated_y_input','calculate(dx, dy, speed);','calculate(dx, static_cast<int16_t>(-dy), speed);'),
+        ('narrow_unsigned_speed','integer(speed, false)','integer(speed & 32767u, false)'),
+        ('wrong_speed_low_byte','integer(speed, false)','integer(speed ^ 1u, false)'),
+        ('wrong_output_axis','return {{vx, vy}, work_};','return {{vy, vx}, work_};'),
+        ('wrong_instruction_reserve','work_ < 65536','work_ < 1'),
+        ('full_precision_product',' - (factor & 255) * (scale.bits & 255);',';'),
+        ('truncate_instead_of_round','(uint64_t{1} << (discarded - 1))','uint64_t{0}'),
+        ('wrong_newton_bound','estimate.exponent - 20','estimate.exponent - 19'),
+        ('lost_comparison','if ((different >> 8) == 0) ++work_;',''),
+        ('lost_half_cost','2 * (twice & 1)','0 * (twice & 1)'),
+        ('wrong_quotient_bit','remainder >= divisor.bits','remainder > divisor.bits'))
     report=dict(status='failed',source_sha256=hashlib.sha256(original).hexdigest(),faults=[])
     try:
         for name,before,after in (('baseline','',''),*faults):
@@ -48,7 +54,7 @@ def run(cxx,fixture,out):
         report['sources_preserved']=source.read_bytes()==original and test.read_bytes()==test_bytes and parser.read_bytes()==parser_bytes
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['sources_preserved']: raise ValueError('Vector mutations changed baseline sources')
-    print('actor_steering_vector_mutations=ok faults=6 sources_preserved=1 report='+str(out/'report.json'))
+    print('actor_steering_vector_mutations=ok faults=12 sources_preserved=1 report='+str(out/'report.json'))
 
 
 if __name__=='__main__':

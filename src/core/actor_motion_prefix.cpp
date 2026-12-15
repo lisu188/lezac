@@ -68,15 +68,10 @@ ActorMotionPrefixResult flyerMotion(const ActorMotionPrefixInput& input) {
         const auto distance = static_cast<int16_t>(std::abs(int{input.dx}) + std::abs(int{input.dy}));
         result.instructions += distance < 0 ? 19 : 22;
         if (distance < threshold) {
-            const auto steering = executeActorSteering(input.dx, input.dy, speed, {result.vx8, result.vy8});
+            const auto steering = executeActorSteering(input.dx, input.dy, speed);
             result.vx8 = steering.velocity.vx8;
             result.vy8 = steering.velocity.vy8;
             result.instructions += steering.instructions;
-            if (steering.runtimeError) {
-                result.outcome = ActorMotionPrefixOutcome::RuntimeError;
-                result.stopIp = 0xe2;
-                return result;
-            }
         } else {
             // 712B..714C draws X, then Y. A wrapped zero span still advances
             // the generator, but skips the three division-path instructions.

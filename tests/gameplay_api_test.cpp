@@ -1,5 +1,6 @@
 #include "gameplay/session_host.hpp"
 #include "gameplay/gran_actor_projection.hpp"
+#include "gameplay/player_contact_projection.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "gameplay/damage_lane_memory.hpp"
 #include <algorithm>
@@ -214,20 +215,7 @@ void checkMonsterContacts(const resources::AssetCatalog& assets, const char* pat
     Host host(assets);
     diagnostics::GameplayReplay replay(host.services());
     auto& state = replay.fixture();
-    state.playerCount_ = 2;
-    state.levelRestartPromoted_ = false;
-    struct Phase {
-        uint8_t slot;
-        bool dead;
-        bool pending;
-    };
-    constexpr Phase phases[]{{0, true, false}, {1, false, false}, {1, true, true}, {2, true, false}};
     constexpr uint8_t kinds[]{0, 1, 8, 9, 18, 19, 29, 30, 31, 255};
-    constexpr int16_t deltas[][4]{
-        {0, 0, 0, 0}, {9, -9, -9, 9}, {10, 0, 0, 9}, {0, -9, -10, 0},
-        {-9, 10, 10, -9}, {-32768, 0, 0, -32768}, {-32768, -32768, 10, 9},
-        {32767, 1, 0, 0}, {0, -10, 0, -9}, {1, 1, 10, -32768},
-    };
     constexpr uint8_t counters[][2]{{0, 0}, {255, 254}, {254, 255}};
     ActiveMonster monster;
     monster.x = 32767;
@@ -235,44 +223,25 @@ void checkMonsterContacts(const resources::AssetCatalog& assets, const char* pat
     monster.hotspotY = 6;
     PatternDigest digest;
     std::vector<uint8_t> bytes;
-    const auto setPosition = [&](Player& player, int dx, int dy) {
-        player.x = static_cast<float>(static_cast<int16_t>(monster.x + dx));
-        player.y = static_cast<float>(static_cast<int16_t>(monster.y + dy));
-    };
     unsigned dying = 0, wrapped = 0, both = 0;
-    for (const auto first : phases) {
-        state.lives_ = first.slot == 0 ? -1 : 2;
-        state.playerDead_ = first.dead;
-        state.pendingLifeLoss_ = first.pending;
-        for (const auto second : phases) {
-            state.lives2_ = second.slot == 0 ? -1 : 2;
-            state.player2Dead_ = second.dead;
-            state.pendingLifeLoss2_ = second.pending;
-            require(replay.originalPlayerState(1) == first.slot && replay.originalPlayerState(2) == second.slot,
-                    "Monster contact player states differ");
-            for (const auto kind : kinds) {
-                monster.kind = kind;
-                for (const auto& delta : deltas) {
-                    setPosition(state.player_, delta[0], delta[1]);
-                    setPosition(state.player2_, delta[2], delta[3]);
-                    for (const auto& before : counters) {
-                        state.pendingDamage_ = before[0];
-                        state.pendingDamage2_ = before[1];
-                        replay.queueMonsterContacts(monster);
-                        const auto a = state.pendingDamage_;
-                        const auto b = state.pendingDamage2_;
-                        dying += (first.pending && a != before[0]) + (second.pending && b != before[1]);
-                        wrapped += (a < before[0]) + (b < before[1]);
-                        both += a != before[0] && b != before[1];
-                        digest.byte(a);
-                        digest.byte(b);
-                        bytes.push_back(a);
-                        bytes.push_back(b);
-                    }
-                }
-            }
+    test::contact::forEachSite(replay, monster.x, monster.y, kinds,
+            [&](uint8_t kind, bool dying1, bool dying2) {
+        monster.kind = kind;
+        for (const auto& before : counters) {
+            state.pendingDamage_ = before[0];
+            state.pendingDamage2_ = before[1];
+            replay.queueMonsterContacts(monster);
+            const auto a = state.pendingDamage_;
+            const auto b = state.pendingDamage2_;
+            dying += (dying1 && a != before[0]) + (dying2 && b != before[1]);
+            wrapped += (a < before[0]) + (b < before[1]);
+            both += a != before[0] && b != before[1];
+            digest.byte(a);
+            digest.byte(b);
+            bytes.push_back(a);
+            bytes.push_back(b);
         }
-    }
+    });
     require(bytes.size() == 9600 && digest.value == 0x9aacd4ab53f55595ULL &&
             dying == 720 && wrapped == 480 && both == 180, "Original monster contact counters differ");
     if (path) {
@@ -283,6 +252,28 @@ void checkMonsterContacts(const resources::AssetCatalog& assets, const char* pat
     }
     std::cout << "monster_contacts=ok cases=4800 dying_hits=" << dying << " wrapped=" << wrapped
               << " both=" << both << " natural_route=0\n";
+}
+
+void checkRewardContacts(const resources::AssetCatalog& assets, const char* path) {
+    std::vector<uint8_t> bytes;
+    test::contact::projectRewards(bytes, assets);
+    PatternDigest digest;
+    for (auto v : bytes) digest.byte(v);
+    require(bytes.size() == 250880 && digest.value == 0xc30253e120cc8ec5ULL,
+            "Original reward actor projection differs");
+    // After both marker draws, the last two seeds cover all five inventory range endpoints.
+    for (const auto seed : {0x12345678u, 13899u, 7780u})
+        test::contact::projectGrants(bytes, assets, seed);
+    for (size_t i = 250880; i < bytes.size(); ++i) digest.byte(bytes[i]);
+    require(bytes.size() == 251636 && digest.value == 0xd8439a2b59711963ULL,
+            "Original reward grants differ");
+    if (path) {
+        std::ofstream output(path, std::ios::binary);
+        output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        require(static_cast<bool>(output), "Cannot write reward contact projection");
+    }
+    std::cout << "reward_contacts=ok cases=8960 banks=2 grant_pairs=42 frames=84 natural_route=0\n";
 }
 
 void checkGranActors(const resources::AssetCatalog& assets, const char* path) {
@@ -1515,6 +1506,10 @@ int main(int argc, char** argv) {
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--monster-contacts") {
         checkMonsterContacts(assets, argc == 3 ? argv[2] : nullptr);
+        return 0;
+    }
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--reward-contacts") {
+        checkRewardContacts(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--gran-actors") {

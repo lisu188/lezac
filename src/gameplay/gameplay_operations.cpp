@@ -1548,15 +1548,20 @@ std::array<int, 2> GameplayOperations::monsterDirectionalFrameRange(uint8_t kind
 uint8_t GameplayOperations::monsterHotspotY(uint8_t kind) { return kind == 1 ? 6 : 0; }
 
 bool GameplayOperations::actorTouchesPlayer(const Player& player, int ax, int ayCollide) const {
-        const auto touchesAxis = [](int playerCoordinate, int actorCoordinate) {
-            const uint16_t delta = static_cast<uint16_t>(
-                static_cast<int64_t>(playerCoordinate) - actorCoordinate);
-            const uint16_t magnitude = delta & 0x8000
-                ? static_cast<uint16_t>(0u - delta) : delta;
-            return magnitude == 0x8000 || magnitude < 10;
-        };
-        return touchesAxis(static_cast<int>(player.x), ax) &&
-               touchesAxis(static_cast<int>(player.y), ayCollide);
+        return ActorTargetDelta::between(static_cast<int>(player.x), static_cast<int>(player.y),
+                                         ax, ayCollide).touchesPlayer();
+    }
+
+void GameplayOperations::queueMonsterContacts(const ActiveMonster& monster) {
+        // 62C5..62DA and 63DE/647F exclude inanimate actors and rewards.
+        if (monster.kind == 0 || (monster.kind > 8 && monster.kind <= 29)) return;
+
+        // A dying player still has global state 1. Behavior 2 suppresses
+        // subtraction at 7F61, not the two independent 63F0/6491 increments.
+        if (originalPlayerState(1) == 1 && actorTouchesPlayer(player_, monster.x, monster.y))
+            queuePlayerDamage(1);
+        if (originalPlayerState(2) == 1 && actorTouchesPlayer(player2_, monster.x, monster.y))
+            queuePlayerDamage(2);
     }
 
 uint16_t GameplayOperations::randomRangeValue(uint16_t base, uint16_t range) {
@@ -2025,19 +2030,8 @@ void GameplayOperations::updateMonsters(float, uint64_t onlyOrder ) {
                 }
                 continue;
             }
-            // Rank 5: the player-contact test runs BEFORE the tile scan and
-            // the motion update (contact at 1000:63C6..63F0, scan from
-            // 1000:655B), i.e. from the PRE-motion position. monster.y is the
-            // collision-space y (rank 6), which carries the actor +0x14 bias
-            // the original applies at 1000:629D before both the contact test
-            // and the scan.
-            if (!playerDead_ && actorTouchesPlayer(player_, monster.x, monster.y)) {
-                queuePlayerDamage(1);
-            }
-            if (playerCount_ > 1 && !player2Dead_ &&
-                actorTouchesPlayer(player2_, monster.x, monster.y)) {
-                queuePlayerDamage(2);
-            }
+            // Test the hotspot-adjusted position before terrain and integration.
+            queueMonsterContacts(monster);
             // The level-3 behavior-4 lockstep extends the recovered edge-scan
             // path to free flyers. They use the same pre-integration scan and
             // common top/side response, but have their own bottom reflection

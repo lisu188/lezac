@@ -280,6 +280,7 @@ protected:
     std::array<int, 2> monsterDirectionalFrameRange(uint8_t kind, int16_t vx8) const;
     static uint8_t monsterHotspotY(uint8_t kind);
     bool actorTouchesPlayer(const Player& player, int ax, int ayCollide) const;
+    void queueMonsterContacts(const ActiveMonster& monster);
     uint16_t randomRangeValue(uint16_t base, uint16_t range);
     int randomInclusive(int low, int high);
     int16_t groundWalkerSpeed8(const ActiveMonster& monster) const;

@@ -237,6 +237,11 @@ if(BUILD_TESTING)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "actor_targets=ok cases=7290 differs_from_zero=3306 one_active_differences=666 supplied_stack=1 natural_route=0")
+    add_test(NAME monster_contacts_original COMMAND lezac_gameplay_api_test --monster-contacts)
+    set_tests_properties(monster_contacts_original PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+        PASS_REGULAR_EXPRESSION "monster_contacts=ok cases=4800 dying_hits=720 wrapped=480 both=180 natural_route=0")
     add_test(NAME gran_actors_original COMMAND lezac_gameplay_api_test --gran-actors)
     set_tests_properties(gran_actors_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

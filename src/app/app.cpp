@@ -29974,6 +29974,8 @@ void initSdl() {
     // ayCollide is already biased by actor+0x14, before actor integration.
     bool actorTouchesPlayer(const Player& player, int ax, int ayCollide) const { return gameplayReplay_.actorTouchesPlayer(player, ax, ayCollide); }
 
+    void queueMonsterContacts(const ActiveMonster& monster) { return gameplayReplay_.queueMonsterContacts(monster); }
+
     uint16_t randomRangeValue(uint16_t base, uint16_t range) { return gameplayReplay_.randomRangeValue(base, range); }
 
     int randomInclusive(int low, int high) { return gameplayReplay_.randomInclusive(low, high); }

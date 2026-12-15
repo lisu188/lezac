@@ -33,7 +33,6 @@ public:
     using GameplayOperations::allocateActor;
     using GameplayOperations::applyBonus;
     using GameplayOperations::applyBossSegmentLinks;
-    using GameplayOperations::applyGroundMonsterGravity;
     using GameplayOperations::applyPendingBonus;
     using GameplayOperations::applyPlayerTerrainDamage;
     using GameplayOperations::applyTileTrigger;

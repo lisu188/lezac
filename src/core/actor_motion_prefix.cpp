@@ -1,15 +1,26 @@
 #include "core/actor_motion_prefix.hpp"
-#include "core/actor_motion.hpp"
 #include "core/actor_steering_vector.hpp"
 #include "core/random.hpp"
 
-#include <bit>
+#include <algorithm>
+#include <cstddef>
 #include <cstdlib>
-#include <stdexcept>
 
 namespace lezac::core {
 
+// 1000:5B86 is shared by the player and timed-object paths. Word ABS
+// leaves -32768 negative, so it takes the stop branch too.
+int16_t actorFloorFriction(int16_t velocity) {
+    const auto magnitude = static_cast<int16_t>(std::abs(int{velocity}));
+    if (magnitude < 43) return 0;
+    return static_cast<int16_t>(velocity + (velocity < 0 ? 42 : -42));
+}
+
 namespace {
+
+uint16_t actorParameter(const std::array<uint8_t, 38>& actor, std::size_t offset) {
+    return static_cast<uint16_t>(actor[offset] | (uint16_t{actor[offset + 1]} << 8));
+}
 
 // Count the original instructions on each taken path. The counts are part
 // of the prefix contract, not host CPU time or a replacement for IRQ delivery.
@@ -35,12 +46,9 @@ void applyFlyerFloor(const ActorMotionPrefixInput& input, ActorMotionPrefixResul
 }
 
 ActorMotionPrefixResult flyerMotion(const ActorMotionPrefixInput& input) {
-    const auto parameter = [&](size_t offset) {
-        return static_cast<uint16_t>(input.actor[offset] | (uint16_t{input.actor[offset + 1]} << 8));
-    };
-    const auto period = parameter(14);
-    const auto speed = parameter(16);
-    const auto threshold = parameter(18);
+    const auto period = actorParameter(input.actor, 14);
+    const auto speed = actorParameter(input.actor, 16);
+    const auto threshold = actorParameter(input.actor, 18);
     // 70B9..70D7 stores all three words before DIV, even on a fault.
     ActorMotionPrefixResult result{
         .actor = input.actor, .x = input.x, .y = input.y, .vx8 = input.vx8, .vy8 = input.vy8,
@@ -84,110 +92,131 @@ ActorMotionPrefixResult flyerMotion(const ActorMotionPrefixInput& input) {
     return result;
 }
 
+// Both 701C and 716E add in a signed word before testing the terminal
+// speed. Only a strictly positive landing snaps Y and requests new facing.
+bool applyGroundGravity(ActorMotionPrefixResult& motion, bool bottom) {
+    auto& work = motion.instructions;
+    work += bottom ? 4 : 2;
+    if (!bottom || motion.vy8 < 0) {
+        const auto next = static_cast<int16_t>(motion.vy8 + 0x40);
+        work += next > 0x7ff ? 5 : 4;
+        motion.vy8 = std::min<int16_t>(next, 0x7ff);
+        return false;
+    }
+    work += 2;
+    if (motion.vy8 == 0) return false;
+    motion.vy8 = 0;
+    motion.y = static_cast<int16_t>(motion.y & ~7);
+    work += 5;
+    return true;
+}
+
+void applyTimedMotion(ActorMotionPrefixResult& motion, bool bottom) {
+    motion.instructions = 2;  // 7018: behavior 2.
+    applyGroundGravity(motion, bottom);
+    motion.instructions += 3;
+    if (!bottom) return;
+    motion.vx8 = actorFloorFriction(motion.vx8);
+    // PUSH/CALL, 5B86 including the successful stack check, and RET 2.
+    motion.instructions += motion.vx8 == 0 ? 27 : (motion.vx8 < 0 ? 29 : 28);
+}
+
+void setWalkerSpeed(ActorMotionPrefixResult& motion) {
+    const auto speed = actorParameter(motion.actor, 14);
+    auto& work = motion.instructions;
+    work += 2;
+    if (motion.vx8 == 0) {
+        motion.vx8 = static_cast<int16_t>(speed);
+        work += 3;
+        return;
+    }
+    // 71B3..71F7 compares a sign-extended word magnitude with an unsigned
+    // speed. At -32768 ABS is still negative, so IDIV returns +1, not -1.
+    const auto magnitude = static_cast<int16_t>(std::abs(int{motion.vx8}));
+    work += magnitude < 0 ? 13 : 15;
+    if (magnitude == speed) return;
+    const int direction = magnitude / motion.vx8;
+    motion.vx8 = static_cast<int16_t>(direction * speed);
+    motion.facingRequest = 1;
+    work += 31;  // Includes the 16-instruction long multiply at 0920:092A.
+}
+
+void applyWalkerLedges(const ActorMotionPrefixInput& input, ActorMotionPrefixResult& motion) {
+    auto& work = motion.instructions;
+    const auto gap = [&](uint8_t tile) {
+        // Outer supports include 4D..52, unlike the center test for flyers.
+        work += tile == 0 ? 4 : (tile > 0x52 ? 6 : 7);
+        return tile == 0 || tile > 0x52;
+    };
+    const bool left = gap(input.tiles.front());
+    const bool right = gap(input.tiles.back());
+    work += 6;
+    if (left || right) {
+        motion.facingRequest = 1;
+        ++work;
+    }
+    if (left && right) return;
+    // 724D restores the pre-snap coordinate even without a reversal.
+    motion.x = input.originalX;
+    const bool negative = motion.vx8 < 0;
+    work += negative ? 7 : 6;
+    if (negative ? left : right) {
+        motion.vx8 = static_cast<int16_t>(-motion.vx8);
+        work += 3;
+    }
+}
+
+void applyWalkerFacing(ActorMotionPrefixResult& motion, std::span<const uint8_t, 512> animation) {
+    auto& work = motion.instructions;
+    work += motion.facingRequest ? 2 : 3;
+    if (!motion.facingRequest) return;
+    const bool negative = motion.vx8 < 0;
+    work += negative ? 2 : 4;
+    if (motion.vx8 == 0) return;
+    // 728C/72E0 use the physical selector, including 0 and 255. The
+    // visible latch and the animation delay are not part of this write.
+    auto& actor = motion.actor;
+    const auto index = 2u * actor[negative ? 3 : 4];
+    actor[23] = animation[index];
+    actor[24] = animation[index + 1];
+    actor[22] = actor[23];
+    work += negative ? 26 : 25;
+}
+
+void applyWalkerMotion(const ActorMotionPrefixInput& input, std::span<const uint8_t, 512> animation,
+                       ActorMotionPrefixResult& motion) {
+    const bool bottom = input.edges[1] != 0;
+    const bool left = input.edges[2] != 0;
+    motion.facingRequest = left || input.edges[3];
+    motion.instructions = 7 + (left ? 2 : 4) + (motion.facingRequest ? 2 : 3);
+    if (applyGroundGravity(motion, bottom)) {
+        motion.facingRequest = 1;
+        ++motion.instructions;
+    }
+    motion.instructions += bottom ? 2 : 3;
+    if (bottom) {
+        setWalkerSpeed(motion);
+        applyWalkerLedges(input, motion);
+    }
+    applyWalkerFacing(motion, animation);
+}
+
 } // namespace
 
 ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
-        std::span<const uint8_t,512> animationBytes) {
-    if (input.actor[21] == 4) return flyerMotion(input);
-    return interpretActorMotionPrefix(input, animationBytes);
-}
+        std::span<const uint8_t, 512> animationBytes) {
+    const auto behavior = input.actor[21];
+    if (behavior == 4) return flyerMotion(input);
 
-ActorMotionPrefixResult interpretActorMotionPrefix(const ActorMotionPrefixInput& input,
-        std::span<const uint8_t,512> animationBytes) {
-    constexpr uint16_t game=0x1000,data=0x1aa2,stackSegment=0x7000,actorSegment=0x5000;
-    constexpr uint16_t bp=0x3fdc,sp=bp-58,actorOffset=0x1bd4;
-    std::array<uint8_t,4096> stack{};
-    auto actor=input.actor;
-    auto shared=input.shared;
-    auto randomSeed=input.randomSeed;
-    constexpr std::array<uint16_t,3> sharedOffsets{0xc1e8,0x2072,0x2074};
-    const auto byte=[&](uint16_t segment,uint16_t offset) -> uint8_t {
-        if (segment==stackSegment && offset>=0x3000 && offset<0x4000) return stack[offset-0x3000u];
-        if (segment==actorSegment && offset>=actorOffset && offset<actorOffset+actor.size())
-            return actor[offset-actorOffset];
-        if (segment==static_cast<uint16_t>(game+0x920) && (offset==0x142d || offset==0x142e))
-            return offset==0x142d ? uint8_t{5} : uint8_t{0x84};
-        if (segment==data) {
-            if (offset==0x1afa || offset==0x1afb) return offset==0x1afa ? uint8_t{0} : uint8_t{2};
-            if (offset>=0x1afe && offset<0x1b02)
-                return static_cast<uint8_t>(randomSeed>>((offset-0x1afeu)*8u));
-            if (offset>=0x2054 && offset<0x2058) return input.tiles[offset-0x2054u];
-            if (offset==0x78c2 || offset==0x78c3)
-                return static_cast<uint8_t>(input.tick>>((offset-0x78c2u)*8u));
-            if (offset>=0x58 && offset<0x258) return animationBytes[offset-0x58u];
-            for (size_t i=0;i<shared.size();++i)
-                if (offset==sharedOffsets[i] || offset==sharedOffsets[i]+1u)
-                    return static_cast<uint8_t>(shared[i]>>((offset-sharedOffsets[i])*8u));
-        }
-        throw std::domain_error("Actor motion prefix read left owned inputs/stack");
+    // Every other selector reaches 732C by way of the three dispatch tests.
+    ActorMotionPrefixResult result{
+        .actor = input.actor, .x = input.x, .y = input.y, .vx8 = input.vx8, .vy8 = input.vy8,
+        .shared = input.shared, .randomSeed = input.randomSeed, .facingRequest = input.facingRequest,
+        .stopIp = 0x732c, .instructions = 8,
     };
-    const auto word=[&](uint16_t segment,uint16_t offset) {
-        return static_cast<uint16_t>(byte(segment,offset)|(uint16_t{byte(segment,static_cast<uint16_t>(offset+1u))}<<8));
-    };
-    const auto writeByte=[&](uint16_t segment,uint16_t offset,uint8_t value) {
-        if (segment==stackSegment && offset>=0x3000 && offset<0x4000) {
-            stack[offset-0x3000u]=value;return;
-        }
-        if (segment==actorSegment && offset>=actorOffset && offset<actorOffset+actor.size()) {
-            actor[offset-actorOffset]=value;return;
-        }
-        if (segment==data) {
-            if (offset>=0x1afe && offset<0x1b02) {
-                const auto shift=(offset-0x1afeu)*8u;
-                randomSeed=(randomSeed&~(uint32_t{255}<<shift))|(uint32_t{value}<<shift);return;
-            }
-            for (size_t i=0;i<shared.size();++i) {
-                if (offset==sharedOffsets[i] || offset==sharedOffsets[i]+1u) {
-                    const auto shift=(offset-sharedOffsets[i])*8u;
-                    shared[i]=static_cast<uint16_t>((shared[i]&~(255u<<shift))|(uint32_t{value}<<shift));return;
-                }
-            }
-        }
-        throw std::domain_error("Actor motion prefix write left owned outputs/stack");
-    };
-    const auto writeWord=[&](uint16_t segment,uint16_t offset,uint16_t value) {
-        writeByte(segment,offset,static_cast<uint8_t>(value));
-        writeByte(segment,static_cast<uint16_t>(offset+1u),static_cast<uint8_t>(value>>8));
-    };
-    const TimerIrqBus bus{
-        byte,word,
-        [&](uint16_t s,uint16_t o) { return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16); },
-        writeByte,writeWord,
-        [&](uint16_t s,uint16_t o,uint32_t value) {
-            writeWord(s,o,static_cast<uint16_t>(value));writeWord(s,static_cast<uint16_t>(o+2u),static_cast<uint16_t>(value>>16));
-        },
-        [](uint16_t) -> uint8_t { throw std::domain_error("Actor motion prefix attempted hardware input"); },
-        [](uint16_t,uint8_t) { throw std::domain_error("Actor motion prefix attempted hardware output"); }
-    };
-    const auto store=[&](int offset,uint16_t value) { writeWord(stackSegment,static_cast<uint16_t>(bp+offset),value); };
-    store(4,actorOffset);store(6,actorSegment);
-    store(-4,static_cast<uint16_t>(input.dx));store(-6,static_cast<uint16_t>(input.dy));
-    store(-12,static_cast<uint16_t>(input.vx8));store(-14,static_cast<uint16_t>(input.vy8));
-    store(-48,static_cast<uint16_t>(input.originalX));store(-44,static_cast<uint16_t>(input.x));
-    store(-46,static_cast<uint16_t>(input.y));
-    for (auto [offset,value] : std::array<std::array<int,2>,7>{{
-            {{-34,input.edges[0]}},{{-33,input.edges[1]}},{{-35,input.edges[2]}},{{-36,input.edges[3]}},
-            {{-15,actor[0]}},{{-49,actor[21]}},{{-32,input.facingRequest}}}})
-        writeByte(stackSegment,static_cast<uint16_t>(bp+offset),static_cast<uint8_t>(value));
-    DosGetTimeRegisters r{};r.cs=game;r.ds=data;r.ss=stackSegment;r.sp=sp;r.bp=bp;r.ip=0x7018;r.ax=actor[21];
-    ActorMotionOperation operation(r,game,0);
-    while (!operation.finished() && !(operation.registers().cs==game && operation.registers().ip==0x732c)) {
-        if (operation.snapshot().cpu.dispatchedInstructions>=65536 ||
-            operation.advance(1,bus,[](uint16_t n) { return n; })!=1)
-            throw std::domain_error("Actor motion prefix exceeded execution reserve");
-    }
-    const auto end=operation.registers();
-    ActorMotionPrefixOutcome outcome=ActorMotionPrefixOutcome::Terrain;
-    if (operation.finished()) {
-        if (operation.snapshot().outcome==ActorMotionOutcome::DivideError) outcome=ActorMotionPrefixOutcome::DivideError;
-        else if (operation.snapshot().outcome==ActorMotionOutcome::RuntimeError) outcome=ActorMotionPrefixOutcome::RuntimeError;
-        else throw std::domain_error("Actor motion prefix reached an unexpected handoff");
-    } else if (end.bp!=bp || end.sp!=sp) {
-        throw std::domain_error("Actor motion prefix did not restore its live caller stack");
-    }
-    const auto local=[&](int offset) { return std::bit_cast<int16_t>(word(stackSegment,static_cast<uint16_t>(bp+offset))); };
-    return {actor,local(-44),local(-46),local(-12),local(-14),shared,randomSeed,
-        byte(stackSegment,bp-32),outcome,end.ip,operation.snapshot().cpu.dispatchedInstructions};
+    if (behavior == 2) applyTimedMotion(result, input.edges[1] != 0);
+    if (behavior == 3) applyWalkerMotion(input, animationBytes, result);
+    return result;
 }
 
 } // namespace lezac::core

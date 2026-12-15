@@ -32,14 +32,11 @@ struct ActorMotionPrefixResult {
     bool operator==(const ActorMotionPrefixResult&) const = default;
 };
 
-// Behavior 4 runs native floor, clock and steering decisions. Other behaviors
-// use the instruction path. The caller owns target selection, terrain contact,
-// integration and IRQ delivery. Animation bytes are a live view of DS:0058..0257.
-ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
-    std::span<const uint8_t,512> animationBytes);
+int16_t actorFloorFriction(int16_t velocity);
 
-// Retain the full instruction path for differential tests, including behavior 4.
-ActorMotionPrefixResult interpretActorMotionPrefix(const ActorMotionPrefixInput& input,
+// Native 7018..732C behavior dispatch. The caller owns target selection,
+// terrain contact, integration and IRQ delivery. Animation bytes view DS:0058..0257.
+ActorMotionPrefixResult actorMotionPrefix(const ActorMotionPrefixInput& input,
     std::span<const uint8_t,512> animationBytes);
 
 } // namespace lezac::core

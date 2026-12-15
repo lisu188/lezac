@@ -121,6 +121,34 @@ inline void projectRewards(std::vector<uint8_t>& bytes, const resources::AssetCa
         throw std::runtime_error("Reward contact coverage differs");
 }
 
+inline void prepareRewardPlayers(diagnostics::GameplayReplay& replay, unsigned deaths, unsigned touching) {
+    replay.uiActions().prepareNewGame(2);
+    replay.resetLevel(0);
+    auto& state = replay.fixture();
+    std::ranges::fill(state.level_.tiles, 0);
+    std::ranges::fill(state.level_.wordLayer, 0);
+    state.player_.x = (touching & 1u) ? 80.0f : 128.0f;
+    state.player2_.x = (touching & 2u) ? 80.0f : 128.0f;
+    state.player_.y = state.player2_.y = 80;
+    if (deaths & 1u)
+        replay.beginPlayerDeath(state.player_, state.energy_, state.lives_, state.playerDead_,
+                                state.reentryTimer_, 1);
+    if (deaths & 2u)
+        replay.beginPlayerDeath(state.player2_, state.energy2_, state.lives2_, state.player2Dead_,
+                                state.reentryTimer2_, 2);
+    state.energy_ = state.energy2_ = 40;
+}
+
+inline void appendGrants(std::vector<uint8_t>& bytes, const GameplayFixture& state) {
+    const auto collect = [&](uint32_t score, int energy, const BombInventory& inventory) {
+        appendDword(bytes, score);
+        bytes.push_back(static_cast<uint8_t>(energy));
+        for (int count : inventory.counts) bytes.push_back(static_cast<uint8_t>(count));
+    };
+    collect(state.score_, state.energy_, state.bombInventory_);
+    collect(state.score2_, state.energy2_, state.bombInventory2_);
+}
+
 // Run two actual update passes, with a different player dying in each half.
 // The dying slot can trigger the marker but never receives the grant.
 inline void projectGrants(std::vector<uint8_t>& bytes, const resources::AssetCatalog& assets,
@@ -129,39 +157,77 @@ inline void projectGrants(std::vector<uint8_t>& bytes, const resources::AssetCat
         for (int bonus = 0; bonus < 7; ++bonus) {
             Host host(assets);
             diagnostics::GameplayReplay replay(host.services());
-            replay.uiActions().prepareNewGame(2);
-            replay.resetLevel(0);
+            prepareRewardPlayers(replay, 1u << dying, 3u);
             auto& state = replay.fixture();
-            state.player_.x = state.player_.y = state.player2_.x = state.player2_.y = 80;
-            std::ranges::fill(state.level_.tiles, 0);
-            std::ranges::fill(state.level_.wordLayer, 0);
-            if (dying == 0) {
-                replay.beginPlayerDeath(state.player_, state.energy_, state.lives_, state.playerDead_,
-                                        state.reentryTimer_, 1);
-            } else {
-                replay.beginPlayerDeath(state.player2_, state.energy2_, state.lives2_, state.player2Dead_,
-                                        state.reentryTimer2_, 2);
-            }
             spawnReward(replay, static_cast<BonusType>(bonus));
-            state.energy_ = state.energy2_ = 40;
             state.randomSeed_ = seed;
             replay.updateWithControls({}, 0);
             if (state.pendingBonuses_[dying] != bonus + 1 || !state.bonusDrops_.empty() ||
                 state.transientActors_.size() != 1 || state.transientActors_.front().kind != 11)
                 throw std::runtime_error("Dying reward did not make a single marker");
-            const auto collect = [&](uint32_t score, int energy, const BombInventory& inventory) {
-                appendDword(bytes, score);
-                bytes.push_back(static_cast<uint8_t>(energy));
-                for (int count : inventory.counts) bytes.push_back(static_cast<uint8_t>(count));
-            };
-            collect(state.score_, state.energy_, state.bombInventory_);
-            collect(state.score2_, state.energy2_, state.bombInventory2_);
+            appendGrants(bytes, state);
             replay.updateWithControls({}, 0);
             const auto marker = static_cast<uint8_t>(dying + 1);
             if (state.pendingBonuses_[0] || state.pendingBonuses_[1] || replay.scoreForPlayer(marker) != 0)
                 throw std::runtime_error("Dying reward survived into the next frame");
         }
     }
+}
+
+// One or two overlapping rewards, then a second update with no new actors.
+inline void projectRewardFrames(std::vector<uint8_t>& bytes, const resources::AssetCatalog& assets,
+                                unsigned count, unsigned deaths, unsigned touching, unsigned bonus) {
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    prepareRewardPlayers(replay, deaths, touching);
+    auto& state = replay.fixture();
+    for (unsigned slot = 0; slot < count; ++slot)
+        spawnReward(replay, static_cast<BonusType>((bonus + slot) % 7));
+    state.pendingBonuses_ = {7, 6};
+    state.logicTick_ = 48;
+    state.randomSeed_ = 0x12345678;
+    const auto latches = [&] {
+        for (const auto pending : state.pendingBonuses_) bytes.push_back(pending);
+    };
+    host.present = latches;
+    host.actorPass = latches;
+    for (int update = 0; update < 2; ++update) {
+        replay.updateWithControls({}, 0);
+        latches();
+        appendDword(bytes, state.randomSeed_);
+        appendGrants(bytes, state);
+    }
+}
+
+inline void checkReentryReset(const resources::AssetCatalog& assets) {
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    prepareRewardPlayers(replay, 0, 0);
+    auto& state = replay.fixture();
+    state.playerDead_ = true;
+    state.reentryTimer_ = 10;
+    state.reentryGate_ = true;
+    constexpr std::array<uint8_t, 2> prior{7, 6};
+    state.pendingBonuses_ = prior;
+    host.ui.setMenu(true);
+    replay.updateWithControls({}, 0);
+    if (state.pendingBonuses_ != prior)
+        throw std::runtime_error("Menu unexpectedly reset a reward");
+    host.ui.setMenu(false);
+    bool presented = false;
+    bool reentered = false;
+    host.present = [&] { presented = state.pendingBonuses_ == prior; };
+    host.health = [&](uint8_t marker, uint8_t energy) {
+        if (marker == 1 && energy == 100) {
+            if (!presented || state.pendingBonuses_[0] || state.pendingBonuses_[1])
+                throw std::runtime_error("Reward reset must follow display and precede reentry");
+            reentered = true;
+        }
+    };
+    FrameControls controls{};
+    controls.p1Reenter = true;
+    replay.updateWithControls(controls, 0);
+    if (!reentered || state.playerDead_) throw std::runtime_error("Missing reward reentry observation");
 }
 
 } // namespace lezac::gameplay::test::contact

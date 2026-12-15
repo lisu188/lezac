@@ -702,6 +702,9 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         }
         prepareHudObjectives();
         if (gameplayPresentation_) gameplayPresentation_();
+        // 7A61/7A66 clear the previous frame's pickups after display and
+        // before spawning or reentry. Granting a pickup does not clear it.
+        pendingBonuses_.fill(0);
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
         // expires later this frame still occupies its slot during spawning.
         updateMonsterSpawners();
@@ -732,7 +735,6 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         // 1000:7ECB..7EE8 dispatches non-player actors before the players
         // at 7F4E..7F5B. Both precede flame/debris 805D and collapse 8067.
         updateBossLinks();
-        pendingBonuses_.fill(0);
         updateOrderedActors(dt);
         if (debugActorPassObserver_) debugActorPassObserver_();
         if (updateSharedReentryFallback()) return;
@@ -3205,10 +3207,9 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
 
 void GameplayOperations::applyPendingBonus(const Player& collector, int& energy,
                            BombInventory& inventory, uint8_t playerIndex) {
-        auto& pending = pendingBonuses_.at(playerIndex - 1);
+        const auto pending = pendingBonuses_.at(playerIndex - 1);
         if (!pending) return;
         const auto type = static_cast<BonusType>(pending - 1);
-        pending = 0;
         applyBonus(type, collector, energy, inventory, playerIndex);
         requestSoundCursor(kBonusPickupSoundCursor, kBonusPickupSoundPriority);
     }

@@ -48,6 +48,67 @@ See [earned victory](natural_final_score.md) for the independent Level 7
 campaign comparison. These tests do not establish cycle-exact timing,
 rapid multi-key delivery, record-prompt animation or whole-game parity.
 
+## Interactive return through 77C2
+
+Escape calls `1B14` at `82BB`; `82BE` jumps to `77C2` after the end
+page and any record prompts return. The menu call goes through `2361`.
+Without the victory flag at `2393`, `23A8` starts the full title sequence:
+64 fade steps, then the localized caption and the next choice wait.
+The final acknowledgement does not double as a title skip or a new game.
+This is distinct from the settled [controller fixtures](end_run_record_flow.md).
+
+A separate instrumented session used the original assets including the
+shipped RECS.DAT, silent DOSBox (normal core, 6000 fixed cycles, no scaler)
+and the menu observer at `1611` and `0480`. It read the natural startup
+seed `992018743` and 81 ms character delay. No score, clock or seed was set.
+Select a game, wait for the full Level 1 caption, press Return, then Escape
+after the first gameplay updates. The three visits in order were:
+
+| Language / players | After intro pattern | Before Escape | After end pattern | End acknowledgement |
+| --- | ---: | ---: | ---: | --- |
+| Italian / 1 | 3372974543 | 4256001801 | 2790343009 | Return |
+| English / 2 after L | 2858571961 | 3061158723 | 466934363 | Escape |
+| English / 1 | 2396737139 | 3036544205 | 3093098149 | 1 |
+
+The last visit used Escape on Game Over step 5 and Return on score heading
+step 6. Nine and ten subsequent writes had zero delay. The extra 1 at the
+wait returned to the title. No original save changed. The capture gates were
+restored and the owned process exited. Private manifest and compressed
+DS/RGB archive SHA-256:
+`348eb0f7f328c3c2affd7c74b323e5a327df86e3b9ac0396c7e4a0049a4eceb3`,
+`c077ca218c759085373851c27e842f432537ac076ebb9772b3bfd2e74c8c3a9d`.
+
+`game_over_return_original` compares 12 ordered full RGB streams across one
+GameSession and clock wrap: 84 Level 1 caption samples, 79 Game Over samples,
+192 fade steps and 471 title samples, including the blocking waits. It starts
+from one observed seed, checks the 8 + 390 + 8 draws on each visit and
+does not reset the RNG between visits. A separate unskipped render comparison
+checked the 19 instantaneous writes. The replay omits the intervening live
+gameplay ticks; the original states at the sampled boundaries match without
+them. This is presentation evidence, not proof of gameplay or wall-clock
+alignment. Record saves and the victory information pages have separate tests.
+
+## Return after the last prompt
+
+A supplementary silent DOSBox session used the same route in Italian with
+one player and the isolated `record_entry_negative-cutoff-fixture.dat`
+(SHA-256 `514b9b0d2e2472a4e6988c1921e55a3ccf9d021d94f4ac078224654e5ce3fa4b`)
+instead of the shipped record table. Both zero scores qualify. At the
+first field enter Escape, 1, A, Space, B, Backspace, C, Return. At the
+second enter Z, Return. The original resumed at fade factor 0 after the
+second commit, not between prompts. The executable and original RECS.DAT
+in the checkout did not change.
+
+An independent GameSession replay from the observed startup seed `238813702`
+matched the 483 sampled frames (32 intro, 36 ending, 192 prompts and edits,
+64 fade and 159 title) and both 92-byte saves. It uses the same presentation
+boundaries and gameplay limitation as above. The existing `record_prompt_original`
+regression additionally checks the title clock after its second save; the
+483-image run was a private cross-check, not an extra permanent fixture.
+Private manifest and compressed DS/RGB archive SHA-256:
+`247987be3937021bbc424562012bdee153639517684b0910f32a1135837c2054`,
+`9718a2c613d67fa6cb271ac8aa16b2f00d35c47a75bd51d2d50cd70b22ff26c7`.
+
 ## SHA-256 identities
 
 - Original: `7579255148c2cb540b26f70dc8181c50b218b6808d8fa5208c832391bafa53ec`

@@ -56,6 +56,12 @@ void UiController::finishEndRun(const UiActions& actions) {
         return;
     }
     actions.clearScores();
+    // After 1D42 the caller jumps through 77C2 to the 23A8 title fade.
+    // Controller-only fixtures have no presentation clock and stay settled.
+    if (actions.menuClock) {
+        beginMainMenu(actions.menuClock());
+        return;
+    }
     state_.page = MenuPage::Main;
     state_.mainMenu = {true, state_.mainMenu.startedAt, 0, true};
 }

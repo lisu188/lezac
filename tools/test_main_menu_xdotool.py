@@ -207,6 +207,9 @@ def main():
                 for _ in range(3):
                     key("Return")
                     time.sleep(.2)
+                # 77C2 starts the title again. Observe its typing before skipping it.
+                wait_frame(["italian-line0-step02", "italian-line0-step06", "italian-line0-step30"], 5)
+                key("space")
                 _, frame = wait_frame(["italian-full"], 3)
                 capture(name + "-game-return-menu", frame)
                 time.sleep(.15)

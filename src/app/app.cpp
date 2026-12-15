@@ -1996,8 +1996,7 @@ public:
                 reentryTimer_ = le16(p, 16);
                 syncPlayerVelocityMirror(player_);
             }
-            const auto playerAnimation = playerDead_ ? std::array<uint8_t, 7>{state2Visual_.current, state2Visual_.first,
-                state2Visual_.last, state2Visual_.counter, state2Visual_.delay, state2Visual_.mode, static_cast<uint8_t>(state2Visual_.step)} : player_.animation.packed();
+            const auto playerAnimation = (playerDead_ ? state2Visual_.animation : player_.animation).packed();
             if (p[0] || p[1] || (p[21] != 0 && p[21] != 2) || playerDead_ != (p[21] == 2) ||
                 fields.at("player_state") != (playerDead_ && !pendingLifeLoss_ ? "2" : "1") ||
                 energy_ != p[36] || static_cast<uint16_t>(reentryTimer_) != le16(p, 16))
@@ -2150,8 +2149,7 @@ public:
                 le16(visual, 0) != static_cast<int>(player_.x) || le16(visual, 2) != static_cast<int>(player_.y) ||
                 spriteIndex(std::vector<uint8_t>(visual.begin(), visual.begin() + 8)) != player_.spriteIndex)
                 fail("boundary player " + std::string(phase));
-            const std::array<uint8_t, 7> deathAnimation{state2Visual_.current, state2Visual_.first, state2Visual_.last,
-                state2Visual_.counter, state2Visual_.delay, state2Visual_.mode, static_cast<uint8_t>(state2Visual_.step)};
+            const auto deathAnimation = state2Visual_.animation.packed();
             if (animation(p, 22).packed() != deathAnimation || animation(p, 29).packed() != player_.animationBackup.packed()) fail("boundary animation");
             ++boundaryCounts[phase];
             if (std::string(phase) == "intro_wait" && !outDir.empty()) {
@@ -4948,7 +4946,7 @@ public:
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
         if (!playerDead_ || !state2Visual_.active ||
-            state2Visual_.current != kState2VisualStartFrame ||
+            state2Visual_.animation.current != kState2VisualStartFrame ||
             deathStateTimer_ != kDeathStateTicks) {
             throw std::runtime_error("death visual autoplayer did not seed state-2 cursor");
         }
@@ -4980,7 +4978,7 @@ public:
 
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (state2Visual_.current != static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
+        if (state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
             deathStateTimer_ != kDeathStateTicks - 1) {
             throw std::runtime_error("death visual cursor did not advance on first tick");
         }
@@ -5000,7 +4998,7 @@ public:
         for (int i = 0; i < kState2VisualDelay + 1; ++i) {
             updateWithControls(idle, 1.0f / 60.0f);
         }
-        if (state2Visual_.current != static_cast<uint8_t>(kState2VisualStartFrame + 2)) {
+        if (state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 2)) {
             throw std::runtime_error("death visual cursor did not reach the third frame");
         }
         FrameInspection tick5Frame =
@@ -6575,7 +6573,7 @@ public:
         State2VisualRow row4a = visualRowFor(kState2VisualStartFrame);
         if (playerDead_ || !player2Dead_ || state2Effect_.active ||
             !state2Visual2_.active ||
-            state2Visual2_.current != kState2VisualStartFrame ||
+            state2Visual2_.animation.current != kState2VisualStartFrame ||
             !effectMatches(state2Effect2_, player2_, kState2VisualStartFrame,
                            row4a)) {
             throw std::runtime_error("player 2 death visual effect entry mismatch");
@@ -6597,7 +6595,7 @@ public:
         State2VisualRow row4b =
             visualRowFor(static_cast<uint8_t>(kState2VisualStartFrame + 1));
         if (!player2Dead_ || deathStateTimer2_ != kDeathStateTicks - 1 ||
-            state2Visual2_.current !=
+            state2Visual2_.animation.current !=
                 static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
             !effectMatches(state2Effect2_, player2_,
                            static_cast<uint8_t>(kState2VisualStartFrame + 1),
@@ -11153,12 +11151,8 @@ public:
             drawOffsetSequence << static_cast<int>(row.row0) << ','
                                << static_cast<int>(row.row1);
 
-            state2Visual_.current = frame;
-            state2Visual_.first = kState2VisualStartFrame;
-            state2Visual_.last = kState2VisualEndFrame;
-            state2Visual_.counter = kState2VisualDelay;
-            state2Visual_.delay = kState2VisualDelay;
-            state2Visual_.active = true;
+            state2Visual_ = {.active = true};
+            state2Visual_.animation.current = frame;
             refreshState2EffectEntry(player_, state2Visual_, state2Effect_);
             std::string frameSuffix = bareHex2(frame);
             preview.currentFile = "state2_game_current_" + frameSuffix + ".ppm";
@@ -15703,7 +15697,8 @@ public:
                 pendingLifeLossFor(static_cast<uint8_t>(marker)) = dying;
                 deathStateTimerFor(static_cast<uint8_t>(marker)) = dying ? timer : 0;
                 auto& cursor = state2VisualCursorFor(static_cast<uint8_t>(marker));
-                cursor = {before[22], before[23], before[24], before[25], before[26], before[27], static_cast<int8_t>(before[28]), true};
+                cursor = {{before[22], before[23], before[24], before[25], before[26], before[27],
+                           static_cast<int8_t>(before[28])}, true};
                 for (size_t i = 0; i < 4; ++i) supply.counts[i] = inventory[i];
                 reentryGate_ = gate != 0;
                 FrameControls controls; controls.p1Reenter = controls.p2Reenter = fire != 0;
@@ -15715,7 +15710,7 @@ public:
                 putWord(actual, 14, player.dropTicks); putWord(actual, 16, static_cast<uint16_t>(countdown));
                 const bool dead = marker == 1 ? playerDead_ : player2Dead_;
                 actual[21] = dead ? 2 : static_cast<uint8_t>(marker - 1); actual[36] = static_cast<uint8_t>(energy);
-                const auto activeAnimation = dead ? ActorAnimation{cursor.current, cursor.first, cursor.last, cursor.counter, cursor.delay, cursor.mode, cursor.step}.packed() : player.animation.packed();
+                const auto activeAnimation = (dead ? cursor.animation : player.animation).packed();
                 std::copy(activeAnimation.begin(), activeAnimation.end(), actual.begin() + 22);
                 const auto backup = player.animationBackup.packed(); std::copy(backup.begin(), backup.end(), actual.begin() + 29);
                 auto actualVisual = visual;
@@ -24700,10 +24695,7 @@ public:
                             fail("player motion/energy/death actual=" + std::to_string(player_.x) + "," +
                                 std::to_string(player_.y) + " hp=" + std::to_string(energy_) +
                                 " timer=" + std::to_string(deathStateTimer_));
-                        const auto animation = playerDead_ ? std::array<uint8_t, 7>{
-                            state2Visual_.current, state2Visual_.first, state2Visual_.last,
-                            state2Visual_.counter, state2Visual_.delay, state2Visual_.mode,
-                            static_cast<uint8_t>(state2Visual_.step)} : player_.animation.packed();
+                        const auto animation = (playerDead_ ? state2Visual_.animation : player_.animation).packed();
                         if (!std::equal(animation.begin(), animation.end(), playerRaw.begin() + 0x16) ||
                             player_.idleTicks != playerRaw[2]) fail("player animation");
                         const auto flags = bytes(tick.at("player_flags"), 14);
@@ -26028,7 +26020,7 @@ public:
             const auto& death = actorSlots_.playerRecord(index);
             const auto& cursor = state2VisualCursorFor(marker);
             require(death[21] == 2 && le16(death, 16) == kDeathStateTicks && death[36] == 100 &&
-                death[22] == cursor.current && death[25] == cursor.counter, "death record is missing");
+                death[22] == cursor.animation.current && death[25] == cursor.animation.counter, "death record is missing");
             updateReentry(player, energy, lives, dead, timer, marker, false);
             require(le16(actorSlots_.playerRecord(index), 16) == kDeathStateTicks - 1,
                 "waiting countdown did not write its record");
@@ -29122,10 +29114,8 @@ private:
             const bool second = index == 2;
             const auto& inventory = second ? bombInventory2_ : bombInventory_;
             const auto& cursor = second ? state2Visual2_ : state2Visual_;
-            const auto effectiveAnimation = (second ? player2Dead_ : playerDead_)
-                ? numbers({cursor.current, cursor.first, cursor.last, cursor.counter,
-                           cursor.delay, cursor.mode, cursor.step})
-                : animation(p.animation);
+            const auto effectiveAnimation = animation((second ? player2Dead_ : playerDead_)
+                ? cursor.animation : p.animation);
             return trace::object({{"x", std::to_string(p.x)}, {"y", std::to_string(p.y)},
                 {"vx8", std::to_string(p.vx8)}, {"vy8", std::to_string(p.vy8)},
                 {"frac_x", std::to_string(p.fracX)}, {"frac_y", std::to_string(p.fracY)},

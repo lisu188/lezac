@@ -13,6 +13,7 @@ import unittest
 
 import level1_fidelity as fidelity
 import level1_original as original
+from natural_explosion_playback import sprite_indices
 from natural_route_window import check_raster_work
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,12 +50,14 @@ class OwnedScoutTests(unittest.TestCase):
     def test_original_two_player_fire_stress_window(self):
         self.check_original_window("two_player_fire_stress", 4, 604,
             fixture_sha256="3f286b06b12670110a167ceeafc08dea356e68bf3bbbfe23fdc6fafcf3500352",
-            contact_sha256="f9ab8e57cb15e229e4aa33d22f1ad37127b4721a5d590d7623650438c0ad8d76")
+            contact_sha256="f9ab8e57cb15e229e4aa33d22f1ad37127b4721a5d590d7623650438c0ad8d76",
+            lifecycle_sha256="43b755cb6296403ceb0b3ff00137991a07210200c6674c2f9e7a94b03d4cc125")
 
     def test_original_two_player_reentry_window(self):
         points = self.check_original_window("two_player_reentry", 604, 1204,
             fixture_sha256="e2d5562294d6d131d452a601df8a802b3fe8cf926292e6087a1c8a4db84bcca9",
-            contact_sha256="b885d3a32bdf62d44471e0aa8a47e9988c4c244939decec09ca8a32fe91e77a7")
+            contact_sha256="b885d3a32bdf62d44471e0aa8a47e9988c4c244939decec09ca8a32fe91e77a7",
+            lifecycle_sha256="a46928c11da395c924451349b28b21d322836959a07c92cc9e5fc27477e899df")
         # Tick 703 is fatal. A dying player is still in global state 1:
         # the next five contacts register, but the refilled health stays at 100.
         for tick in range(704, 710):
@@ -66,7 +69,8 @@ class OwnedScoutTests(unittest.TestCase):
     def test_original_two_player_second_reentry_window(self):
         points = self.check_original_window("two_player_second_reentry", 1204, 1804,
             fixture_sha256="db209007ec54a3f442c127795cc3290e2d286d7783dfdc20b6202956534fbcfe",
-            contact_sha256="0d1927e8cd511291d1e6087897563e3567ca2e3956b3ae68ebb52a5f20685b47")
+            contact_sha256="0d1927e8cd511291d1e6087897563e3567ca2e3956b3ae68ebb52a5f20685b47",
+            lifecycle_sha256="96c05f403f5512cf39c1d1dbc1fc290e895ddbfcf5787d64abbf36199796a664")
         def players(tick):
             return points[tick, "post_update"][0]["state"]["players"]
         self.assertEqual(players(1253)[1]["health"][:3], [100, 1, 1])
@@ -84,6 +88,7 @@ class OwnedScoutTests(unittest.TestCase):
         points = self.check_original_window("two_player_empty_selection", 4, 604,
             fixture_sha256="ad67477afe676af5725fa992cbde248b8adf51fe0368c8d45ea70c1d020aa34d",
             contact_sha256="fc4288d3ff0a37765d3b9b547b15e400444ed10fe9e916106f6bf568adf23615",
+            lifecycle_sha256="86777c03ff826e09654c0befeeddda650e2a667aabe62318df702344b659c816",
             check_fire=True)
 
         def inventories(tick, phase):
@@ -101,7 +106,36 @@ class OwnedScoutTests(unittest.TestCase):
             self.assertEqual([p["waiting"][3] for p in players], [1, 0], tick)
         self.assertEqual(inventories(203, "post_update")[0], [200, 20, 0, 0, 0])
 
-    def check_original_window(self, name, first, last, *, fixture_sha256, contact_sha256, check_fire=False):
+    def check_player_records(self, players, payload, indices, at):
+        # Both 38-byte records precede the nonplayer slots. The active animation,
+        # reel value and physical bytes already have independent DOS hash checks.
+        self.assertEqual(len(players), 2, at)
+        states, fire = [], []
+        for i, player in enumerate(players):
+            context = f"{at} player {i + 1}"
+            raw = payload[i * 38:(i + 1) * 38]
+            countdown, death_ticks, pending, latch = player["waiting"]
+            dead = player["health"][2]
+            self.assertEqual(dead, int(raw[21] == 2), context)
+            self.assertIn(pending, (0, 1), context)
+            self.assertLessEqual(pending, dead, context)
+            self.assertGreaterEqual(player["health"][1], 0, context)  # No eliminations in these windows.
+            states.append(2 if dead and not pending else 1)
+            fire.append(latch)
+            # The wait word keeps decrementing past zero. Reentry preserves it.
+            self.assertEqual(countdown, struct.unpack_from("<H", raw, 16)[0], context)
+            self.assertEqual(death_ticks, countdown if pending else 0, context)
+            self.assertEqual(player["score"], player["hud_score"][0], context)
+            self.assertEqual(player["animation_backup"], list(struct.unpack_from("<6Bb", raw, 29)), context)
+            visual = 38 + 1178 + raw[1] * 8
+            descriptor = payload[visual + 4:visual + 8]
+            self.assertIn(descriptor, indices, context)
+            self.assertEqual(player["sprite"][:4],
+                             [indices[descriptor], 0, raw[2], struct.unpack_from("<H", raw, 14)[0]], context)
+        return bytes(states + fire)
+
+    def check_original_window(self, name, first, last, *, fixture_sha256, contact_sha256,
+                              lifecycle_sha256, check_fire=False):
         fixture = ROOT / f"tests/fixtures/{name}_original.json"
         raw_fixture = fixture.read_bytes()
         self.assertEqual(hashlib.sha256(raw_fixture).hexdigest(), fixture_sha256)
@@ -137,6 +171,9 @@ class OwnedScoutTests(unittest.TestCase):
         # In these four DOS recordings each window starts with two zeros.
         # DS:79E8..79E9 survive the player pass and the following display.
         contacts = bytearray()
+        # From the same DOS windows: DS:79E6,79E7,1B7B,1B80, presentation then post-update.
+        lifecycle = hashlib.sha256()
+        indices = sprite_indices((ROOT / "BOMOMIMK.SPR").read_bytes())
         previous = bytes(2)
         for tick, expected in enumerate(oracle["samples"], first):
             self.assertEqual(expected["tick"], tick)
@@ -161,6 +198,8 @@ class OwnedScoutTests(unittest.TestCase):
                 projection = original.json_bytes(original.project_cpp(normal["state"], 2))
                 self.assertEqual(hashlib.sha256(projection).hexdigest(), expected[phase]["projection_sha256"],
                                  f"typed projection at {tick}:{phase}")
+                lifecycle.update(self.check_player_records(normal["state"]["players"], payload, indices,
+                                                           f"{tick}:{phase}"))
                 if check_fire:
                     self.assertEqual([p["waiting"][3] for p in normal["state"]["players"]],
                                      expected[phase]["fire"], f"fire banks at {tick}:{phase}")
@@ -170,6 +209,7 @@ class OwnedScoutTests(unittest.TestCase):
             previous = current
         self.assertEqual(hashlib.sha256(contacts).hexdigest(), contact_sha256,
                          f"player contact counts in {name}")
+        self.assertEqual(lifecycle.hexdigest(), lifecycle_sha256, f"player states and fire banks in {name}")
         self.assertEqual(len(list(out.glob("frame_*.ppm"))), 601)
         self.assertEqual(backing[-1]["retained_checkpoints"], 2404)
         self.assertEqual(main[-1]["retained_checkpoints"], 2404)

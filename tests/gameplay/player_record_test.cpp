@@ -21,11 +21,37 @@ bool equal(const ActorSlots::State& a, const ActorSlots::State& b) {
     return a.player1 == b.player1 && a.actors == b.actors && a.visuals == b.visuals &&
         a.links == b.links && a.count == b.count && a.visualCount == b.visualCount && a.success == b.success;
 }
+
+void checkAnimationPlayback() {
+    lezac::gameplay::State2VisualCursor cursor;
+    auto& animation = cursor.animation;
+    require(!cursor.active && animation == ActorAnimation{74, 74, 79, 3, 3, 1, 1}, "death cursor seed");
+    for (int tick = 0; tick < 60; ++tick) {
+        const auto frame = static_cast<uint8_t>(74 + (1 + tick / 4) % 6);
+        const auto counter = static_cast<uint8_t>(tick % 4);
+        require(animation.advanceWithoutBackup() == (counter == 0), "death descriptor cadence");
+        require(animation == ActorAnimation{frame, 74, 79, counter, 3, 1, 1}, "death animation loop");
+    }
+
+    animation = ActorAnimation::initialize(5, 6, 0, 2);
+    require(animation.advanceWithoutBackup() && animation.current == 6 && animation.step == -1, "upper turn");
+    require(animation.advanceWithoutBackup() && animation.current == 5 && animation.step == 1, "lower turn");
+    const auto backup = ActorAnimation::initialize(2, 9, 1, 1);
+    animation = ActorAnimation::initialize(7, 7, 0, 3);
+    auto ordinary = animation;
+    require(ordinary.advance(backup) && ordinary == backup, "mode 3 restoration");
+    require(animation.advanceWithoutBackup() && animation.current == 7 && animation.mode == 3, "no backup loop");
+    animation = ActorAnimation::initialize(1, 2, 255, 1);
+    require(!animation.advanceWithoutBackup() && animation.counter == 0, "counter byte wrap");
+    animation.mode = 0;
+    require(!animation.advanceWithoutBackup() && animation.counter == 0, "disabled playback");
+}
 }
 
 int main(int argc, char** argv) {
     try {
         require(argc == 1 || argc == 2, "invalid player record stream arguments");
+        checkAnimationPlayback();
         ActorSlots slots;
         auto base = slots.state();
         const auto fill = [](auto& rows) {

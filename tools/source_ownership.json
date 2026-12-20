@@ -232,6 +232,8 @@
         "src/diagnostics/nonplayer_motion_fixture.hpp",
         "src/diagnostics/timed_motion_fixture.hpp",
         "src/diagnostics/level1_trace.hpp",
+        "src/diagnostics/level_words.cpp",
+        "src/diagnostics/level_words.hpp",
         "src/diagnostics/marker_storage_fixture.hpp",
         "src/diagnostics/monster_animation_fixture.hpp",
         "src/diagnostics/jolly_cloud_probe.hpp",

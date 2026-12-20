@@ -717,20 +717,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         // 1000:7ECB..7EE8 precedes the player calls at 7F59. New pickup
         // and collapse-fracture actors therefore start on the next frame.
         updateDamageCooldowns();
-        bool p1Switch = controls.p1Left && controls.p1Right;
-        bool p2Switch = controls.p2Left && controls.p2Right;
         if (!(controls.hasPhysicalDownBanks ? controls.physicalCDown : controls.p1Down)) portalDownConsumed_[0] = false;
         if (!(controls.hasPhysicalDownBanks ? controls.physicalArrowDown : controls.p2Down)) portalDownConsumed_[1] = false;
-        bool p1Jump = controls.p1Jump && !portalDownControl(controls);
-        bool p1Down = portalDownControl(controls) && !controls.p1Jump;
-        bool p2Jump = controls.p2Jump && !controls.p2Down;
-        bool p2Down = controls.p2Down && !controls.p2Jump;
-        updateWeaponSwitch(bombInventory_, weaponSwitchHoldTicks_, p1Switch);
-        if (playerCount_ > 1) {
-            updateWeaponSwitch(bombInventory2_, weaponSwitchHoldTicks2_, p2Switch);
-        } else {
-            weaponSwitchHoldTicks2_ = 0;
-        }
         if (portalCooldown_ > 0) --portalCooldown_;
         if (triggerCooldown_ > 0) --triggerCooldown_;
         if (portalCooldown2_ > 0) --portalCooldown2_;
@@ -760,7 +748,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         if (playerDead_) {
             updateInactive(player_, 1);
         } else {
-            updatePlayer(player_, controls.p1Left, controls.p1Right, p1Jump, p1Switch, 0, p1Down);
+            updatePlayer(player_, {.left = controls.p1Left, .right = controls.p1Right,
+                                   .jump = controls.p1Jump, .down = portalDownControl(controls)}, 0);
         }
         // 7F5C..8044 still owns DS:2082 and DS:2074 for the current player.
         // Finish that slot before 7F3C selects the next one.
@@ -770,9 +759,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
             if (player2Dead_) {
                 updateInactive(player2_, 2);
             } else {
-                p2Jump = controls.p2Jump && !portalDownControl(controls, true);
-                p2Down = portalDownControl(controls, true) && !controls.p2Jump;
-                updatePlayer(player2_, controls.p2Left, controls.p2Right, p2Jump, p2Switch, 19, p2Down);
+                updatePlayer(player2_, {.left = controls.p2Left, .right = controls.p2Right,
+                                        .jump = controls.p2Jump, .down = portalDownControl(controls, true)}, 19);
             }
             finishPlayerSlot(2, true);
         }
@@ -969,8 +957,11 @@ void GameplayOperations::updatePlayerGravity(Player& player, bool bottom, uint8_
         player.vy8 = step.vy8;
     }
 
-void GameplayOperations::updatePlayer(Player& player, bool left, bool right, bool jump, bool switchWeapon,
-                      uint8_t spriteBase, bool down ) {
+void GameplayOperations::updatePlayer(Player& player, PlayerControls controls, uint8_t spriteBase) {
+        const bool second = spriteBase == 19;
+        const uint8_t marker = second ? 2 : 1;
+        auto& inventory = second ? bombInventory2_ : bombInventory_;
+        auto& energy = second ? energy2_ : energy_;
         const bool animationEnabled = player.animation.mode != 0;
         const bool animationAdvanced = player.animation.advance(player.animationBackup);
         if (animationEnabled) writePlayerAnimation(player);
@@ -986,10 +977,19 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
         auto edges = terrain.edges();
         const bool stepLeft = terrain.stepLeft();
         const bool stepRight = terrain.stepRight();
-        left = left && !switchWeapon;
-        right = right && !switchWeapon;
-
         updatePlayerGravity(player, edges.bottom, spriteBase, y);
+
+        // 6813..68C4: only the current active slot advances its counter.
+        // Release selects the weapon before this player's fire at 6BD5.
+        const bool switchWeapon = controls.weaponChord();
+        updateWeaponSwitch(inventory, second ? weaponSwitchHoldTicks2_ : weaponSwitchHoldTicks_, switchWeapon);
+        const bool left = controls.left && !switchWeapon;
+        const bool right = controls.right && !switchWeapon;
+        // 6837 jumps to 6B27, bypassing the vertical cancellation at 68C5.
+        // Jump still drives velocity; down still suppresses idle at 6B71.
+        const bool cancelVertical = !switchWeapon && controls.jump && controls.down;
+        const bool jump = controls.jump && !cancelVertical;
+        bool down = controls.down && !cancelVertical;
         if (!switchWeapon) {
             if (down) {
                 launchFromTile(player, y, terrain);
@@ -1024,7 +1024,7 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
                 edges.left = false;
             }
             // DS:0065 is 17, but DS:0069 ends P2's shorter band at 35.
-            const uint8_t lastLeft = spriteBase == 19 ? 35 : 17;
+            const uint8_t lastLeft = second ? 35 : 17;
             if (inputFrame < spriteBase + 10 || inputFrame > lastLeft) {
                 player.animation = ActorAnimation::initialize(spriteBase + 10, lastLeft, 0, 1);
                 writePlayerAnimation(player);
@@ -1067,14 +1067,12 @@ void GameplayOperations::updatePlayer(Player& player, bool left, bool right, boo
         }
         // 1000:6BD5 uses the updated velocity and local drop/ground Y, before
         // terrain damage and integration. The non-player pass is already over.
-        tryActivePlayerFireAt(player, x, y, spriteBase == 19 ? 2 : 1);
+        tryActivePlayerFireAt(player, x, y, marker);
         // 1000:6D98/6DAB use these locals after ground snap/drop, not the
         // still-unmodified visual position. The four-cell scan stays cached.
-        collectObjectiveTiles(terrain.origin, spriteBase == 19 ? 2 : 1, x, y);
-        applyPendingBonus(player, spriteBase == 19 ? energy2_ : energy_,
-                          spriteBase == 19 ? bombInventory2_ : bombInventory_,
-                          spriteBase == 19 ? 2 : 1);
-        applyPlayerTerrainDamage(player, spriteBase == 19 ? energy2_ : energy_, terrain.origin);
+        collectObjectiveTiles(terrain.origin, marker, x, y);
+        applyPendingBonus(player, energy, inventory, marker);
+        applyPlayerTerrainDamage(player, energy, terrain.origin);
         integratePlayerMotion(player, x, y, edges);
     }
 

@@ -2,6 +2,16 @@
 
 namespace lezac::gameplay {
 
+// Per-slot input after resolving which physical down key this player can use.
+struct PlayerControls {
+    bool left = false;
+    bool right = false;
+    bool jump = false;
+    bool down = false;
+
+    [[nodiscard]] constexpr bool weaponChord() const noexcept { return left && right; }
+};
+
 // A logical tick's input; physical keyboard ownership belongs to InputMapper.
 struct FrameControls {
     bool p1Left = false;

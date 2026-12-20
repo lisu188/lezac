@@ -3,23 +3,8 @@
 The reference starts at the archived DOSBox 7A57 checkpoint at tick 731.
 Only the C++ App starts at the menu. See docs/recovery/level2_flyer_switches.md.
 """
-import argparse
-import hashlib
-import json
-from pathlib import Path
-import tempfile
+from level2_pair_replay import require, run_suite
 
-import campaign_actor_backing as backing
-import level1_fidelity as fidelity
-import natural_level2 as level2
-import natural_level5_entry as campaign
-import two_player_handoff as handoff
-
-require = fidelity.require
-FIRST, LAST = handoff.INTRO + 1, 1040
-PHASES = ('input', 'present', 'after_nonplayers', 'post_update')
-# 10 initial records, four per playing tick, three during results and intro.
-FIRST_SEQ = 10 + 4 * (handoff.CLEAR - handoff.FIRST + 1) + 3 * (handoff.INTRO - handoff.CLEAR)
 AMMO_CURSORS = {731: 0xe4a3, 857: 0xe3ef, 874: 0xe3ef}
 # Press both horizontal keys to select a medium bomb. Release it before
 # retreating; after the wall falls the two players run towards the flyer.
@@ -60,6 +45,8 @@ EXPECTED = {
         'terrain': '1cd3a33603e362994698b691849ab6f7f5e1888a6b71a8c79139b42bf927b348',
         'states': 'aae42f3edee7ace5640bbeb6eac228c31eb00d8b189bc939408a92bff06ececf',
         'live': '4278380e6589d37ce4aad99e20e5463834ff4400bbd0acc5995749f29950018f',
+        'weapons': '36b1495542dc4d95a00bb60d4d34014b94333de58e4dc26f99d8c067f372bbb4',
+        'flames': '312d91da226d462db1df863fbe5c37e1b03d9abc1e5fb1f3db1049bec6353d02',
     },
     'p2-p1-p2': {
         'route': '76f2f7ca1aca8009c14b2ae4ebfb6c41e6a6be7d566cf5546fdc210b4cecc6e3',
@@ -68,6 +55,8 @@ EXPECTED = {
         'terrain': '1cd3a33603e362994698b691849ab6f7f5e1888a6b71a8c79139b42bf927b348',
         'states': 'aae42f3edee7ace5640bbeb6eac228c31eb00d8b189bc939408a92bff06ececf',
         'live': '6ecaf789f7f32147e2bc8de754da5f56e6332b9db8c82c5ca07bf427a3aabf89',
+        'weapons': '36b1495542dc4d95a00bb60d4d34014b94333de58e4dc26f99d8c067f372bbb4',
+        'flames': '312d91da226d462db1df863fbe5c37e1b03d9abc1e5fb1f3db1049bec6353d02',
     },
     'at-radius': {
         'route': 'b9aad21188557f80034fadd9db7cf17dcd6a7a06e56a5bc1adaf46f8eb2d24dd',
@@ -76,6 +65,8 @@ EXPECTED = {
         'terrain': '5e702a850f6fbe13c1607fe8645064cd710196df4c6d829ab6c26bc252da80e9',
         'states': '871566f2aecfdc5c756b85b2ea156a0143add61c24854e57cba0f01d806e0f90',
         'live': 'e2542b79f6d420b0d7a3e829248396c65790e673cca085a700b82f3294ddd4a0',
+        'weapons': '36b1495542dc4d95a00bb60d4d34014b94333de58e4dc26f99d8c067f372bbb4',
+        'flames': '312d91da226d462db1df863fbe5c37e1b03d9abc1e5fb1f3db1049bec6353d02',
     },
     'tie': {
         'route': '97e9124a332627fe900a3744d1c9382c1ef0c97f6066687a5d5fe0d436de79c4',
@@ -84,93 +75,31 @@ EXPECTED = {
         'terrain': '1cd3a33603e362994698b691849ab6f7f5e1888a6b71a8c79139b42bf927b348',
         'states': 'aae42f3edee7ace5640bbeb6eac228c31eb00d8b189bc939408a92bff06ececf',
         'live': 'aa08bec3834b1f2fd243201e93629a64a8e74b971ec2634277ed80a5cc93c60c',
+        'weapons': '36b1495542dc4d95a00bb60d4d34014b94333de58e4dc26f99d8c067f372bbb4',
+        'flames': '312d91da226d462db1df863fbe5c37e1b03d9abc1e5fb1f3db1049bec6353d02',
     },
 }
 
 
-def make_route(name):
-    require(fidelity.sha256(handoff.ROUTE) == handoff.ROUTE_SHA, 'two-player handoff changed')
-    prefix, _, _ = handoff.ROUTE.read_bytes().partition(b'event 742 down x')
-    require(prefix.endswith(b'event 731 up return\n'), 'wrong Level 2 input boundary')
-    jumps = b''.join(f'event {tick} down {key}\nevent {tick+1} up {key}\n'.encode('ascii')
-                     for tick, key in JUMPS[name])
-    return prefix.replace(b'ticks 932\n', b'ticks 1040\n', 1) + APPROACH + jumps + b'end\n'
+def route(jumps):
+    events = b''.join(f'event {tick} down {key}\nevent {tick+1} up {key}\n'.encode('ascii')
+                      for tick, key in jumps)
+    return 1040, APPROACH + events
 
 
-def encoded(value):
-    return json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
-
-
-def check_case(case, name):
-    route, run = case / 'route.txt', case / 'run'
-    expected = EXPECTED[name]
-    require(fidelity.sha256(route) == expected['route'], 'wrong input route')
-    settings, events = fidelity.read_route(route, campaign_start=FIRST)
-    count = (LAST - FIRST + 1) * len(PHASES)
-    hashes = {key: hashlib.sha256() for key in ('rgb', 'actors', 'terrain', 'states', 'live')}
-    with (run / 'trace.jsonl').open(encoding='ascii') as stream, backing.open_storage(case, FIRST, count) as physical:
-        header = fidelity.strict_json(stream.readline())
-        require(header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1'
-                and header['route_fnv1a64'] == fidelity.fnv1a64(route.read_bytes())
-                and header['ticks'] == settings['ticks'] == LAST and header['capture_from_tick'] == FIRST
-                and header['actor_storage_mode'] == 'production-owned' and header['legacy_actor_seed_adapter'] is False
-                and header['input_model'] == 'sdl-events-original-intro-wait-v1'
-                and header['original_fidelity_claim'] is False, 'unexpected App replay protocol')
-        seq = FIRST_SEQ
-        for tick in range(FIRST, LAST + 1):
-            for phase in PHASES:
-                row = fidelity.strict_json(stream.readline())
-                where = f'{name} {tick} {phase}'
-                require(row['kind'] == 'checkpoint' and (row['tick'], row['phase'], row['seq']) == (tick, phase, seq)
-                        and row['events'] == events.get(tick-1, []), where + ': wrong checkpoint or input')
-                seq += 1
-                raw, _ = physical(row)
-                if phase == 'input':
-                    continue
-                state = row['state']
-                fidelity.validate_state(state)
-                require(state['level'] == 2 and state['dimensions'] == [100, 53] and state['player_count'] == 2,
-                        where + ': wrong level or player count')
-                if phase == 'present':
-                    require(row['frame'] == f'frame_{tick:06d}.ppm', where + ': wrong frame')
-                    hashes['rgb'].update(fidelity.read_ppm(fidelity.safe_file(run, row['frame'])))
-                if phase == 'after_nonplayers' and tick in AMMO_CURSORS:
-                    require(int.from_bytes(raw[-2:], 'little') == AMMO_CURSORS[tick], where + ': ammo cursor differs')
-                if phase == 'after_nonplayers' and tick in TURNS:
-                    flyers = [m for m in state['monsters'] if m['identity'][:2] == [2, 4]]
-                    require(len(flyers) == 1 and flyers[0]['ai'][:3] == [13, 270, 61]
-                            and tuple(flyers[0]['motion'][:2]) == MOTION[name][TURNS.index(tick)],
-                            where + ': flyer steering differs')
-                hashes['actors'].update(raw)
-                hashes['terrain'].update(bytes.fromhex(state['tiles_hex']))
-                hashes['terrain'].update(bytes.fromhex(state['words_hex']))
-                hashes['states'].update(encoded([state['logic_tick'], state['random_seed'],
-                                                 *(player['score'] for player in state['players'])]))
-                hashes['live'].update(encoded(level2.cpp_tables(state)))
-        footer = fidelity.strict_json(stream.readline())
-        require(footer['kind'] == 'complete' and footer['retained_checkpoints'] == count and not stream.read(1),
-                'incomplete or trailing App replay')
-    for key, digest in hashes.items():
-        require(digest.hexdigest() == expected[key], f'{name}: {key} differs from original')
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--exe', type=Path, required=True)
-    parser.add_argument('--out', type=Path, required=True)
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name in JUMPS:
-        with tempfile.TemporaryDirectory(dir=args.out.resolve()) as tmp:
-            case = Path(tmp)
-            source = case / 'controls.route'
-            source.write_bytes(make_route(name))
-            campaign.run_pinned_route(args.exe, case, source, EXPECTED[name]['route'], first=FIRST, campaign=True)
-            check_case(case, name)
-    frames = len(JUMPS) * (LAST - FIRST + 1)
-    print(f'level2_flyer_switches=ok routes={len(JUMPS)} frames={frames} states={3 * frames} '
-          'checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0')
+def observe(name, tick, phase, state, raw):
+    if phase != 'after_nonplayers':
+        return
+    where = f'{name} {tick} {phase}'
+    if tick in AMMO_CURSORS:
+        require(int.from_bytes(raw[-2:], 'little') == AMMO_CURSORS[tick], where + ': ammo cursor differs')
+    if tick in TURNS:
+        flyers = [m for m in state['monsters'] if m['identity'][:2] == [2, 4]]
+        require(len(flyers) == 1 and flyers[0]['ai'][:3] == [13, 270, 61]
+                and tuple(flyers[0]['motion'][:2]) == MOTION[name][TURNS.index(tick)],
+                where + ': flyer steering differs')
 
 
 if __name__ == '__main__':
-    main()
+    run_suite(__doc__, 'level2_flyer_switches', EXPECTED,
+              {name: route(jumps) for name, jumps in JUMPS.items()}, observe)

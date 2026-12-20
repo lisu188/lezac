@@ -89,7 +89,7 @@ inline std::vector<uint8_t> playerPickupWindow(GameplayReplay& game, auto& sound
         player = {};
         player.x = c.x;
         player.y = c.y;
-        if (live) game.updatePlayer(player, false, false, false, false, c.player == 1 ? 0 : 19, false);
+        if (live) game.updatePlayer(player, {}, c.player == 1 ? 0 : 19);
         else game.collectObjectiveTiles(player, c.player);
 
         dword(c.player == 1 ? state.score_ : state.score2_);

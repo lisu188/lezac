@@ -1745,8 +1745,8 @@ original frame comparison before they can be promoted.
 
 ## Level Embedded Records
 
-- The two words immediately after the decoded tile and word layers are preserved
-  as unresolved `fieldA`/`fieldB` values. In the shipped levels their pairs are:
+- The two words immediately after the decoded tile and word layers retain
+  their file-format names `fieldA`/`fieldB`. In the shipped levels their pairs are:
   level 1 `0x4005`/`0x0042`, level 2 `0x401e`/`0x0189`, level 3
   `0x4036`/`0x02e3`, level 4 `0x403c`/`0x01b3`, level 5 `0x4066`/`0x03dc`,
   level 6 `0x409f`/`0x0aa4`, and level 7 `0x4041`/`0x014a`.
@@ -1754,13 +1754,16 @@ original frame comparison before they can be promoted.
   (`word < 0x4000`) in each shipped level, so the C++ port now treats it as the
   original physical-damage progress denominator. Destruction completion advances
   when low-word collapse groups are damaged, not when visible tile ids or
-  trigger rewrites change. The low 14 bits of the first word are
-  close to, but do not always equal, the high-word cell count; its exact meaning
-  remains unresolved. It also does not match high-word unique counts or
-  connected-component counts in the shipped levels.
+  trigger rewrites change.
+  The first word initializes DS:78C4, the next ordinary fragment word.
+  On each shipped map ordinary IDs start at `0x4000` and advance in map
+  order (5, 30, 54, 60, 102, 159, 65). Fragile IDs start separately at
+  `0x7fbd` (5, 2, 4, 4, 4, 0, 7) and are contiguous but not necessarily
+  in map order. Only level 6 has no fragile IDs. See the
+  [EXE stores and Level 2 replay](recovery/level2_weapon_phases.md#fragment-allocation).
   `--debug-level-raw-roundtrip` pins these raw words and their low-14-bit
   payloads against the shipped `LIVELS.SCH`, while `--debug-word-layer`
-  summarizes the negative candidates: across all seven levels, `fieldB` matches
+  checks both sequences and retains the older comparisons: `fieldB` matches
   the low physical-word count seven times, but `fieldA & 0x3fff` matches the
   high-word/high-unique/high-same-word-component counts only once and the
   high-component count zero times.

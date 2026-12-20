@@ -2640,7 +2640,9 @@ passing-test percentage measures regression health, not recovered behavior.
   forced complete, the diagnostic verifies that every shipped level remains
   incomplete one physical-damage count before
   `ceil(requiredDestruction * fieldB / 100)` and completes exactly at that
-  threshold, while keeping `fieldA` semantically unresolved.
+  threshold. That check does not use `fieldA`. Its separate role as the
+  next fragment word is now checked by `--debug-word-layer` and the
+  [Level 2 blast replay](docs/recovery/level2_weapon_phases.md#fragment-allocation).
 - Added `--debug-sound-latch-static-model` to pin the original
   `1000:165A..167D` priority latch against shipped executable bytes. The
   diagnostic validates the inactive accept jump, active

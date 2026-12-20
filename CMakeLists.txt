@@ -34,6 +34,9 @@ add_library(lezac_resources STATIC
 target_include_directories(lezac_resources PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_resources PUBLIC lezac_core)
 
+add_library(lezac_resource_diagnostics STATIC src/diagnostics/level_words.cpp)
+target_link_libraries(lezac_resource_diagnostics PUBLIC lezac_resources)
+
 add_library(lezac_sound STATIC
     src/sound/sound_engine.cpp
     src/sound/sound_interrupt_runtime.cpp
@@ -94,7 +97,7 @@ add_executable(lezac_cpp src/main.cpp $<TARGET_OBJECTS:lezac_application>)
 target_compile_definitions(lezac_cpp PRIVATE SDL_MAIN_HANDLED)
 target_include_directories(lezac_cpp PRIVATE ${SDL2_INCLUDE_DIRS})
 target_link_directories(lezac_cpp PRIVATE ${SDL2_LIBRARY_DIRS})
-target_link_libraries(lezac_cpp PRIVATE lezac_gameplay lezac_core lezac_resources lezac_sound lezac_sound_diagnostics lezac_rendering lezac_ui lezac_ui_diagnostics lezac_app_loop ${SDL2_LIBRARIES})
+target_link_libraries(lezac_cpp PRIVATE lezac_gameplay lezac_core lezac_resources lezac_resource_diagnostics lezac_sound lezac_sound_diagnostics lezac_rendering lezac_ui lezac_ui_diagnostics lezac_app_loop ${SDL2_LIBRARIES})
 target_compile_options(lezac_cpp PRIVATE ${SDL2_CFLAGS_OTHER})
 
 if(WIN32)
@@ -950,6 +953,13 @@ if(BUILD_TESTING)
     set_tests_properties(level_bank_roundtrip PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION "level_bank_roundtrip=ok levels=7 planes=14 bytes=41047")
+
+    add_executable(lezac_level_words_test tests/resources/level_words_test.cpp)
+    target_link_libraries(lezac_level_words_test PRIVATE lezac_resource_diagnostics)
+    add_test(NAME level_fragment_words COMMAND lezac_level_words_test)
+    set_tests_properties(level_fragment_words PROPERTIES
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        PASS_REGULAR_EXPRESSION "^level_fragment_words=ok formats=2 levels=7 ordinary=475 fragile=26")
 
     add_executable(lezac_resource_domain_codecs_test tests/resources/resource_domain_codecs_test.cpp)
     target_link_libraries(lezac_resource_domain_codecs_test PRIVATE lezac_resources)

@@ -62,6 +62,28 @@ refer to the original code bytes, not a C++ binary match:
   Before the fix, ticks 1043 through 1082 each differed in 130 pixels inside
   the P1 icon and digits (x=120..136, y=164..189 on the 320x200 frame).
 
+## Fragment allocation
+
+The `burst-center` replay also exercises the next ordinary fragment ID from
+`LIVELS.SCH`. At tick 972, both 7A57 and 7EEA still have two `0x8016`
+words at zero-based cells 4760 and 4761 (x=60 and 61, y=47). At 8283 they
+are `0xc01e` and `0xc01f`, including the damage bit. DS:78C4 advances from
+`0x401e` to `0x4020`, DS:78C6 stays at 393 and DS:78C8 increases from zero
+to two. These are checkpoints in the original continuation described above,
+not a claim that every destruction path allocates IDs this way.
+
+Two independent code windows show why the first embedded word is a cursor,
+not a count of all high words. In the first window 3F7F reads DS:78C4,
+3F8E stores the word through ES:DI and 3F91 increments DS:78C4. In the
+second, 4FFF reads the cursor, 5002 stores it and 5025 increments it;
+5005 separately increments DS:78C8. REA/Ghidra byte checks use the same
+CS and exclusive-end convention as above:
+
+| CS:IP (CS 1000) | Instructions | SHA-256 |
+| --- | ---: | --- |
+| 3F6F..3F95 | 12 | `df3761fb2ec3a49e337e79a6ce5ae434523e359d08a7cc8da7792d9bf3e283bf` |
+| 4FF6..5029 | 17 | `1f0afd4ed5c45c259956eb1037f52242f658bcf92e5e969a0823dd23e96d2ebb` |
+
 ## Digests
 
 `level2_pair_replay.py` also applies the original actor, terrain, RNG, score,

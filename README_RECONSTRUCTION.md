@@ -1470,9 +1470,11 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
 - `LIVELS.SCH` seven-level parsing with the Ghidra-confirmed 3-byte level RLE,
   decoded word layer, monster spawner records, portal/start records, and tile
   trigger rules. The raw-level roundtrip also pins the shipped embedded
-  `fieldA`/`fieldB` words, treats `fieldB` as the low physical-word damage
-  denominator, and keeps `fieldA` unresolved with aggregate negative-candidate
-  coverage in `--debug-word-layer`. `--debug-level-completion-denominator`
+  `fieldA`/`fieldB` words. `--debug-word-layer` verifies that `fieldA` is the
+  next ordinary fragment ID (475 ordinary and 26 separately numbered fragile
+  IDs across the seven maps) and `fieldB` counts low physical cells. See
+  [the embedded records](docs/GHIDRA_NOTES.md#level-embedded-records).
+  `--debug-level-completion-denominator`
   verifies live completion thresholds for all seven levels against
   `ceil(requiredDestruction * fieldB / 100)`.
 - A playable one-player reconstruction loop using original maps and graphics:

@@ -226,6 +226,15 @@ def observe(name, tick, phase, state, _raw):
     holds = tuple(p['cooldowns'][2] for p in players)
     if name in RELEASE and tick == 743:
         require(holds == ((1, 1) if phase == 'post_update' else (0, 0)), where + ': early or missing hold')
+    if name == 'burst-center' and tick == 972:
+        # DS:78C4/78C6/78C8 and the two little-endian words at (60,47) and (61,47).
+        progress = state['progress']
+        counters = (progress[6], progress[4], progress[1])
+        cells = state['words_hex'][4 * 4760:4 * 4762]
+        if phase == 'post_update':
+            require(counters == (0x4020, 393, 2) and cells == '1ec01fc0', where + ': fragment allocation differs')
+        else:
+            require(counters == (0x401e, 393, 0) and cells == '16801680', where + ': premature fragment allocation')
     if phase != 'post_update':
         return
     if tick == 743 and name in JUMP_VELOCITIES:

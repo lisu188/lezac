@@ -14,6 +14,7 @@ import uuid
 import level1_fidelity as fidelity
 import level1_handoff as handoff
 import level1_original as original
+from level4_actor_contacts import Level4Contacts
 import natural_campaign as campaign
 import natural_level3_handoff as recovered
 import natural_level4_first_objective as first
@@ -123,8 +124,11 @@ def fixture(root=FIXTURE):
 
 
 def compare(cpp):
-    report = recovered.compare(cpp, fixture(), last=LAST, route_validator=check_route, expected_frames=2380)
-    return {**report, 'support_bomb_placement_tick': PLACEMENT, 'level4_frames': 2319,
+    rows = fixture()
+    contacts = Level4Contacts()
+    report = recovered.compare(cpp, rows, last=LAST, route_validator=check_route, expected_frames=2380,
+                               level4_observer=contacts.observe)
+    return {**report, **contacts.report(), 'support_bomb_placement_tick': PLACEMENT, 'level4_frames': 2319,
             'raw_coherent_boundaries': 7018, **CLAIMS}
 
 

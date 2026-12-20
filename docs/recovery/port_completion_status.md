@@ -912,6 +912,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   add 2,360 frames, checking independent and simultaneous contact, the
   nine/ten-pixel boundary, and a shared pickup during death. These are
   overlapping Level 2 kind-2 routes, not evidence for every kind or level.
+  The [Level 4 contact checks](natural_level4_support_column_runtime_2026-10-08.md#derived-contact-checks)
+  cover the cached flags for 2,004 kind-3 flyer and 2,064 kind-1 walker
+  updates and both spawners on this route. They do not measure every
+  contact path or the complete actor storage.
 
 ## Guardrails
 

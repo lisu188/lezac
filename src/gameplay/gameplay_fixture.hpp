@@ -2,6 +2,9 @@
 #include "gameplay/session_support.hpp"
 #include "sound/playback_timeline.hpp"
 #include "core/frame_pacing.hpp"
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 
 namespace lezac::gameplay {
@@ -61,6 +64,26 @@ struct SharedReentryWait {
     }
 };
 
+// DS:79E8/9 count hits; DS:79AE/F hold one-based rewards. Both pairs
+// remain visible through the next presentation, including during death.
+struct PlayerContacts {
+    std::array<uint8_t, 2> hits{};
+    std::array<uint8_t, 2> pickups{};
+
+    constexpr bool operator==(const PlayerContacts&) const = default;
+
+    constexpr void queueDamage(std::size_t slot, uint8_t amount, bool dying, int cooldown) {
+        if (amount == 0 || (!dying && cooldown > 0)) return;
+        auto& counter = hits.at(slot);
+        counter = static_cast<uint8_t>(counter + amount);
+    }
+
+    constexpr void clear() noexcept {
+        hits.fill(0);
+        pickups.fill(0);
+    }
+};
+
 struct GameplayFixture {
     bool clockedSoundEnabled_ = false;
     sound::PlaybackTimeline soundTimeline_{};
@@ -76,7 +99,7 @@ struct GameplayFixture {
     bool bossPresent_ = false;
     bool bossDefeated_ = false;
     std::vector<BonusDrop> bonusDrops_;
-    std::array<uint8_t, 2> pendingBonuses_{};
+    PlayerContacts playerContacts_;
     std::vector<Bomb> bombs_;
     std::vector<Flash> flashes_;
     std::vector<LaunchPadMarker> launchPadMarkers_;
@@ -123,8 +146,6 @@ struct GameplayFixture {
     bool state2VisualRowPreview_ = false;
     int damageCooldown_ = 0;
     int damageCooldown2_ = 0;
-    uint8_t pendingDamage_ = 0;
-    uint8_t pendingDamage2_ = 0;
     int levelResetGeneration_ = 0;
     BombInventory bombInventory_;
     BombInventory bombInventory2_;
@@ -163,7 +184,7 @@ struct GameplayView {
     const decltype(GameplayFixture::bossPresent_)& bossPresent_;
     const decltype(GameplayFixture::bossDefeated_)& bossDefeated_;
     const decltype(GameplayFixture::bonusDrops_)& bonusDrops_;
-    const decltype(GameplayFixture::pendingBonuses_)& pendingBonuses_;
+    const PlayerContacts& playerContacts_;
     const decltype(GameplayFixture::bombs_)& bombs_;
     const decltype(GameplayFixture::flashes_)& flashes_;
     const decltype(GameplayFixture::launchPadMarkers_)& launchPadMarkers_;
@@ -212,8 +233,6 @@ struct GameplayView {
     const decltype(GameplayFixture::state2VisualRowPreview_)& state2VisualRowPreview_;
     const decltype(GameplayFixture::damageCooldown_)& damageCooldown_;
     const decltype(GameplayFixture::damageCooldown2_)& damageCooldown2_;
-    const decltype(GameplayFixture::pendingDamage_)& pendingDamage_;
-    const decltype(GameplayFixture::pendingDamage2_)& pendingDamage2_;
     const decltype(GameplayFixture::levelResetGeneration_)& levelResetGeneration_;
     const decltype(GameplayFixture::bombInventory_)& bombInventory_;
     const decltype(GameplayFixture::bombInventory2_)& bombInventory2_;

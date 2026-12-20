@@ -1,6 +1,7 @@
 """Original 16-bit Level 2 weapon switching, overlapping bombs and reentry.
 
-Reference and limits: docs/recovery/level2_weapon_phases.md.
+Five routes also check original DOSBox actor and damage storage at presentation
+and post-update. Reference and limits: docs/recovery/level2_weapon_phases.md.
 """
 from level2_pair_replay import require, run_suite
 
@@ -147,6 +148,8 @@ EXPECTED = {
     'burst-center': {
         'route': '33ac1f0c93fbde96bc95bce8ff10fd5c34c93a00a88b2229d2bd19133789cf22',
         'rgb': '242bcba814feae586b7be7571d4c0616963f867a6a9c932bbdb9775d691ea7e0',
+        'damage': '1cf1c049c2d04695ec1ca1841510d1614e1c207f3ff142b79e9101101a76b249',
+        'boundary_actors': '211422e617c9b50cf5a68acdcbc7c8f6686e6420b47ffd8e8a0ee76206a65c76',
         'actors': 'c735837d2aeb4d03a155cbe9c60d6f915d81a0bf76f4a2d8aa936be38bd6ad77',
         'terrain': 'e75d8ebf2f305018421f56b40d00f002308bd66a7abe289d14fb2f829d850f28',
         'states': '5c938aa0ec4328a1e54b31f5cc3e3f448aa477f4531bcf3298dd05735e950223',
@@ -157,6 +160,8 @@ EXPECTED = {
     'burst-offset': {
         'route': 'e44ab2ed81a4b9edce0cc8d3fe58fbafe10b105a1eb442acbf88e4f51bfc3ba9',
         'rgb': 'b2aa4ca9416ef76c1b87c2c6ad6cea48ee09b3b87cf95317fd59adac854f7429',
+        'damage': '44365dc9385f5c1226e2fb2fe176ff1e275fadd546eeb0978aebe2083d86add0',
+        'boundary_actors': '50c29e1d572fb1336c64597587439d8ac5a4c7f306583011990221bd6ce61802',
         'actors': 'b4d0b94a31d959a5466be7a7f416f8579cd760d2fdda2fc063f89e088d5ea827',
         'terrain': '92d4c0adcc51d506d62b84a6524c8cd3350603e7de441dbfd5ca02fa1c70ec9d',
         'states': '0908c9089d0d7236041a73b2f5af713cc397e3230f6dc0c035f312a972574167',
@@ -167,6 +172,8 @@ EXPECTED = {
     'burst-late': {
         'route': 'd9908d40e2dc19a750154099fc3246af1af1eca3233bc821b584b87fc1724c79',
         'rgb': 'ae9849f327b8bcc0acf23c2426ed29fbfe8a4605839335c36d24bcca6e42fc2d',
+        'damage': '6b7d44f0f2f565f088a3378677df23840a9607db3269035d4684e276aa79009a',
+        'boundary_actors': '9d5099ce01d865a9b0ddbedfaa44c8f9e9d82dc3e62caf05287894b6fee48806',
         'actors': '0f95af2bf517bbdad1ac7db0860c74a44d769fc0e0039dc4942f6144631756ce',
         'terrain': '65d461aac81689ce6f40b1bbdd3c24fa682790c1fc96f988c8693cf906c707ba',
         'states': 'bb34152af87f323b7aadd08a7f67021d97c2daa8e5c02fffef7eee9574c5faf8',
@@ -177,6 +184,8 @@ EXPECTED = {
     'dual-key': {
         'route': '2057e19fe15a8bc1e8d6249167ef6dcfe30dab3af6e7b082c900e98efd97f71c',
         'rgb': '12b9debdceb0e8ea25946d23c9ecdd491585eb0a2c454fe4ca152f8bcb6ca7ab',
+        'damage': 'ef08d0ddb1f3ffb4217605fdc2545106b9741a6dc22d6d9c03ef4d84dac6ae16',
+        'boundary_actors': '294ff88b43d8ee951e83be2cdcd8350c18041f726efbdca550e0bb3ae7b2b717',
         'actors': '40b5fa7637633edca04867f8eea74d2aaf2b6dbf7cdf74effa0eb5a1dac2a253',
         'terrain': '835f9f509a151ec6f67e30a6925e6ba52737ee60f45711feb4c7c6ab8248ad6a',
         'states': 'c5bea9c900f9d09840f10e604b16e49d0f3848157348f91573a4da289b3c7581',
@@ -187,6 +196,8 @@ EXPECTED = {
     'switch-reentry': {
         'route': 'a22504d880d3495d34dc6da2a1b3ac644c6e6e9e4a648bc3d72ffb7336dd1c4d',
         'rgb': '288dbb2b921240648a08f6c520df24c8598239706ffc693af932ba13ede965e0',
+        'damage': '57ce6ea559ddcfd5866a33a7f406f7e0d676532cb989918c2a0c5b5e2afa9cf7',
+        'boundary_actors': 'ca0dba39cefbf32b3ec67a8dff38f49503b255e6e2d18d0c10ffb9b94e5c39f2',
         'actors': 'a63fdce5895eb3d0ed2e5650f5c47b68616761d91027ea903425aa3375059618',
         'terrain': 'a339af266b0a8b418d815a263aeca2e198e9773fabd641940695e0376ca60fe8',
         'states': '0f2d69dadbd93f33965f9cdc9b98c7984d49fd1ee495d1e5aa8513c7802bb335',
@@ -195,6 +206,8 @@ EXPECTED = {
         'flames': 'f72f60d416c625a27e64cc45cf0666c809c9722378d481b2edcb21e9bf96631f',
     },
 }
+
+RECORDINGS = frozenset({'burst-center', 'burst-offset', 'burst-late', 'dual-key', 'switch-reentry'})
 
 JUMP_VELOCITIES = {
     'jump-chord-both': (-848, -848),
@@ -258,4 +271,6 @@ def observe(name, tick, phase, state, _raw):
 
 
 if __name__ == '__main__':
+    require({name for name, hashes in EXPECTED.items() if 'damage' in hashes} == RECORDINGS,
+            'wrong set of two-player blast recordings')
     run_suite(__doc__, 'level2_weapon_phases', EXPECTED, ROUTES, observe)

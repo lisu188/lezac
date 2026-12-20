@@ -1,13 +1,14 @@
 #pragma once
 
+#include "diagnostics/damage_storage_trace.hpp"
 #include "diagnostics/level1_trace.hpp"
 #include "gameplay/damage_lane_memory.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ostream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -40,28 +41,11 @@ inline void writeFractureStorage(std::ostream& out, uint32_t tick, bool postUpda
                                  const gameplay::RetainedRecordQueue<gameplay::FlameRecord>& flames,
                                  const gameplay::RetainedRecordQueue<gameplay::DebrisRecord>& debris,
                                  const gameplay::RetainedRecordQueue<gameplay::CollapseRecord>& collapse) {
-    constexpr size_t flameSlots = 199, debrisSlots = 1401 + 1, collapseSlots = 250;
-    constexpr size_t bytes = flameSlots * (11 + 1) + debrisSlots * 11 + collapseSlots * 15;
-    static_assert(bytes == 21560);
-    std::array<uint8_t, 5 + bytes> record{};
+    std::array<uint8_t, 5 + DamageStorageView::byteCount> record;
     for (size_t i = 0; i < 4; ++i) record[i] = static_cast<uint8_t>(tick >> (8 * i));
     record[4] = static_cast<uint8_t>(postUpdate);
-
-    // Reading through DamageLaneMemory would allocate slots. Untouched rows
-    // are zero, while retired rows must come from the const physical backing.
-    auto cursor = record.begin() + 5;
-    auto append = [&](const auto& bank, size_t count, size_t width, auto lane) {
-        const size_t retained = std::min(count, bank.retainedSize());
-        for (size_t i = 0; i < retained; ++i) {
-            const auto& row = bank.retainedSlot(i);
-            for (size_t j = 0; j < width; ++j) *cursor++ = lane(row, j);
-        }
-        cursor += static_cast<std::ptrdiff_t>((count - retained) * width);
-    };
-    append(flames, flameSlots, 11, gameplay::flameLaneByte);
-    append(flames, flameSlots, 1, [](const auto& flame, size_t) { return flame.mass; });
-    append(debris, debrisSlots, 11, gameplay::debrisLaneByte);
-    append(collapse, collapseSlots, 15, gameplay::collapseLaneByte);
+    const DamageStorageView storage{flames, debris, collapse};
+    storage.encode(std::span{record}.subspan<5>(), DamageStorageView::Layout::Fracture);
     out.write(reinterpret_cast<const char*>(record.data()), static_cast<std::streamsize>(record.size()));
 }
 

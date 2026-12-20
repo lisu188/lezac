@@ -1,15 +1,31 @@
 """Negative controls for transient animation and retained damage storage."""
 import copy
 import hashlib
+from pathlib import Path
 import struct
 import unittest
 
 import audit_explosion_capture as audit
+import audit_level2_blast_capture as pair
+import level2_weapon_phases as weapons
 import natural_explosion_playback as blast
 from level1_fidelity import EvidenceError
 
 
 class PlaybackTests(unittest.TestCase):
+    def test_two_player_recordings(self):
+        self.assertEqual(len(pair.CAPTURES), 5)
+        self.assertEqual(set(pair.CAPTURES.values()), weapons.RECORDINGS)
+        for key in ('boundary_actors', 'damage'):
+            self.assertEqual({name for name, hashes in weapons.EXPECTED.items() if key in hashes},
+                             weapons.RECORDINGS)
+        for sha, name in pair.CAPTURES.items():
+            for digest in (sha, weapons.EXPECTED[name]['damage'], weapons.EXPECTED[name]['boundary_actors']):
+                self.assertRegex(digest, r'^[0-9a-f]{64}$')
+        # Reject unrecognized data before treating it as an archive.
+        with self.assertRaisesRegex(EvidenceError, 'unknown original archive'):
+            pair.audit(Path(__file__))
+
     def test_capture_pairing(self):
         self.assertEqual(len(audit.CAPTURES), 5)
         for stream, (peers, placement) in audit.CAPTURES.items():
@@ -35,7 +51,22 @@ class PlaybackTests(unittest.TestCase):
         ds[0xc22e:0xc236] = bytes.fromhex('d000700110107d3e')
         state = dict(transients=[dict(order=2, state=[208, 368, 0, 0, 0, 1, 0, 18, 0, 68],
                                       animation=[69, 69, 79, 2, 2, 1, 1])])
-        blast.check_transients(state, ds, indices)
+        state['bombs'] = []
+        raw = ds[0x1b88:0x2048] + ds[0xc21e:0xc326] + bytes(128) + bytes([1, 3, 0, 0])
+
+        def replay(data, kind=0):
+            blast.check_actor_playback(state, bytearray(65536), data, [(2, kind)], indices, 'test')
+
+        replay(raw)
+        for offset in (76 + 2, 1216 + 2 * 8 + 4, len(raw) - 4, len(raw) - 3):
+            changed = raw.copy()
+            changed[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                replay(changed)
+        with self.assertRaises(EvidenceError):
+            replay(raw, kind=11)
+        with self.assertRaises(EvidenceError):
+            replay(raw[:-1])
         for key in ('state', 'animation'):
             for i in range(len(state['transients'][0][key])):
                 candidate = copy.deepcopy(state)

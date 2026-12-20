@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <map>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -132,7 +133,7 @@ inline std::string numbers(std::initializer_list<int64_t> values) {
     return array(fields);
 }
 
-inline std::string hexBytes(const std::vector<uint8_t>& bytes) {
+inline std::string hexBytes(std::span<const uint8_t> bytes) {
     static constexpr char digits[] = "0123456789abcdef";
     std::string result;
     result.reserve(bytes.size() * 2);

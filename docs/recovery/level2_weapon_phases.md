@@ -8,13 +8,51 @@ SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy python -S -B tools/level2_weapon_pha
 ```
 
 The App starts at its menu and gets the original assets and a key sequence,
-not a saved game or an injected actor table. The original side uses the
+not a saved game or an injected actor table. All thirteen references use the
 [same tick 731 checkpoint and calibration](level2_flyer_switches.md#observation-boundary):
 a DOSBox capture followed by 16-bit execution with Unicorn 2.1.4. The thirteen
 overlapping routes give 3,114 complete RGB comparisons (thirteen inherited
-first images) and 9,342 gameplay observations at 7A57, 7EEA and 8283. These
-are not fresh DOSBox runs. This does not test physical keys, real-time pacing,
-sound interrupts, arbitrary input sequences or whole-game equivalence.
+first images) and 9,342 gameplay observations at 7A57, 7EEA and 8283. Five
+also have independent DOSBox runs from startup, described below. Neither
+method tests physical keys, real-time pacing, sound interrupts, arbitrary
+input sequences or whole-game equivalence.
+
+## Two-player blast recordings
+
+The original EXE ran under DOSBox 0.74-3 with silent output, the controlled
+initial RNG and normalized controls. There were no gameplay-state injections.
+Each run traversed Level 1, results and the Level 2 handoff. The compared
+windows start at tick 731. `burst-center`, `burst-offset`, `burst-late` and
+`dual-key` end at 1002; `switch-reentry` ends at 1140. In total these are
+1,498 full RGB frames and 2,996 presentation/post-update samples. Shared
+prefixes are counted per route. The middle phase (7EEA) is still supported
+by the 16-bit continuation, not a third DOSBox observation. Simultaneous
+and staggered expiry do not prove that one blast can set off another bomb.
+
+The ordinary test reads the pinned hashes, not the private archives.
+`fresh_dosbox=0` means that the test itself does not launch DOSBox.
+To recompute the additional hashes from the private backups without the port:
+
+```sh
+python -S -B tools/audit_level2_blast_capture.py /path/to/route/private-original.zip
+```
+
+The auditor authenticates each whole archive before parsing it and checks
+the route, EXE, observer, recorder placement and frame sequence. Its
+`boundary_actors` digest covers 1,612 bytes per sample, including retired
+records, visuals and links. The `damage` digest covers DS:2076..2077 and
+207E..2081 followed by the 21,560 bytes of flame, debris, collapse and
+mass storage in [data-segment order](natural_explosion_playback.md).
+The recorder reserves 0600 paragraphs. In all 2,996 samples, inactive
+slot 828 at DS:4428..442D was zero, unlike the six bytes of recorder
+residue in the older checkpoint. The comparison includes those bytes
+and rejects a live slot 828. It does not edit the older recording.
+
+The replay also compares typed bombs and transient animations with
+physical actor and sprite records at all three phases, including the
+signed animation direction. Across the thirteen routes this checks
+7,047 bomb and 18,662 transient observations. The five DOSBox runs
+account for 11,378 transient observations at the two sampled boundaries.
 
 ## Ordering
 
@@ -92,6 +130,8 @@ tick, phase, then P1/P2 order: four count bytes at DS:1B6C/1B70, selection
 at 1B74/1B75 minus one, counter at 79B0/79B1 and fire latch at 1B7B/1B80.
 For the flame hash, append the compact JSON array of nine fields from
 `flame_state_projection.native_flames` at each phase, including empty arrays.
-The thirteen weapon cases cover 10,900 live row observations. Record bytes +2..3,
-inactive flame slots and unrelated memory are not compared. Expected digests
-come from the original recordings. The compressed snapshots remain private.
+The thirteen weapon cases cover 10,900 live row observations. That projection
+omits bytes +2..3 and inactive flame slots; the five recorded routes also
+check them in the raw damage digest at the two boundaries above. Unrelated
+memory is not compared. Expected digests come from the original recordings.
+The compressed snapshots remain private.

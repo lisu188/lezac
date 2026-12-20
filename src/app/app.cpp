@@ -21342,7 +21342,7 @@ public:
         constexpr int shelterCol = 5, shelterRow = 10;
         if (!fallenCollector) {
             // Reserve a 2x2 space below the walk. At (0,0) the wrapped
-            // flames put the collector into state 2 before the reward.
+            // flames start the collector's death animation before the reward.
             level_.height = shelterRow + 3;
             level_.tiles.resize(static_cast<size_t>(level_.width) * level_.height, 2);
             level_.wordLayer.resize(level_.tiles.size());
@@ -21495,17 +21495,27 @@ public:
         updateWithControls(idle, 1.0f / 60.0f);
         if (logicTick_ != 64 || lives_ != initialLives)
             throw std::runtime_error("live reward collection boundary differs");
+        // Global state 1 still triggers 63F6 in the death animation. Only
+        // the grant at 6E42 is skipped; the same slot becomes a score marker.
+        if (originalPlayerState(1) != 1 || playerDead_ != fallenCollector ||
+            pendingLifeLoss_ != fallenCollector || !bonusDrops_.empty() ||
+            pendingBonuses_[0] != 1 || pendingBonuses_[1] != 0)
+            throw std::runtime_error("live reward contact or player state differs");
+        const auto marker = std::ranges::find(transientActors_, drop.actorOrder, &TransientActor::actorOrder);
+        if (marker == transientActors_.end() || marker->kind != 11 || marker->spriteIndex != 87 ||
+            actorSlots_.actor(drop.actorOrder)[0] != 11 || actorSlots_.actor(drop.actorOrder)[21] != 5)
+            throw std::runtime_error("live reward marker differs");
+        if (randomSeed_ != 0x67913022u)
+            throw std::runtime_error("live reward marker velocity draw differs");
         if (fallenCollector) {
-            if (!playerDead_ || !pendingLifeLoss_ || bonusDrops_.size() != 1 ||
-                bonusDrops_.front().actorOrder != drop.actorOrder || bonusDrops_.front().collected ||
-                score_ != scoreBefore)
-                throw std::runtime_error("fallen player collected the live reward");
-            inspectRenderedFrame("monster-bomb-kill-live-reward-blocked");
-            std::cout << "monster_bomb_fallen_collector=ok death_tick=42 blocked_tick=" << logicTick_
-                      << " reward=1 collected=0 score_delta=0 original_runtime_claim=0 visual_claim=0\n";
+            if (score_ != scoreBefore || sound_.lastPumped().offset == kBonusPickupSoundCursor)
+                throw std::runtime_error("dying player received the live reward");
+            inspectRenderedFrame("monster-bomb-kill-live-reward-marker");
+            std::cout << "monster_bomb_fallen_collector=ok death_tick=42 contact_tick=" << logicTick_
+                      << " marker=11 granted=0 score_delta=0 original_runtime_claim=0 visual_claim=0\n";
             return;
         }
-        if (!bonusDrops_.empty() || score_ - scoreBefore != 2000 ||
+        if (score_ - scoreBefore != 2000 ||
             sound_.latch().active ||
             sound_.lastPumped().offset != kBonusPickupSoundCursor ||
             sound_.lastPumped().selector != kBonusPickupSoundPriority) {

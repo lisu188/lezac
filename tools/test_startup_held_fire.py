@@ -5,12 +5,24 @@ import gzip
 import hashlib
 from pathlib import Path
 import struct
+import tempfile
 import unittest
 
 import capture_original_startup_held_fire as capture
 import check_held_fire_capture as checker
 import check_startup_held_replay as replay
 from level1_fidelity import EvidenceError
+
+
+class ReplayOutputTests(unittest.TestCase):
+    def test_existing_rgb_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rgb = root / "frames.rgb"
+            rgb.write_bytes(b"previous capture")
+            with self.assertRaises(FileExistsError):
+                replay.stream_replay(root / "not-launched", root / "gameplay.route", rgb)
+            self.assertEqual(rgb.read_bytes(), b"previous capture")
 
 
 def synthetic_join():

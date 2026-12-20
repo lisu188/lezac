@@ -91,3 +91,59 @@ The 72-row LF fixture has SHA-256
 These are deliberately seeded instruction comparisons. They do not prove
 that every boundary occurs in normal play, or establish whole-game visual,
 audio or timing fidelity.
+
+## Impacts on loaded spawners
+
+When both searches at 3A7E and 3B18 miss, DS:2074 retains the flagged word.
+The flame pass uses that value without the fragment helper's 4E20 bias.
+The two byte stores start at `6617h + 15 * word` for collapse or
+`2097h + 11 * word` for debris, modulo 65536. Collapse weight comes from
+eight bytes beyond the first store, which can be in a different record.
+
+The spawner loop indexes 30-byte records from DS:74A8 starting at one.
+Source 1 therefore starts at DS:74C6, immediately after 250 collapse
+records. Its first 15 bytes overlap the extra retained collapse record
+used by standalone memory probes. The live game routes reads and writes
+to loaded rows, updates their counter projections immediately, and reads
+the constructor arguments from the same row as the countdown. This does
+not change the level template. An unbound probe still has its original
+251st collapse slot.
+
+Three examples with a right-moving flame, mass 1 and incoming phase 0:
+
+- F062h writes 39 and 0 at DS:74CD..74CE. The second byte disables
+  source 1. Its countdown reaches zero without creating an actor or
+  drawing random numbers for that source.
+- D91Eh changes the countdown to 39 and the reset byte to zero. The
+  next spawner pass decrements 39 to 38 rather than spawning.
+- F064h changes source 1's animation delay to 39 and source 2's low X
+  byte to zero. Both still spawn, but the actor and visual bytes differ.
+
+The [separate capture](../../tools/capture_original_flame_spawners.py)
+runs from 45FA to 492F and then 7A57 to 7C3D with the same data segment and a fresh
+spawner stack. These are two controlled calls, not consecutive frames.
+The input duplicates the Level 1 source with countdown 1 and uses the
+shipped descriptor table and seed 12345678h. The 130 full-bank cases
+exhaust the flagged words whose two-byte destination intersects eight
+rows; 12 more use one or two sources, including five chain stamps and
+two out-of-bank controls. Eight sources are a capacity test, not a
+shipped level. The generator checks both write addresses and compares
+14 registers and all 1 MiB of guest memory with and without the extra
+write observer. It does not publish guest memory.
+
+Each [fixture row](../../tests/gameplay/flame_spawners_original.txt) gives
+the hexadecimal tag, decimal source count, target tile, X/Y velocity, mass,
+incoming phase and final actor count, then hexadecimal RNG state and four
+FNV-1a digests. The digests cover all loaded spawner bytes after impact
+and after spawning, then all active 38-byte enemy and 8-byte visual rows
+in slot order. The C++ replay also checks the shared cursor and live
+counter projections. This does not establish natural reachability, behavior
+for arbitrary corrupted monster kinds, or persistence of unloaded rows.
+
+```sh
+python3 -B tools/capture_original_flame_spawners.py --verify
+ctest --test-dir build --output-on-failure -R '^(flame_spawners_original|damage_lane_memory_unit)$'
+```
+
+The 142-row LF fixture has SHA-256
+`533fc9ea9a77c4a909d9f8d151dc9a87b87ed4f3e0926a1471b173c00414f769`.

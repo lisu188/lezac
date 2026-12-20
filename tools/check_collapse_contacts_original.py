@@ -38,7 +38,8 @@ CONTRACT = {
     ),
     'damageLaneMemory': (
         'return lezac::gameplay::DamageLaneMemory(damageLaneData_, debrisQueue_, collapseQueue_,\n'
-        '            flameRecords_, sound_, tileSeederResult_, lanes);',
+        '            flameRecords_, sound_, tileSeederResult_, lanes,\n'
+        '            legacyActorSeedsEnabled_ ? Sources{} : Sources{spawnerStorage_, spawnerStates_});',
     ),
     'seedDamageLaneContact': (
         'queuePhysicalTileDamage(cell, 0, 0, true, &seededClass);',

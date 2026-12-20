@@ -905,6 +905,93 @@ void checkFlamePlanes(const resources::AssetCatalog& assets) {
     require(fixture.eof() && cases.size() == 72 && chains == 40 && !differences, "original flame pass differs");
 }
 
+void checkFlameSpawners(const resources::AssetCatalog& assets) {
+    std::ifstream fixture("tests/gameplay/flame_spawners_original.txt");
+    require(fixture.good(), "missing original flame-to-spawner cases");
+    auto first = resources::loadRawLevels("LIVELS.SCH").at(0).monsterSpawners.at(0);
+    first.cooldown = 1;
+    const auto row = resources::packMonsterSpawner(first);
+    std::set<std::array<int, 3>> cases;
+    size_t full = 0, actors = 0, impactDifferences = 0, spawnDifferences = 0;
+    std::string line;
+    while (std::getline(fixture, line)) {
+        std::istringstream input(line);
+        uint16_t tag;
+        int count, tile, vx, vy, mass, phase, expectedCount;
+        uint32_t expectedSeed;
+        uint64_t expectedImpact, expectedFinal, expectedActors, expectedVisuals;
+        require((input >> std::hex >> tag >> std::dec >> count >> tile >> vx >> vy >> mass >> phase
+                       >> expectedCount >> std::hex >> expectedSeed >> expectedImpact >> expectedFinal
+                       >> expectedActors >> expectedVisuals) && (input >> std::ws).eof(),
+                "invalid flame-to-spawner case");
+        require(tag >= 0x8000 && (count == 1 || count == 2 || count == 8) &&
+                (tile == 0x66 || tile == 0x67) && mass > 0 && mass <= 255 && phase >= 0 && phase <= 255 &&
+                ((vx == 2 && vy == 79) || (vx == 79 && (vy == 0 || vy == 4)) || (vx == -79 && vy == 0)) &&
+                expectedCount >= 0 && expectedCount <= count && cases.insert({tag, count, tile}).second,
+                "unexpected or duplicate flame-to-spawner input");
+        if (count == 8) ++full;
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        replay.setRandomSeed(0x12345678);
+        auto& state = replay.fixture();
+        auto& level = state.level_;
+        auto& map = state.mapPlaneMemory_;
+        level.width = 60;
+        level.height = 33;
+        map.beginLevel({}, {}, 1980);
+        level.tiles.assign(1980, 0);
+        level.wordLayer.assign(1980, 0);
+        for (uint8_t source = 1; source <= count; ++source) {
+            level.monsterSpawners.push_back(first);
+            state.spawnerStorage_.loadRecord(source, row);
+            state.spawnerStates_.push_back({first.spawnBudget, first.liveAllowance, first.cooldown});
+        }
+        const auto sources = [&] {
+            FlameDigest digest;
+            for (uint8_t source = 1; source <= count; ++source) {
+                const auto& bytes = state.spawnerStorage_.record(source);
+                const auto& projection = state.spawnerStates_.at(source - 1);
+                require(projection.remaining == bytes[9] && projection.availableSlots == bytes[10] &&
+                        projection.cooldown == bytes[27], "spawner counters diverged from physical row");
+                require(level.monsterSpawners.at(source - 1) == first, "changed immutable source template");
+                for (auto byte : bytes) digest.byte(byte);
+            }
+            return digest.value;
+        };
+        const int dx = (vx == 79) - (vx == -79), dy = (vy == 79);
+        const auto target = static_cast<uint16_t>(61 + dx + 60 * dy);
+        map.writeObject(61, 0x75, level.tiles, level.wordLayer);
+        map.writeObject(target, static_cast<uint8_t>(tile), level.tiles, level.wordLayer);
+        map.writeWord(target, tag, level.tiles, level.wordLayer);
+        state.damageLaneData_[0x661e] = static_cast<uint8_t>(phase);
+        state.flameRecords_.push_back({61, static_cast<int8_t>(vx), static_cast<int8_t>(vy),
+                                      static_cast<int8_t>(100 * dx), static_cast<int8_t>(100 * dy),
+                                      3, 0x75, 5, static_cast<uint8_t>(mass), 0x1234});
+        replay.updateFlameRecords();
+        const bool impact = sources() == expectedImpact && host.sound.requestCursor() == tag;
+        replay.updateMonsterSpawners();
+        const auto& slots = state.actorSlots_.state();
+        FlameDigest records, visuals;
+        for (size_t i = 0; i < slots.count; ++i) {
+            for (auto byte : slots.actors.at(i + 1)) records.byte(byte);
+            for (auto byte : slots.visuals.at(i + 2)) visuals.byte(byte);
+        }
+        actors += slots.count;
+        const bool spawned = sources() == expectedFinal && slots.count == expectedCount &&
+            slots.visualCount == expectedCount + 2 && state.monsters_.size() == slots.count &&
+            state.randomSeed_ == expectedSeed && records.value == expectedActors && visuals.value == expectedVisuals;
+        if (!impact) ++impactDifferences;
+        if (!spawned) ++spawnDifferences;
+        if (!impact || !spawned)
+            std::cerr << "flame tag=" << std::hex << tag << std::dec << " rows=" << count << " tile=" << tile
+                      << " impact=" << impact << " spawn=" << spawned << " actors=" << +slots.count << '\n';
+    }
+    if (impactDifferences || spawnDifferences)
+        std::cerr << "impact differences=" << impactDifferences << " spawn differences=" << spawnDifferences << '\n';
+    require(fixture.eof() && cases.size() == 142 && full == 130 && actors == 1024 &&
+            !impactDifferences && !spawnDifferences, "original flame-to-spawner replay differs");
+}
+
 void compareSoundTimeline(const resources::AssetCatalog& assets, const char* path, int count) {
     Host host(assets);
     host.milliseconds = 0;
@@ -1755,6 +1842,11 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--flame-planes") {
         checkFlamePlanes(assets);
         std::cout << "flame_physical_planes=ok cases=72 flagged_chains=40 natural_gameplay=0\n";
+        return 0;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--flame-spawners") {
+        checkFlameSpawners(assets);
+        std::cout << "flame_spawners=ok cases=142 full_bank_tags=130 actors=1024 natural_gameplay=0\n";
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");

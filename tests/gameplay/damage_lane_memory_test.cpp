@@ -166,7 +166,54 @@ void checkShrinkingDebrisBound() {
     require(damageLaneWord(memory, 0x207e) == 199);
 }
 
+void checkSpawnerBytes() {
+    constexpr uint16_t first = 0x74c6;
+    for (size_t count = 0; count <= 8; ++count) {
+        State state;
+        MonsterSpawnerStorage storage;
+        std::vector<SpawnerState> counters(count);
+        MonsterSpawnerStorage::DamageView active{storage, counters};
+        DamageLaneMemory memory(state.bytes, state.debris, state.collapse, state.flames, state.sound,
+                                state.seeded, {}, active);
+        const auto end = static_cast<uint16_t>(first + 30 * count);
+        state.memory.write(first, 0x55);  // Independent, unbound 251st collapse slot.
+        memory.write(first - 1, 0x31);
+        memory.write(end, 0x79);
+        require(state.memory.read(first - 1) == 0x31 && state.memory.read(end) == 0x79);
+        require(memory.read(first) == (count ? 0 : 0x79));
+        for (uint16_t address = first; address < end; ++address)
+            memory.write(address, static_cast<uint8_t>(address * 37));
+        for (uint8_t source = 1; source <= 8; ++source) {
+            const auto& row = storage.record(source);
+            if (source > count) {
+                require(row == MonsterSpawnerStorage::Record{});
+                continue;
+            }
+            for (size_t j = 0; j < row.size(); ++j) {
+                const auto address = static_cast<uint16_t>(first + (source - 1) * row.size() + j);
+                require(row[j] == static_cast<uint8_t>(address * 37) && memory.read(address) == row[j]);
+            }
+            require(counters[source - 1] == SpawnerState{row[9], row[10], row[27]});
+            auto changed = row;
+            changed[0] ^= 0xff;
+            storage.loadRecord(source, changed);
+            require(memory.read(static_cast<uint16_t>(first + (source - 1) * row.size())) == changed[0]);
+        }
+        require(storage.record(0) == MonsterSpawnerStorage::Record{});
+        require(state.memory.read(first) == (count ? 0x55 : 0x79));
+    }
+    MonsterSpawnerStorage storage;
+    std::array<SpawnerState, 9> oversized{};
+    try {
+        static_cast<void>(MonsterSpawnerStorage::DamageView{storage, oversized});
+    } catch (const std::out_of_range&) {
+        return;
+    }
+    throw std::runtime_error("oversized spawner view was accepted");
+}
+
 void unit() {
+    checkSpawnerBytes();
     checkShrinkingDebrisBound();
     checkDebrisLayout();
     State state;

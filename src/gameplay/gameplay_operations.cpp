@@ -96,13 +96,9 @@ void loadLevelEntities(GameplayFixture& game) {
     game.spawnerStates_.clear();
     for (size_t index = 0; index < game.level_.monsterSpawners.size(); ++index) {
         const MonsterSpawner& spawner = game.level_.monsterSpawners[index];
-        game.spawnerStorage_.loadRecord(static_cast<uint8_t>(index + 1),
-            lezac::resources::packMonsterSpawner(spawner));
-        SpawnerState state;
-        state.remaining = spawner.spawnBudget;
-        state.availableSlots = spawner.liveAllowance;
-        state.cooldown = spawner.cooldown;
-        game.spawnerStates_.push_back(state);
+        const auto row = lezac::resources::packMonsterSpawner(spawner);
+        game.spawnerStorage_.loadRecord(static_cast<uint8_t>(index + 1), row);
+        game.spawnerStates_.push_back(MonsterSpawnerStorage::counters(row));
     }
 }
 
@@ -1851,10 +1847,9 @@ void GameplayOperations::updateMonsterSpawners() {
         // frame 257 (0xE5 = 229 ticks after frame 28), period exactly 90.
         for (size_t i = 0; i < spawnerStates_.size() && i < level_.monsterSpawners.size(); ++i) {
             SpawnerState& state = spawnerStates_[i];
-            const MonsterSpawner& spawner = level_.monsterSpawners[i];
             const auto source = static_cast<uint8_t>(i + 1);
             if (legacyActorSeedsEnabled_) {
-                auto row = lezac::resources::packMonsterSpawner(spawner);
+                auto row = lezac::resources::packMonsterSpawner(level_.monsterSpawners[i]);
                 row[9] = static_cast<uint8_t>(state.remaining);
                 row[10] = static_cast<uint8_t>(state.availableSlots);
                 row[27] = state.cooldown;
@@ -1862,8 +1857,11 @@ void GameplayOperations::updateMonsterSpawners() {
             }
             const auto& row = spawnerStorage_.record(source);
             const bool ready = spawnerStorage_.tick(source);
-            state = {row[9], row[10], row[27]};
+            state = MonsterSpawnerStorage::counters(row);
             if (!ready) continue;
+            // 7AE1..7C32 reads constructor and RNG arguments from the same
+            // live record as the gate, including any earlier impact writes.
+            const auto spawner = lezac::resources::parseMonsterSpawner(row);
             ActiveMonster monster;
             monster.x = spawner.x;
             monster.kind = spawner.monsterKind;
@@ -1896,7 +1894,7 @@ void GameplayOperations::updateMonsterSpawners() {
                 static_cast<int16_t>(monster.x), static_cast<int16_t>(monster.y + monster.hotspotY)});
             if (!monster.actorOrder) continue;
             spawnerStorage_.consume(source);
-            state = {row[9], row[10], row[27]};
+            state = MonsterSpawnerStorage::counters(row);
             monster.ai0 = randomRangeValue(spawner.param0Base, spawner.param0Range);
             monster.ai1 = randomRangeValue(spawner.param1Base, spawner.param1Range);
             monster.ai2 = randomRangeValue(spawner.param2Base, spawner.param2Range);
@@ -2898,8 +2896,10 @@ void GameplayOperations::writeContactWordGuardAlias(size_t index, uint16_t word)
 
 lezac::gameplay::DamageLaneMemory<lezac::sound::SoundEngine>
     GameplayOperations::damageLaneMemory(std::array<int*, 4> lanes ) {
+        using Sources = MonsterSpawnerStorage::DamageView;
         return lezac::gameplay::DamageLaneMemory(damageLaneData_, debrisQueue_, collapseQueue_,
-            flameRecords_, sound_, tileSeederResult_, lanes);
+            flameRecords_, sound_, tileSeederResult_, lanes,
+            legacyActorSeedsEnabled_ ? Sources{} : Sources{spawnerStorage_, spawnerStates_});
     }
 
 lezac::gameplay::DamageLaneSeed GameplayOperations::seedDamageLaneContact(uint16_t cell, uint8_t& seededClass) {

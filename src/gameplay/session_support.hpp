@@ -93,6 +93,7 @@ using lezac::gameplay::clampConstructedActorVelocity8;
 using lezac::gameplay::TransientActor;
 using lezac::gameplay::Player;
 using lezac::gameplay::ActiveMonster;
+using lezac::gameplay::SpawnerState;
 using lezac::gameplay::BonusType;
 using lezac::gameplay::BonusDrop;
 using lezac::gameplay::State2VisualCursor;
@@ -465,19 +466,6 @@ inline LaneWriteTagModel laneWriteTagModelForTag(uint16_t tag) {
             static_cast<uint16_t>(forwardBase + di),
             static_cast<uint16_t>(reverseBase + di)};
 }
-
-struct SpawnerState {
-    int remaining = 0;
-    int availableSlots = 0;
-    // Live countdown byte (original record +0x1B). MUST stay uint8_t: the
-    // original decrements it before any gate (1000:7A9B `dec es:[di+0x1b]`),
-    // so a shipped 0 wraps to 255 and the first spawn lands 256 ticks in
-    // (capture: cd=0xE5 at frame 28, first walker at frame 257, 1458/1458
-    // byte transitions fit the dec-then-reload model).
-    uint8_t cooldown = 0;
-
-    bool operator==(const SpawnerState&) const = default;
-};
 
 // Facing anim-set pair table recovered from the shipped data segment
 // (DS:0x58/0x59, image linear 0xAA20): boss sets 0x0e -> frames 41..42,

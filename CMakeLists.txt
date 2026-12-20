@@ -8171,7 +8171,7 @@ if(BUILD_TESTING)
     set_tests_properties(monster_bomb_fallen_collector PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^monster_bomb_fallen_collector=ok death_tick=42 blocked_tick=64 reward=1 collected=0 score_delta=0 original_runtime_claim=0 visual_claim=0")
+            "^monster_bomb_fallen_collector=ok death_tick=42 contact_tick=64 marker=11 granted=0 score_delta=0 original_runtime_claim=0 visual_claim=0")
 
     add_test(NAME player_damage_death_live
         COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy

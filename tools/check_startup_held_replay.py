@@ -88,6 +88,16 @@ def check_pixels(path):
             "RGB stream differs from the controlled original capture")
 
 
+def stream_replay(executable, route, rgb):
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy")
+    with rgb.open("xb") as frames:
+        result = subprocess.run([executable.resolve(), route, "--rgb-stdout"], cwd=ROOT, env=env,
+                                stdout=frames, stderr=subprocess.PIPE, timeout=60, encoding="ascii",
+                                errors="backslashreplace")
+    require(result.returncode == 0, f"held-fire replay exited {result.returncode}: {result.stderr[-400:]}")
+    return result.stderr
+
+
 def replay(executable):
     context, text = pinned_trace()
     summary = capture.validate_context(context, text)
@@ -98,10 +108,7 @@ def replay(executable):
         route = Path(directory) / "gameplay.route"
         rgb = Path(directory) / "frames.rgb"
         route.write_bytes(gameplay_route(summary["startup_rng"], rows).encode("ascii"))
-        env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="dummy")
-        result = subprocess.run([executable.resolve(), route, rgb], cwd=ROOT, env=env, text=True,
-                                stdout=subprocess.PIPE, timeout=60, check=True)
-        check_records(rows, result.stdout)
+        check_records(rows, stream_replay(executable, route, rgb))
         check_pixels(rgb)
     print(f"startup_held_replay=ok frames={len(rows)} makes={summary['makes']} breaks={summary['breaks']} "
           f"death={rows[-1]['death_frame']} resumed={summary['resumed_seq']} rgb_pixels={len(rows) * 320 * 200}")

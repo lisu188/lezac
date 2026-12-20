@@ -37,7 +37,18 @@ def native_monsters(state, profiles=PROFILES):
     return result
 
 
-def cpp_monsters(state, profiles=PROFILES):
+def corpse_countdown(remaining, tick, phase):
+    # DOS decrements on odd ticks. At presentation the current actor pass
+    # is still due; after the update the next eligible pass is tick + 1.
+    require(phase in ('present', 'post_update') and fidelity.integer(tick, 0, 2**32 - 1),
+            'invalid corpse clock boundary')
+    next_odd = (tick + int(phase == 'post_update')) & 1
+    require(fidelity.integer(remaining, 1, 50) and remaining % 2 == next_odd,
+            'C++ corpse countdown phase differs')
+    return (remaining + next_odd) // 2
+
+
+def cpp_monsters(state, profiles=PROFILES, *, phase):
     result, orders = [], set()
     for monster in sorted(state['monsters'], key=lambda item: item['order']):
         require(monster['order'] not in orders and monster['health'][1] == 1, 'C++ actor order/liveness differs')
@@ -46,13 +57,16 @@ def cpp_monsters(state, profiles=PROFILES):
         corpse = kind == 12
         if corpse:
             require(behavior == 2 and slot + 1 in {p[2] for p in profiles} and attached == 0 and
-                    1 <= monster['health'][2] <= 50 and monster['animation'][5] == 0 and
+                    monster['animation'][5] == 0 and
                     monster['health'][4:6] == [1, 1], 'C++ corpse scope differs')
         else:
             require((kind, behavior, slot + 1) in profiles and attached == 1, 'C++ monster scope differs')
         row = dict(identity=monster['identity'], position=monster['position'], motion=monster['motion'],
                    ai=monster['ai'][:3], animation=[monster['animation'][i] for i in (0, 2, 3, 7, 4, 5, 6)])
-        row['raw_countdown' if corpse else 'hp'] = (monster['health'][2] + 1) // 2 if corpse else monster['health'][0]
+        if corpse:
+            row['raw_countdown'] = corpse_countdown(monster['health'][2], state['logic_tick'], phase)
+        else:
+            row['hp'] = monster['health'][0]
         result.append(row)
     return result
 

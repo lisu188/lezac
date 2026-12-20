@@ -89,9 +89,9 @@ def native_projection(state, dac, atlas):
                 monsters=projection.native_monsters(state), markers=projection.native_markers(state))
 
 
-def cpp_projection(state, terrain):
+def cpp_projection(state, terrain, *, phase):
     result = dict(mapped=campaign.cpp_boundary(state), lifecycle=returned.cpp_lifecycle(state),
-                  monsters=projection.cpp_monsters(state), markers=projection.cpp_markers(state))
+                  monsters=projection.cpp_monsters(state, phase=phase), markers=projection.cpp_markers(state))
     if terrain:
         result['terrain'] = projection.cpp_terrain(state)
     return result
@@ -251,7 +251,9 @@ def fixture(root=FIXTURE):
 
 def check_cpp_boundary(state, expected, phase):
     fidelity.validate_state(state)
-    difference = fidelity.first_difference(expected['projection'], cpp_projection(state, 'terrain' in expected['projection']))
+    require(phase == expected['phase'], 'gate C++ checkpoint phase differs')
+    actual = cpp_projection(state, 'terrain' in expected['projection'], phase=phase)
+    difference = fidelity.first_difference(expected['projection'], actual)
     require(difference is None, 'gate C++ projection differs: ' + str(difference))
     if phase == 'post_update' and expected['native_gate'] is not None:
         require(state['flow'][4] == int(projection.eligible(expected['native_gate'])), 'C++ completion gate timing differs')

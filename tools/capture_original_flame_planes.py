@@ -84,9 +84,9 @@ def digest(raw):
     return f'{result:016x}'
 
 
-def run(raw, case, mass=1, bank=b''):
+def prepare_flame_pass(raw, case, mass, bank=b'', *, velocity=None):
     original = OriginalUpdater(raw)
-    name, cell, dx, dy, tile, word, timer, *extra = case
+    _, cell, dx, dy, tile, word, timer, *extra = case
     glyph, origin = (extra + [0x75, 0x75])[:2]
     cpu, x86 = original.cpu, original.x86
     cpu.mem_write(DATA, original.initial)
@@ -99,6 +99,7 @@ def run(raw, case, mass=1, bank=b''):
     cpu.mem_write(DATA + 0xc1fe, struct.pack('<H', TILES >> 4))
     cpu.mem_write(DATA + 0xc204, struct.pack('<H', 60))
     cpu.mem_write(DATA + 0x78d6, bytes([mass]))
+    counts = None
     if bank:
         fragment = word >= 0xc000
         if tile != 0x66 or word < 0x8000 or len(bank) != 3 * (11 if fragment else 15):
@@ -111,19 +112,33 @@ def run(raw, case, mass=1, bank=b''):
     cpu.mem_write(TILES + cell, bytes([origin]))
     cpu.mem_write(TILES + target, bytes([tile]))
     cpu.mem_write(WORDS + (2 * target & 65535), struct.pack('<H', word))
-    ray = struct.pack('<HH4b3B', cell, 0x1234, 79 * dx, 79 * dy,
+    vx, vy = velocity if velocity is not None else (79 * dx, 79 * dy)
+    ray = struct.pack('<HH4b3B', cell, 0x1234, vx, vy,
                       100 * dx, 100 * dy, timer, glyph, 5)
     cpu.mem_write(DATA + 0x209e, ray)
     for reg, value in ((x86.UC_X86_REG_CS, 0x1000), (x86.UC_X86_REG_DS, 0x1aa2),
                        (x86.UC_X86_REG_SS, 0x8000), (x86.UC_X86_REG_SP, 0xff00),
                        (x86.UC_X86_REG_EFLAGS, 0x202)):
         cpu.reg_write(reg, value)
+    return original, counts
+
+
+def execute_flame_pass(original):
+    cpu, x86 = original.cpu, original.x86
     original.steps = 0
     cpu.emu_start(0x145fa, 0x1492f, count=100000)
     if cpu.reg_read(x86.UC_X86_REG_IP) != 0x492f or cpu.reg_read(x86.UC_X86_REG_CS) != 0x1000:
         raise ValueError('Original did not reach the end of the flame pass')
     if bytes(cpu.mem_read(0x10000, len(original.code))) != original.code:
         raise ValueError('Original code changed')
+
+
+def run(raw, case, mass=1, bank=b''):
+    original, counts = prepare_flame_pass(raw, case, mass, bank)
+    execute_flame_pass(original)
+    cpu = original.cpu
+    name, cell, dx, dy, tile, word, timer, *extra = case
+    glyph, origin = (extra + [0x75, 0x75])[:2]
     flames, = struct.unpack('<H', cpu.mem_read(DATA + 0x2076, 2))
     debris, collapses = struct.unpack('<HH', cpu.mem_read(DATA + 0x207e, 4))
     if bank:

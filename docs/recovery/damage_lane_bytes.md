@@ -2,9 +2,10 @@
 
 The C++ helpers in `src/gameplay/damage_lane_bytes.hpp` recover the shared DS
 operations in original routines `1000:3A7E`, `3B18`, `3BB2`, and `3D46`.
-`DamageLaneMemory` now integrates these operations with App's live typed debris,
-collapse, and flame queues, shared sound cursor, seeder result, and caller-axis
-bytes. `blendDebrisImpactLane` uses this adapter for direct-fragment impacts;
+`DamageLaneMemory` integrates these operations with App's live typed debris,
+collapse and flame queues, [loaded spawners](flame_physical_planes.md#impacts-on-loaded-spawners),
+shared sound cursor, seeder result and caller-axis bytes.
+`blendDebrisImpactLane` uses this adapter for direct-fragment impacts;
 `blendCollapseContacts` preserves the collapse caller's separate stack-value
 contract. Unmapped bytes persist between calls so modeled low-data writes can
 affect subsequent lookups. This is a production repair of the modeled aliases,

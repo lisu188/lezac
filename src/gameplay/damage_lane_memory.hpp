@@ -2,6 +2,7 @@
 
 #include "gameplay/damage_lane_bytes.hpp"
 #include "gameplay/fracture_records.hpp"
+#include "gameplay/monster_spawners.hpp"
 #include "gameplay/retained_record_queue.hpp"
 
 #include <array>
@@ -114,13 +115,15 @@ class DamageLaneMemory {
     Sound& sound_;
     uint8_t& seeded_;
     std::array<int*, 4> lanes_;
+    MonsterSpawnerStorage::DamageView spawners_;
 
 public:
     DamageLaneMemory(std::array<uint8_t, 65536>& bytes, RetainedRecordQueue<DebrisRecord>& debris,
         RetainedRecordQueue<CollapseRecord>& collapse, RetainedRecordQueue<FlameRecord>& flames,
-        Sound& sound, uint8_t& seeded, std::array<int*, 4> lanes = {})
+        Sound& sound, uint8_t& seeded, std::array<int*, 4> lanes = {},
+        MonsterSpawnerStorage::DamageView spawners = {})
         : bytes_(bytes), debris_(debris), collapse_(collapse), flames_(flames), sound_(sound),
-          seeded_(seeded), lanes_(lanes) {
+          seeded_(seeded), lanes_(lanes), spawners_(spawners) {
         const size_t retained = flames_.retainedSize();
         for (size_t index = retained; index < 199; ++index) {
             auto& record = flames_.retainedSlot(index);
@@ -149,6 +152,7 @@ public:
             const size_t offset = address - 0x292b;
             return debris_.retainedSlot(offset / DebrisRecord::byteCount).byteAt(offset % DebrisRecord::byteCount);
         }
+        if (const auto byte = spawners_.read(address)) return *byte;
         if (address >= 0x6620 && address < 0x74d5) {
             const size_t offset = address - 0x6620;
             return collapseLaneByte(collapse_.retainedSlot(offset / 15), offset % 15);
@@ -161,6 +165,7 @@ public:
     }
 
     void write(uint16_t address, uint8_t byte) {
+        if (spawners_.write(address, byte)) return;
         if (address >= 0x2074 && address < 0x2076) {
             sound_.writeSharedCursor(replaceLaneWordByte(sound_.requestCursor(), address - 0x2074, byte));
         } else if (address >= 0x2076 && address < 0x2078) {

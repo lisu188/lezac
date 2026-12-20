@@ -8757,14 +8757,14 @@ if(BUILD_TESTING)
         set_tests_properties(level2_flyer_switches PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 480 LABELS "level2;original;fullframe;checkpoint-continuation"
-            PASS_REGULAR_EXPRESSION "^level2_flyer_switches=ok routes=4 frames=1240 states=3720 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0")
+            PASS_REGULAR_EXPRESSION "^level2_flyer_switches=ok routes=4 frames=1240 states=3720 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=0 damage_boundaries=0 bombs=704 transients=4296")
         add_test(NAME level2_weapon_phases
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_weapon_phases.py
                     --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_weapon_phases_out)
         set_tests_properties(level2_weapon_phases PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-            TIMEOUT 900 LABELS "level2;original;fullframe;checkpoint-continuation"
-            PASS_REGULAR_EXPRESSION "^level2_weapon_phases=ok routes=13 frames=3114 states=9342 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0")
+            TIMEOUT 900 LABELS "level2;original;fullframe;checkpoint-continuation;dosbox-recording"
+            PASS_REGULAR_EXPRESSION "^level2_weapon_phases=ok routes=13 frames=3114 states=9342 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=5 damage_boundaries=2996 bombs=7047 transients=18662")
         add_test(NAME level1_handoff_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level1_handoff.py replay

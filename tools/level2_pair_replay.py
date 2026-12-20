@@ -8,6 +8,7 @@ import tempfile
 import flame_state_projection as flames
 import campaign_actor_backing as backing
 import level1_fidelity as fidelity
+import natural_explosion_playback as blast
 import natural_level2 as level2
 import natural_level5_entry as campaign
 import two_player_handoff as handoff
@@ -36,6 +37,12 @@ def check_case(case, name, last, expected, observe):
     settings, events = fidelity.read_route(route, campaign_start=FIRST)
     count = (last - FIRST + 1) * len(PHASES)
     hashes = {key: hashlib.sha256() for key in ('rgb', 'actors', 'terrain', 'states', 'live', 'weapons', 'flames')}
+    retained = 'damage' in expected
+    if retained:
+        hashes.update(damage=hashlib.sha256(), boundary_actors=hashlib.sha256())
+    require(hashes.keys() == expected.keys() - {'route'}, f'{name}: unexpected replay digests')
+    indices = blast.sprite_indices((level2.ROOT / 'BOMOMIMK.SPR').read_bytes())
+    boundaries = bombs = transients = 0
     with (run / 'trace.jsonl').open(encoding='ascii') as stream, backing.open_storage(case, FIRST, count) as physical:
         header = fidelity.strict_json(stream.readline())
         require(header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1'
@@ -44,6 +51,8 @@ def check_case(case, name, last, expected, observe):
                 and header['actor_storage_mode'] == 'production-owned' and header['legacy_actor_seed_adapter'] is False
                 and header['input_model'] == 'sdl-events-original-intro-wait-v1'
                 and header['original_fidelity_claim'] is False, 'unexpected App replay protocol')
+        require(header.get('damage_storage') == 'retained-damage-v1' if retained else 'damage_storage' not in header,
+                f'{name}: wrong damage storage protocol')
         seq = FIRST_SEQ
         for tick in range(FIRST, last + 1):
             for phase in PHASES:
@@ -52,7 +61,9 @@ def check_case(case, name, last, expected, observe):
                 require(row['kind'] == 'checkpoint' and (row['tick'], row['phase'], row['seq']) == (tick, phase, seq)
                         and row['events'] == events.get(tick-1, []), where + ': wrong checkpoint or input')
                 seq += 1
-                raw, _ = physical(row)
+                raw, orders = physical(row)
+                boundary = retained and phase in backing.PHASES
+                require(('damage_storage_hex' in row) == boundary, where + ': misplaced or missing damage storage')
                 if phase == 'input':
                     continue
                 state = row['state']
@@ -63,6 +74,17 @@ def check_case(case, name, last, expected, observe):
                     require(row['frame'] == f'frame_{tick:06d}.ppm', where + ': wrong frame')
                     hashes['rgb'].update(fidelity.read_ppm(fidelity.safe_file(run, row['frame'])))
                 observe(name, tick, phase, state, raw)
+                # The DOSBox runs have two boundaries per tick. The calibrated
+                # continuation also covers the intervening non-player update.
+                if boundary:
+                    ds = blast.damage_projection(state, row['damage_storage_hex'], hashes['damage'])
+                    hashes['boundary_actors'].update(raw)
+                    boundaries += 1
+                else:
+                    ds = bytearray(65536)
+                blast.check_actor_playback(state, ds, raw, orders, indices, where)
+                bombs += len(state['bombs'])
+                transients += len(state['transients'])
                 # Four counts, zero-based type, chord duration, fire latch, in slot order.
                 for player in state['players']:
                     hashes['weapons'].update(bytes((*player['inventory'], player['cooldowns'][2],
@@ -79,6 +101,7 @@ def check_case(case, name, last, expected, observe):
                 'incomplete or trailing App replay')
     for key, digest in hashes.items():
         require(digest.hexdigest() == expected[key], f'{name}: {key} differs from original')
+    return boundaries, bombs, transients
 
 
 def run_suite(description, label, expected, routes, observe):
@@ -89,13 +112,21 @@ def run_suite(description, label, expected, routes, observe):
     args.out.mkdir(parents=True, exist_ok=True)
     require(routes.keys() == expected.keys(), 'wrong Level 2 route set')
     frames = 0
+    recorded = boundaries = bombs = transients = 0
     for name, (last, controls) in routes.items():
         with tempfile.TemporaryDirectory(dir=args.out.resolve()) as tmp:
             case = Path(tmp)
             source = case / 'controls.route'
             source.write_bytes(make_route(last, controls))
-            campaign.run_pinned_route(args.exe, case, source, expected[name]['route'], first=FIRST, campaign=True)
-            check_case(case, name, last, expected[name], observe)
+            retained = 'damage' in expected[name]
+            campaign.run_pinned_route(args.exe, case, source, expected[name]['route'], first=FIRST,
+                                      campaign=True, damage_storage=retained)
+            samples, timed, sprites = check_case(case, name, last, expected[name], observe)
+            recorded += int(retained)
+            boundaries += samples
+            bombs += timed
+            transients += sprites
             frames += last - FIRST + 1
     print(f'{label}=ok routes={len(routes)} frames={frames} states={3 * frames} '
-          'checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0')
+          f'checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 '
+          f'dosbox_recordings={recorded} damage_boundaries={boundaries} bombs={bombs} transients={transients}')

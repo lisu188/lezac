@@ -101,6 +101,13 @@ def observe_actors(ds, physical, orders, where):
             f'{where}: typed actor order differs')
 
 
+def check_actor_playback(state, ds, physical, orders, indices, where):
+    """Compare typed playback to the retained physical actor and visual bytes."""
+    observe_actors(ds, physical, orders, where)
+    bombs.compare(state, bombs.native_bombs(ds))
+    check_transients(state, ds, indices)
+
+
 def compare_state(state, expected):
     mapped = route.compact_boundary(route.handoff.boundary(state, bytes.fromhex(state['palette_rgb_hex'])))
     require(mapped == expected['mapped'] and route.cpp_tables(state) == expected['tables'],
@@ -124,9 +131,7 @@ def check_case(case):
         # Reuse the native field decoders on the observed C++ bytes. Both raw
         # streams are checked against DOS hashes independently of the decoders.
         ds = damage_projection(state, row['damage_storage_hex'], damage)
-        observe_actors(ds, physical, orders, where)
-        bombs.compare(state, bombs.native_bombs(ds))
-        check_transients(state, ds, indices)
+        check_actor_playback(state, ds, physical, orders, indices, where)
         for key in counts:
             counts[key] += len(state[key])
 

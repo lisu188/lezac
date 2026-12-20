@@ -172,8 +172,7 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         reentryTimer2_ = 0;
         fireLatches_.clear();
         reentryGate_ = true;
-        noActivePlayerTicks_ = 0;
-        levelRestartPromoted_ = false;
+        sharedWait_ = {};
         deathStateTimer_ = 0;
         deathStateTimer2_ = 0;
         pendingLifeLoss_ = false;
@@ -237,7 +236,11 @@ void GameplayOperations::beginLevelForPlay(int index) {
         }
         // 1000:2AF2 resets selection on reload; 2F69 initializes counts only for a new game.
         bombInventory_.selected = bombInventory2_.selected = BombType::Small;
-        if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("level_init");
+        if (sharedWait_.promoted && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("level_init");
+        // 2B4E..2BA3 resets both banks and chord counters before the caption.
+        if (services_.resetGameplayInput) services_.resetGameplayInput();
+        fireLatches_.clear();
+        weaponSwitchHoldTicks_ = weaponSwitchHoldTicks2_ = 0;
         levelIndex_ = (index + static_cast<int>(levels_.size())) % static_cast<int>(levels_.size());
         const auto& next = levels_[levelIndex_];
         mapPlaneMemory_.beginLevel(level_.tiles, level_.wordLayer,
@@ -268,17 +271,17 @@ void GameplayOperations::beginLevelForPlay(int index) {
         LevelIntroPattern pattern = makeLevelIntroPattern();
         levelFlow_.beginIntro(levelIndex_, std::move(pattern), presentationMilliseconds(),
                               ui_.snapshot().italian, ui_.levelTypingDelay());
-        if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
+        if (sharedWait_.promoted && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_wait");
         if (!levelFlow_.interactiveEnabled()) finishLevelIntro();
     }
 
 void GameplayOperations::finishLevelIntro() {
         if (!levelFlow_.intro().active) return;
-        if (levelRestartPromoted_ && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_ack");
+        if (sharedWait_.promoted && debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("intro_ack");
         const int index = levelFlow_.intro().levelIndex;
         const uint32_t frame = levelIntroFrame_;
         const int countdown1 = reentryTimer_, countdown2 = reentryTimer2_;
-        const uint8_t fallback = noActivePlayerTicks_;
+        const uint8_t fallback = sharedWait_.ticks;
         const auto counts1 = bombInventory_.counts, counts2 = bombInventory2_.counts;
         const int carriedEnergy1 = energy_, carriedEnergy2 = energy2_;
         Level decodedLevel = std::move(level_);
@@ -291,7 +294,8 @@ void GameplayOperations::finishLevelIntro() {
         logicTick_ = frame;
         reentryTimer_ = countdown1;
         reentryTimer2_ = countdown2;
-        noActivePlayerTicks_ = fallback;
+        // Only the counter survives the caption, not the promotion flag.
+        sharedWait_.ticks = fallback;
         player_.animation = ActorAnimation::initialize(2, 9, 1, 1);
         buildBackdropBuffer();
     }
@@ -678,7 +682,7 @@ GameplayOperations::ReentrySlot GameplayOperations::reentrySlot(uint8_t marker) 
 void GameplayOperations::updatePlayerReentryPrepass(const FrameControls& controls) {
         // State-2 countdown precedes both actor passes (1000:7C89).
         // 1000:7E9D/7EA2 clear BOTH latches on the first successful reentry.
-        if (!reentryGate_) noActivePlayerTicks_ = kSharedReentryTicks - 1;
+        sharedWait_.prepare(reentryGate_);
         fireLatches_.merge(controls.p1Reenter, controls.p2Reenter);
         for (uint8_t marker = 1; marker <= 2; ++marker) {
             const auto slot = reentrySlot(marker);
@@ -2355,7 +2359,7 @@ void GameplayOperations::advanceReentry(ReentrySlot slot) {
             }
         }
         if (lives < 0 || ui_.snapshot().menu) return;
-        if (!reentryGate_) noActivePlayerTicks_ = kSharedReentryTicks - 1;
+        sharedWait_.prepare(reentryGate_);
         if (originalPlayerState(startMarker) == 2) updateWaitingPlayerPlacement(player);
     }
 
@@ -2364,20 +2368,12 @@ uint8_t GameplayOperations::originalPlayerState(uint8_t player) const {
         const int lives = player == 2 ? lives2_ : lives_;
         const bool dead = player == 2 ? player2Dead_ : playerDead_;
         const bool pending = player == 2 ? pendingLifeLoss2_ : pendingLifeLoss_;
-        if (lives < 0) return 0;
-        return dead && !pending && !levelRestartPromoted_ ? 2 : 1;
+        return sharedWait_.playerState(lives, dead, pending);
     }
 
 bool GameplayOperations::updateSharedReentryFallback() {
-        if (originalPlayerState(1) == 1 || originalPlayerState(2) == 1) {
-            noActivePlayerTicks_ = 0;
+        if (!sharedWait_.advance(originalPlayerState(1), originalPlayerState(2), debugReentryBoundaryObserver_))
             return false;
-        }
-        if (debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("fallback_increment");
-        ++noActivePlayerTicks_;
-        if (noActivePlayerTicks_ != kSharedReentryTicks) return false;
-        if (debugReentryBoundaryObserver_) debugReentryBoundaryObserver_("fallback_promote");
-        levelRestartPromoted_ = true;
         restartCurrentLevelAfterDeath();
         return true;
     }

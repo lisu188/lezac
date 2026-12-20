@@ -2,6 +2,7 @@
 #include "gameplay/session_support.hpp"
 #include "sound/playback_timeline.hpp"
 #include "core/frame_pacing.hpp"
+#include <functional>
 
 namespace lezac::gameplay {
 using namespace detail;
@@ -24,6 +25,40 @@ struct PlayerFireLatches {
     }
 
     constexpr void clear() noexcept { first = second = false; }
+};
+
+// DS:79B9 counts shared waiting ticks, independently of the two actor
+// countdown words. Promotion changes global state before the caption; the
+// physical player records keep behavior 2 until the caption is acknowledged.
+struct SharedReentryWait {
+    uint8_t ticks = 0;
+    bool promoted = false;
+
+    constexpr bool operator==(const SharedReentryWait&) const = default;
+
+    constexpr void prepare(bool gateOpen) noexcept {
+        if (!gateOpen) ticks = kSharedReentryTicks - 1;
+    }
+
+    [[nodiscard]] constexpr uint8_t playerState(int reserves, bool dead, bool pendingLifeLoss) const noexcept {
+        if (reserves < 0) return 0;
+        return dead && !pendingLifeLoss && !promoted ? 2 : 1;
+    }
+
+    // 7EEA..7F34 checks the states after both fire latches have been sampled.
+    [[nodiscard]] bool advance(uint8_t first, uint8_t second,
+                               const std::function<void(const char*)>& observe) {
+        if (first == 1 || second == 1) {
+            ticks = 0;
+            return false;
+        }
+        if (observe) observe("fallback_increment");
+        ++ticks;
+        if (ticks != kSharedReentryTicks) return false;
+        if (observe) observe("fallback_promote");
+        promoted = true;
+        return true;
+    }
 };
 
 struct GameplayFixture {
@@ -74,8 +109,7 @@ struct GameplayFixture {
     int reentryTimer2_ = 0;
     PlayerFireLatches fireLatches_;
     bool reentryGate_ = true;
-    uint8_t noActivePlayerTicks_ = 0;
-    bool levelRestartPromoted_ = false;
+    SharedReentryWait sharedWait_;
     uint32_t levelIntroFrame_ = 0;
     int deathStateTimer_ = 0;
     int deathStateTimer2_ = 0;
@@ -163,8 +197,8 @@ struct GameplayView {
     const bool& reentryFire1_;
     const bool& reentryFire2_;
     const decltype(GameplayFixture::reentryGate_)& reentryGate_;
-    const decltype(GameplayFixture::noActivePlayerTicks_)& noActivePlayerTicks_;
-    const decltype(GameplayFixture::levelRestartPromoted_)& levelRestartPromoted_;
+    const uint8_t& noActivePlayerTicks_;
+    const bool& levelRestartPromoted_;
     const decltype(GameplayFixture::levelIntroFrame_)& levelIntroFrame_;
     const decltype(GameplayFixture::deathStateTimer_)& deathStateTimer_;
     const decltype(GameplayFixture::deathStateTimer2_)& deathStateTimer2_;

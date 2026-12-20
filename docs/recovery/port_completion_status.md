@@ -594,6 +594,13 @@ on the simultaneous-tap route. The separate 16-bit continuation also
 checks the prepass before the shared fallback counter changes. These are
 normalized control events, not physical keyboard or host timing evidence.
 
+The [Level 2 shared restart](level2_shared_restart.md) reaches the 230th
+wait tick and distinguishes P1, P2, simultaneous and absent fire. Five
+overlapping routes check 4,426 gameplay frames and 8,852 storage boundaries.
+After a timeout the original clears held controls before the caption.
+The corrected App matches the completed caption and 170 resumed updates
+without a spurious P2 pickup. This does not measure host typematic timing.
+
 Resolved: `state2_death_presentation_frame_compare` — a live original death
 was captured (snail contact on level 1, frames plus DS snapshots showing
 `DS:0x79EA` lives 2→1 and the `DS:0x79EC` energy reset on reentry); the

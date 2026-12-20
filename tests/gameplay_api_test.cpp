@@ -29,6 +29,38 @@ void require(bool condition, const char* message) {
 using test::Host;
 using test::writeCanvasFrame;
 
+void checkSharedReentryWait() {
+    for (uint8_t first = 0; first <= 2; ++first) {
+        for (uint8_t second = 0; second <= 2; ++second) {
+            for (int current = 0; current < 256; ++current) {
+                SharedReentryWait wait{static_cast<uint8_t>(current)};
+                const bool active = first == 1 || second == 1;
+                const bool restart = !active && current == 229;
+                int notifications = 0;
+                const bool reload = wait.advance(first, second, [&](std::string_view event) {
+                    require(!wait.promoted, "promotion occurred before the observer");
+                    if (++notifications == 1)
+                        require(event == "fallback_increment" && wait.ticks == current, "wrong increment boundary");
+                    else
+                        require(event == "fallback_promote" && wait.ticks == 230, "wrong promotion boundary");
+                });
+                require(reload == restart && wait.promoted == restart, "wrong shared restart decision");
+                require(wait.ticks == (active ? 0 : (current + 1) % 256), "shared counter is not a byte");
+                require(notifications == (active ? 0 : restart ? 2 : 1), "wrong shared wait notifications");
+            }
+        }
+    }
+
+    SharedReentryWait wait{17};
+    wait.prepare(true);
+    require(wait.ticks == 17 && wait.playerState(0, true, true) == 1 &&
+            wait.playerState(0, true, false) == 2, "death countdown and wait must be distinct");
+    wait.prepare(false);
+    require(wait.ticks == 229 && wait.advance(2, 0, {}), "closed gate did not accelerate the restart");
+    require(wait.playerState(0, true, false) == 1 && wait.playerState(-1, true, false) == 0,
+            "restart must promote waiting players only");
+}
+
 struct PatternDigest {
     uint64_t value = 0xcbf29ce484222325ULL;
 
@@ -140,7 +172,7 @@ void checkActorTargets(const resources::AssetCatalog& assets, const char* path) 
     diagnostics::GameplayReplay replay(host.services());
     auto& state = replay.fixture();
     state.playerCount_ = 2;
-    state.pendingLifeLoss_ = state.pendingLifeLoss2_ = state.levelRestartPromoted_ = false;
+    state.pendingLifeLoss_ = state.pendingLifeLoss2_ = state.sharedWait_.promoted = false;
     ActiveMonster actor;
     actor.x = 32767;
     actor.y = -32768;
@@ -1597,6 +1629,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");
+    checkSharedReentryWait();
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/video.txt", 189);
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/timing.txt", 196);
     compareSessionAndReplay(assets, 0, 1);

@@ -87,26 +87,20 @@ def tables(state):
             'players': [player_row(p) for p in state['players']]}
 
 
-def observe(name, tick, phase, state, raw):
-    where = f'{name} {tick} {phase}'
-    # The countdown and fire checks precede 7EEA. Death and the shared
-    # fallback counter are committed after that boundary.
-    pre = tick - (phase == 'present')
-    post = tick - (phase != 'post_update')
-    waiting = {1324: 1, 1325: 2}.get(post, 0) if name in ('twin-tap', 'twin-stagger') else 0
-    require(state['reentry'][:2] == [1, waiting], where + ': gate or shared fallback changed')
+def check_countdowns(state, raw, pre, post, returns, where):
+    # No pair means no deaths; a missing return tick means still waiting.
     for index, player in enumerate(state['players']):
         slot = raw[38 * index:38 * (index + 1)]
         hit = DIED[index]
-        died = name in RESUMED and post >= hit
+        died = returns is not None and post >= hit
         reserve, dead, timer, pending = 2, False, 0, 0
         if died:
             due = hit + 60
-            returned = RESUMED[name][index]
+            returned = returns[index]
             reserve -= int(pre >= due)
-            dead = pre < returned
+            dead = returned is None or pre < returned
             # The physical word wraps while waiting and freezes on return.
-            timer = (due - min(pre, returned)) & 0xffff
+            timer = (due - (pre if dead else returned)) & 0xffff
             pending = max(0, due - pre)
         require(player['health'][1:3] == [reserve, int(dead)] and slot[21] == (2 if dead else index),
                 where + f': P{index + 1} reserve or behavior')
@@ -115,6 +109,17 @@ def observe(name, tick, phase, state, raw):
                 where + f': P{index + 1} countdown')
         if died:
             require(player['health'][0] == slot[36] == 100, where + ': restart health')
+
+
+def observe(name, tick, phase, state, raw):
+    where = f'{name} {tick} {phase}'
+    # The countdown and fire checks precede 7EEA. Death and the shared
+    # fallback counter are committed after that boundary.
+    pre = tick - (phase == 'present')
+    post = tick - (phase != 'post_update')
+    waiting = {1324: 1, 1325: 2}.get(post, 0) if name in ('twin-tap', 'twin-stagger') else 0
+    require(state['reentry'][:2] == [1, waiting], where + ': gate or shared fallback changed')
+    check_countdowns(state, raw, pre, post, RESUMED.get(name), where)
     if name == 'twin-tap' and tick == 1326:
         require([p['waiting'][3] for p in state['players']] == ([1, 1] if phase == 'present' else [0, 0]),
                 where + ': first reentry must consume both keys')

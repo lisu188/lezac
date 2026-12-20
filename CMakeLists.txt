@@ -8772,6 +8772,20 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 780 LABELS "level2;original;fullframe;checkpoint-continuation;dosbox-recording"
             PASS_REGULAR_EXPRESSION "^level2_reentry=ok routes=4 frames=2600 states=7800 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=4 damage_boundaries=5200 bombs=2549 transients=8588")
+        add_test(NAME level2_shared_restart
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_shared_restart.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_shared_restart_out)
+        set_tests_properties(level2_shared_restart PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 780 LABELS "level2;original;fullframe;checkpoint-continuation;dosbox-recording"
+            PASS_REGULAR_EXPRESSION "^level2_shared_restart=ok routes=4 frames=3433 states=10299 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=4 damage_boundaries=6866 bombs=2376 transients=8228")
+        add_test(NAME level2_restart_return
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_restart_return.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_restart_return_out)
+        set_tests_properties(level2_restart_return PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 360 LABELS "level2;original;fullframe;dosbox-recording"
+            PASS_REGULAR_EXPRESSION "^level2_restart_return=ok frames=993 boundaries=1986 caption=1 resumed=170 fresh_dosbox=0 wall_clock_claim=0 manual_input=0 whole_game_claim=0")
         add_test(NAME level2_weapon_phases
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_weapon_phases.py
                     --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_weapon_phases_out)

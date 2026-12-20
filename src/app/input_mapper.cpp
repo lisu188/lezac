@@ -111,24 +111,35 @@ ui::Key InputMapper::mainMenuKey(SDL_Keycode code, uint16_t modifiers) {
     return key(code);
 }
 
-gameplay::FrameControls InputMapper::controlsFromKeyboard(const uint8_t* keys, int playerCount) {
+void InputMapper::clearHeldGameplayKeys(const uint8_t* keys) {
+    // 1000:2B4E..2B80 clears the game's banks, not the physical keyboard.
+    clearedAtLevelStart_.reset();
+    for (const auto code : {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_M, SDL_SCANCODE_C,
+                            SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN})
+        if (keys && keys[code]) clearedAtLevelStart_.set(code);
+}
+
+void InputMapper::observeKeyMake(SDL_Scancode code) {
+    // Typematic makes can also repopulate a cleared bank.
+    if (code > SDL_SCANCODE_UNKNOWN && code < SDL_NUM_SCANCODES)
+        clearedAtLevelStart_.reset(code);
+}
+
+gameplay::FrameControls InputMapper::controlsFromKeyboard(const uint8_t* keys, int playerCount) const {
+    const auto held = [&](SDL_Scancode code) { return keys[code] && !clearedAtLevelStart_[code]; };
     gameplay::FrameControls controls;
     controls.hasPhysicalDownBanks = true;
-    controls.physicalCDown = keys[SDL_SCANCODE_C] != 0;
-    controls.physicalArrowDown = keys[SDL_SCANCODE_DOWN] != 0;
+    controls.physicalCDown = held(SDL_SCANCODE_C);
+    controls.physicalArrowDown = held(SDL_SCANCODE_DOWN);
     // Original banks at 1000:6175/61DE. Arrows remain a single-player alias.
-    controls.p1Left = keys[SDL_SCANCODE_Z] ||
-                      (playerCount == 1 && keys[SDL_SCANCODE_LEFT]);
-    controls.p1Right = keys[SDL_SCANCODE_X] ||
-                       (playerCount == 1 && keys[SDL_SCANCODE_RIGHT]);
-    controls.p1Jump = keys[SDL_SCANCODE_M] ||
-                      (playerCount == 1 && keys[SDL_SCANCODE_UP]);
-    controls.p1Down = keys[SDL_SCANCODE_C] ||
-                      (playerCount == 1 && keys[SDL_SCANCODE_DOWN]);
-    controls.p2Left = playerCount > 1 && keys[SDL_SCANCODE_LEFT];
-    controls.p2Right = playerCount > 1 && keys[SDL_SCANCODE_RIGHT];
-    controls.p2Jump = playerCount > 1 && keys[SDL_SCANCODE_UP];
-    controls.p2Down = playerCount > 1 && keys[SDL_SCANCODE_DOWN];
+    controls.p1Left = held(SDL_SCANCODE_Z) || (playerCount == 1 && held(SDL_SCANCODE_LEFT));
+    controls.p1Right = held(SDL_SCANCODE_X) || (playerCount == 1 && held(SDL_SCANCODE_RIGHT));
+    controls.p1Jump = held(SDL_SCANCODE_M) || (playerCount == 1 && held(SDL_SCANCODE_UP));
+    controls.p1Down = controls.physicalCDown || (playerCount == 1 && controls.physicalArrowDown);
+    controls.p2Left = playerCount > 1 && held(SDL_SCANCODE_LEFT);
+    controls.p2Right = playerCount > 1 && held(SDL_SCANCODE_RIGHT);
+    controls.p2Jump = playerCount > 1 && held(SDL_SCANCODE_UP);
+    controls.p2Down = playerCount > 1 && controls.physicalArrowDown;
     return controls;
 }
 }

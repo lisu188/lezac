@@ -22,6 +22,24 @@ two capture reports, row streams and private DS archives are recorded in
 `source_hashes` inside the compact reference. No RAM dumps or screenshots are
 needed for the registered tests.
 
+The Level 5 exit replay also checks 2,754 kind-3 updates and 5,508 flyer
+sprite samples over the 918 frames. There are 209 far steering decisions
+(15 simultaneous pairs) and two [close pursuits](natural_level5_entry.md#close-pursuit).
+The latter give velocities (383,248) at 15315 and (-84,449) at 15326,
+without advancing the seed. Isolated execution of the original movement
+code reproduced the position, velocity and fraction on all 2,754 steps.
+
+To recheck the ordered actor, sprite and spawner digest from the two
+private DOS folders, run:
+
+```sh
+python3 -B tools/verify_level5_gate_flyers.py "$DOS_THRESHOLD" "$DOS_HANDOFF"
+```
+
+The verifier checks both projections of tick 15573 in both archives,
+then counts that tick once. The full DS images differ at 27 byte offsets
+per boundary; no whole-segment equality is claimed.
+
 WSL REA with Ghidra 12.1.4 matched the shipped instruction bytes for the
 two flags and empty-queue predicate at 1000:8283..8297, the level increment
 at 1000:2051..2054, and the final-level check at 1000:829B..82A1 (inclusive).

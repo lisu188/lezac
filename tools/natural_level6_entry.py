@@ -8,6 +8,7 @@ from pathlib import Path
 import natural_level5_entry as previous
 import natural_level5_queues as queues
 import flame_state_projection as flames
+import level5_flyer_motion as flight
 from natural_route_window import compare_window
 
 fidelity = previous.fidelity
@@ -17,7 +18,7 @@ ROUTE_SHA = '0319a795b97022b8677c1069c6cd481ade7c62a340b44494947c3714ecdec516'
 REFERENCE_SHA = '2c26bd26574f5665927bacee233249264d87a3d95f4930964c37632dde4c17dc'
 PICKUP_SHA = '0e7f705314896eef9223d262a2dfcbc3799f32b4cc7375df8143b75b8c0c63ce'
 PICKUP_ROUTE_SHA = 'ca8a042acc3806091df82fe780edabf67f58b1bf688897d0598f872432d1547c'
-GATE_FIRST, GATE_LAST = 14853, 15770
+GATE_FIRST, GATE_LAST = flight.GATE.first, flight.GATE.last
 ENTRY_FIRST, ENTRY_LAST = 16501, 16515
 PICKUP_LAST = 16636
 PICKUP_CELLS = {16589: (148, 55, 114), 16608: (140, 54, 111)}
@@ -120,8 +121,11 @@ def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, 
         require(r['present']['flags'] == r['post_update']['flags'], 'original HUD latches changed at wrong boundary')
     expected = {(r['tick'],ph):dict(tick=r['tick'], phase=ph, projection=r[ph], rgb_sha256=r['rgb'])
                 for r in rows for ph in ('present', 'post_update')}
+    flyers = flight.Flight(flight.GATE) if gate else None
     def check(state, want):
         compare_state(state, want)
+        if flyers is not None:
+            flyers.observe(state, want)
         if extra is not None:
             extra(state, want['tick'], want['phase'])
     result = compare_window(case, first=first, last=last, settings=settings, events=events, expected=expected,
@@ -132,6 +136,8 @@ def compare_route_rows(case, rows, first, last, route, pin, ref, *, gate=False, 
         seqs = seqs + [ref['fifth_reel']]
     result['result_reels_by_level'] = previous.check_reels(case / 'run/result_reels.jsonl', seqs,
             expected_sizes=[42, 34, 58, 42] if gate else [42, 34, 58, 42, 58])
+    if flyers is not None:
+        result.update(flyers.report())
     return result
 
 

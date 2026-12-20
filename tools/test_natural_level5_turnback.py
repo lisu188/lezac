@@ -228,7 +228,7 @@ class TurnbackTest(unittest.TestCase):
         offset = turnback.replay_offset(turnback.WEST)
         self.assertEqual((len(rows), offset), (1626, 690))
         self.assertEqual((entry.FIRST + offset, entry.FIRST + len(rows) - 1),
-                         (turnback.flight.FIRST, turnback.flight.LAST))
+                         (turnback.flight.WEST.first, turnback.flight.WEST.last))
         self.assertEqual([entry.FIRST+i for i,r in enumerate(rows) if i >= offset and
                           r['present']['collected'] != r['post_update']['collected']], [13677, 13875])
         awards = [(entry.FIRST+i,r['present']['collected'],r['post_update']['collected'])

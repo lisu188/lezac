@@ -235,8 +235,7 @@ protected:
     void updateLevelCompletion();
     void selectPlayerPosture(Player& player, uint8_t spriteBase, bool dropping);
     void updatePlayerGravity(Player& player, bool bottom, uint8_t spriteBase, int& y);
-    void updatePlayer(Player& player, bool left, bool right, bool jump, bool switchWeapon,
-                      uint8_t spriteBase, bool down = false);
+    void updatePlayer(Player& player, PlayerControls controls, uint8_t spriteBase);
     void applyPlayerTerrainDamage(Player& player, int& energy);
     void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin);
     void updateDyingPlayerMotion(Player& player);

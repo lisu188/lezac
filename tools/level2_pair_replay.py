@@ -1,0 +1,101 @@
+"""Common two-player Level 2 replay from the original menu and input stream."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+
+import flame_state_projection as flames
+import campaign_actor_backing as backing
+import level1_fidelity as fidelity
+import natural_level2 as level2
+import natural_level5_entry as campaign
+import two_player_handoff as handoff
+
+require = fidelity.require
+FIRST = handoff.INTRO + 1
+PHASES = ('input', 'present', 'after_nonplayers', 'post_update')
+# 10 initial records, four per playing tick, three during results and intro.
+FIRST_SEQ = 10 + 4 * (handoff.CLEAR - handoff.FIRST + 1) + 3 * (handoff.INTRO - handoff.CLEAR)
+
+
+def make_route(last, controls):
+    require(fidelity.sha256(handoff.ROUTE) == handoff.ROUTE_SHA, 'two-player handoff changed')
+    prefix, _, _ = handoff.ROUTE.read_bytes().partition(b'event 742 down x')
+    require(prefix.endswith(b'event 731 up return\n'), 'wrong Level 2 input boundary')
+    return prefix.replace(b'ticks 932\n', f'ticks {last}\n'.encode('ascii'), 1) + controls + b'end\n'
+
+
+def encoded(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
+
+
+def check_case(case, name, last, expected, observe):
+    route, run = case / 'route.txt', case / 'run'
+    require(fidelity.sha256(route) == expected['route'], 'wrong input route')
+    settings, events = fidelity.read_route(route, campaign_start=FIRST)
+    count = (last - FIRST + 1) * len(PHASES)
+    hashes = {key: hashlib.sha256() for key in ('rgb', 'actors', 'terrain', 'states', 'live', 'weapons', 'flames')}
+    with (run / 'trace.jsonl').open(encoding='ascii') as stream, backing.open_storage(case, FIRST, count) as physical:
+        header = fidelity.strict_json(stream.readline())
+        require(header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1'
+                and header['route_fnv1a64'] == fidelity.fnv1a64(route.read_bytes())
+                and header['ticks'] == settings['ticks'] == last and header['capture_from_tick'] == FIRST
+                and header['actor_storage_mode'] == 'production-owned' and header['legacy_actor_seed_adapter'] is False
+                and header['input_model'] == 'sdl-events-original-intro-wait-v1'
+                and header['original_fidelity_claim'] is False, 'unexpected App replay protocol')
+        seq = FIRST_SEQ
+        for tick in range(FIRST, last + 1):
+            for phase in PHASES:
+                row = fidelity.strict_json(stream.readline())
+                where = f'{name} {tick} {phase}'
+                require(row['kind'] == 'checkpoint' and (row['tick'], row['phase'], row['seq']) == (tick, phase, seq)
+                        and row['events'] == events.get(tick-1, []), where + ': wrong checkpoint or input')
+                seq += 1
+                raw, _ = physical(row)
+                if phase == 'input':
+                    continue
+                state = row['state']
+                fidelity.validate_state(state)
+                require(state['level'] == 2 and state['dimensions'] == [100, 53] and state['player_count'] == 2,
+                        where + ': wrong level or player count')
+                if phase == 'present':
+                    require(row['frame'] == f'frame_{tick:06d}.ppm', where + ': wrong frame')
+                    hashes['rgb'].update(fidelity.read_ppm(fidelity.safe_file(run, row['frame'])))
+                observe(name, tick, phase, state, raw)
+                # Four counts, zero-based type, chord duration, fire latch, in slot order.
+                for player in state['players']:
+                    hashes['weapons'].update(bytes((*player['inventory'], player['cooldowns'][2],
+                                                    player['waiting'][3])))
+                hashes['flames'].update(encoded(flames.cpp_flames(state)))
+                hashes['actors'].update(raw)
+                hashes['terrain'].update(bytes.fromhex(state['tiles_hex']))
+                hashes['terrain'].update(bytes.fromhex(state['words_hex']))
+                hashes['states'].update(encoded([state['logic_tick'], state['random_seed'],
+                                                 *(player['score'] for player in state['players'])]))
+                hashes['live'].update(encoded(level2.cpp_tables(state)))
+        footer = fidelity.strict_json(stream.readline())
+        require(footer['kind'] == 'complete' and footer['retained_checkpoints'] == count and not stream.read(1),
+                'incomplete or trailing App replay')
+    for key, digest in hashes.items():
+        require(digest.hexdigest() == expected[key], f'{name}: {key} differs from original')
+
+
+def run_suite(description, label, expected, routes, observe):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument('--exe', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    require(routes.keys() == expected.keys(), 'wrong Level 2 route set')
+    frames = 0
+    for name, (last, controls) in routes.items():
+        with tempfile.TemporaryDirectory(dir=args.out.resolve()) as tmp:
+            case = Path(tmp)
+            source = case / 'controls.route'
+            source.write_bytes(make_route(last, controls))
+            campaign.run_pinned_route(args.exe, case, source, expected[name]['route'], first=FIRST, campaign=True)
+            check_case(case, name, last, expected[name], observe)
+            frames += last - FIRST + 1
+    print(f'{label}=ok routes={len(routes)} frames={frames} states={3 * frames} '
+          'checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0')

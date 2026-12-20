@@ -1,0 +1,65 @@
+# Two-player weapon switching, expiry and reentry
+
+Run `ctest -R '^level2_(weapon_phases|flyer_switches)$' --output-on-failure`
+in a test build, or run the nine weapon cases alone:
+
+```sh
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy python -S -B tools/level2_weapon_phases.py --exe build/lezac_cpp --out build/check-weapons
+```
+
+The App starts at its menu and gets the original assets and a key sequence,
+not a saved game or an injected actor table. The original side uses the
+[same tick 731 checkpoint and calibration](level2_flyer_switches.md#observation-boundary):
+a DOSBox capture followed by 16-bit execution with Unicorn 2.1.4. The nine
+overlapping routes give 2,306 complete RGB comparisons (nine inherited first
+images) and 6,918 gameplay observations at 7A57, 7EEA and 8283. These are not
+nine fresh DOSBox runs. This does not test physical keys, real-time pacing,
+sound interrupts, arbitrary input sequences or whole-game equivalence.
+
+## Ordering
+
+The old port incremented both counters before non-player actors. The original
+selects a counter through DS:79BC (61CC or 6239) during a player's own update.
+At 6813, holding both horizontal directions clears local motion input and
+increments that byte. Release with a count of at least five requests sound,
+marks the HUD icon dirty and looks for ammunition before firing. 68BD clears
+the counter on release. The actor pass and the other player's turn must not
+perform this work early. REA 6.8.0 with Ghidra 12.1.4 in WSL decoded these
+complete windows against the supplied EXE; the exclusive ends and hashes
+refer to the original code bytes, not a C++ binary match:
+
+| CS:IP (CS 1000) | Instructions | SHA-256 |
+| --- | ---: | --- |
+| 6813..68C5 | 59 | `9aeb8bbd190928358cd2cd86a50ca8640e6543bbee991f276c58be953ba3f5c3` |
+| 6C00..6CB8 | 71 | `56a33471b834656500fce95a157d929c9f67505572395fa22b4dc05a656f58ee` |
+| 75A7..766D | 70 | `e7b6054a082e90ede3db62e98695140804ae91891563056b2d84f20bd0b2a8d2` |
+
+## Counterexamples
+
+- At tick 743, both counters are zero at 7EEA and one at 8283. Four ticks do
+  not switch; five do. If both release and fire together at tick 748, both
+  select medium, but only P1 spends a charge. Firing before release uses the
+  previous type. Bomb owner checks are inferred from the firing inputs, order
+  and inventory debits, not a separate native owner field.
+- In the wall cases, P1 launches a medium bomb and P2 a small one. For the
+  centered and offset placements both expire at 932. Delaying P2 by two
+  ticks leaves two ticks on its fuse at 932, with 12 live flames. At 934
+  that bomb expires and 20 flames are live. This is not a general rule for
+  every blast interaction.
+- In `switch-reentry`, 45 P1 shots and the switch chord leave both counters
+  at five on tick 1014. Releasing P1 while inactive must not cycle yet.
+  P1 cycles on reentry at 1081. P2 resumes at six on 1089 and cycles on 1093.
+  Before the fix, ticks 1043 through 1082 each differed in 130 pixels inside
+  the P1 icon and digits (x=120..136, y=164..189 on the 320x200 frame).
+
+## Digests
+
+`level2_pair_replay.py` also applies the original actor, terrain, RNG, score,
+live table and RGB checks to both suites. For the weapon hash, append in
+tick, phase, then P1/P2 order: four count bytes at DS:1B6C/1B70, selection
+at 1B74/1B75 minus one, counter at 79B0/79B1 and fire latch at 1B7B/1B80.
+For the flame hash, append the compact JSON array of nine fields from
+`flame_state_projection.native_flames` at each phase, including empty arrays.
+The nine weapon cases cover 10,900 live row observations. Record bytes +2..3,
+inactive flame slots and unrelated memory are not compared. Expected digests
+come from the original recordings. The compressed snapshots remain private.

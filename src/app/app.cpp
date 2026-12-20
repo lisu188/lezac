@@ -20965,7 +20965,7 @@ public:
         if (collides(player_.x, player_.y)) {
             throw std::runtime_error("player horizontal fixture starts blocked");
         }
-        updatePlayer(player_, false, false, false, false, 0);
+        updatePlayer(player_, {}, 0);
         if (collides(player_.x, player_.y) ||
             player_.x != static_cast<float>(kSolidX * kTileSize - 16) ||
             player_.vx8 != -0x0100 || player_.fracX != 64) {
@@ -20980,7 +20980,7 @@ public:
         player_.y = static_cast<float>(kFloorY * kTileSize - 13);
         player_.vy8 = 0x0200;
         player_.fracY = 77;
-        updatePlayer(player_, false, false, false, false, 0);
+        updatePlayer(player_, {}, 0);
         if (collides(player_.x, player_.y) ||
             player_.y != static_cast<float>(kFloorY * kTileSize - 16) ||
             !player_.grounded || player_.vy8 != 0 || player_.fracY != 77) {
@@ -25405,7 +25405,7 @@ public:
             logicTick_ = frame;
             if (sample == 0) {
                 // Seeded pose/local-map probe; the source capture itself is continuous play.
-                updatePlayer(player_, false, false, false, false, 0);
+                updatePlayer(player_, {}, 0);
                 if (randomSeed_ != creationSeed || transientActors_.size() != 2) {
                     throw std::runtime_error("pickup landing creation or RNG differs");
                 }
@@ -25897,7 +25897,7 @@ public:
             for (unsigned cursor = 0; cursor < 256; ++cursor) {
                 player = {}; player.x = 100; player.y = 100; player.idleTicks = 7;
                 player.animation = {static_cast<uint8_t>(cursor), 77, 88, 0, 0, 0, 1};
-                updatePlayer(player, left, !left, false, false, base);
+                updatePlayer(player, {.left = left, .right = !left}, base);
                 const bool retained = cursor >= first && cursor <= last;
                 if (player.animation.current != (retained ? cursor : first) ||
                     player.animation.first != (retained ? 77 : first) ||
@@ -26528,7 +26528,7 @@ public:
             seed.visuals[index][4] = seed.visuals[index][5] = 1;
             actorSlots_.restoreForFixture(seed, {});
             player.animation = ActorAnimation::initialize(base + 2, base + 9, 0, 1);
-            updatePlayer(player, false, false, false, false, base);
+            updatePlayer(player, {}, base);
             const auto expected = actorSpriteDescriptor(player.animation.current);
             const auto& animated = actorSlots_.state().visuals[index];
             require(animated[4] == 1 && animated[5] == 1 && animated[6] == expected[2] &&
@@ -29767,8 +29767,9 @@ void initSdl() {
 
     // One call is one governed tick: animation advances before input and
     // motion integrates in 8.8 fixed point, independent of wall-clock dt.
-    void updatePlayer(Player& player, bool left, bool right, bool jump, bool switchWeapon,
-                      uint8_t spriteBase, bool down = false) { return gameplayReplay_.updatePlayer(player, left, right, jump, switchWeapon, spriteBase, down); }
+    void updatePlayer(Player& player, PlayerControls controls, uint8_t spriteBase) {
+        gameplayReplay_.updatePlayer(player, controls, spriteBase);
+    }
 
     void applyPlayerTerrainDamage(Player& player, int& energy) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy); }
     void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy, origin); }

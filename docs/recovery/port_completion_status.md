@@ -586,6 +586,14 @@ fixture's interpretation of life zero as game over is superseded: zero is
 still in play; byte FF marks out. See
 [the production recovery and remaining gaps](shared_death_lifecycle_runtime_2026-09-13.md).
 
+The [Level 2 paired deaths](level2_reentry.md) now cover the shared fire-key
+clear on a two-player route from startup. Three different input timings and
+a no-death control match 2,600 DOSBox frames and 5,200 storage boundaries.
+At 1326 the first successful return clears both keys; P2 must press again
+on the simultaneous-tap route. The separate 16-bit continuation also
+checks the prepass before the shared fallback counter changes. These are
+normalized control events, not physical keyboard or host timing evidence.
+
 Resolved: `state2_death_presentation_frame_compare` — a live original death
 was captured (snail contact on level 1, frames plus DS snapshots showing
 `DS:0x79EA` lives 2→1 and the `DS:0x79EC` energy reset on reentry); the

@@ -940,8 +940,7 @@ public:
         float player2XBeforeTimeout = player2_.x;
         float player2YBeforeTimeout = player2_.y;
         for (int i = 0; i < kDeathStateTicks + kSharedReentryTicks + 2; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          playerCount_ == 1 || player2Dead_);
+            gameplayReplay_.updateReentry(1);
             if (updateSharedReentryFallback()) throw std::runtime_error("active partner did not reset shared counter");
         }
         if (levelIndex_ != timeoutLevel || !playerDead_ || player2Dead_ ||
@@ -971,8 +970,7 @@ public:
             throw std::runtime_error("keypad 0 bypassed player 2 state-2 death gate");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2,
-                          playerDead_);
+            gameplayReplay_.updateReentry(2);
         }
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
@@ -1008,8 +1006,7 @@ public:
             throw std::runtime_error("player 2 reentered or fired during final state-2");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2,
-                          playerDead_);
+            gameplayReplay_.updateReentry(2);
         }
         if (ui_.snapshot().menu || !player2Dead_ || lives2_ != -1 || pendingLifeLoss2_) {
             throw std::runtime_error("player 2 final life was not consumed after state-2");
@@ -1024,8 +1021,7 @@ public:
             throw std::runtime_error("player 1 final life did not enter state-2");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
         if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver) {
             throw std::runtime_error("both players out of lives did not end game");
@@ -1056,8 +1052,7 @@ public:
             throw std::runtime_error("fire key bypassed state-2 death gate");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
@@ -1083,8 +1078,7 @@ public:
             throw std::runtime_error("fire bypassed unwinnable state-2 gate");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
         updateSharedReentryFallback();
         if (playerDead_ || lives_ != 2 ||
@@ -1282,8 +1276,8 @@ public:
             damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_, damageCooldown_, 1);
             damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
             for (int i = 0; i < kDeathStateTicks - 1; ++i) {
-                updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1, false);
-                updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2, false);
+                gameplayReplay_.updateReentry(1);
+                gameplayReplay_.updateReentry(2);
             }
         };
         prepareWaitingPair();
@@ -10315,27 +10309,22 @@ public:
             throw std::runtime_error("player state-2 death fields mismatch");
         }
         pumpSoundLatch();
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
             reentryTimer_ != kReentryTicks ||
             deathStateTimer_ != kDeathStateTicks || damageCooldown_ != 0) {
             throw std::runtime_error("player state-2 early reentry was accepted");
         }
         for (int i = 0; i < 59; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
             deathStateTimer_ != 1) {
             throw std::runtime_error("player state-2 59-tick gate mismatch");
         }
-        updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                      true);
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.updateReentry(1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (playerDead_ || lives_ != 2 || energy_ != 100 ||
             reentryTimer_ != 0 || deathStateTimer_ != 0 ||
             damageCooldown_ != 0 || player_.vx != 0.0f ||
@@ -10359,8 +10348,7 @@ public:
             throw std::runtime_error("player 2 zero-life state-2 fields mismatch");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2,
-                          playerDead_);
+            gameplayReplay_.updateReentry(2);
         }
         if (ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || pendingLifeLoss2_ ||
             deathStateTimer2_ != 0 || reentryTimer2_ != 0) {
@@ -10394,7 +10382,6 @@ public:
                 auto& lives = marker == 1 ? lives_ : lives2_;
                 auto& dead = marker == 1 ? playerDead_ : player2Dead_;
                 auto& timer = marker == 1 ? reentryTimer_ : reentryTimer2_;
-                auto& cooldown = marker == 1 ? damageCooldown_ : damageCooldown2_;
                 auto& supply = marker == 1 ? bombInventory_ : bombInventory2_;
                 supply.counts = {1, 2, 0, 7}; supply.selected = BombType::Super;
                 int gateObservations = 0;
@@ -10415,19 +10402,19 @@ public:
                 else level_.tiles = originalTiles;
                 if (canReenterLevel(remainingObjectiveTiles()) == gate) throw std::runtime_error("gate mutation stimulus");
                 for (int tick = 0; tick < 59; ++tick) {
-                    updateReentry(player, energy, lives, dead, timer, static_cast<uint8_t>(marker), false);
+                    gameplayReplay_.updateReentry(static_cast<uint8_t>(marker));
                 }
-                tryReenterPlayer(player, energy, lives, dead, timer, cooldown, static_cast<uint8_t>(marker));
+                gameplayReplay_.tryReenterPlayer(static_cast<uint8_t>(marker));
                 if (!dead || timer != 1 || lives != 1 || supply.counts != std::array<int, 4>{1, 2, 0, 7}) {
                     throw std::runtime_error("early fire or inventory restoration");
                 }
-                updateReentry(player, energy, lives, dead, timer, static_cast<uint8_t>(marker), false);
+                gameplayReplay_.updateReentry(static_cast<uint8_t>(marker));
                 if (lives != 0 || supply.counts != std::array<int, 4>{100, 10, 2, 7} ||
                     supply.selected != BombType::Super || player.singlePixelSprite == gate) {
                     throw std::runtime_error("expiry inventory/descriptor mismatch");
                 }
                 reentryFire1_ = reentryFire2_ = true;
-                tryReenterPlayer(player, energy, lives, dead, timer, cooldown, static_cast<uint8_t>(marker));
+                gameplayReplay_.tryReenterPlayer(static_cast<uint8_t>(marker));
                 if (dead == gate || reentryGate_ != gate || (gate && (reentryFire1_ || reentryFire2_))) {
                     throw std::runtime_error("latched gate changed during waiting");
                 }
@@ -15774,25 +15761,20 @@ public:
             reentryTimer_ != kReentryTicks) {
             throw std::runtime_error("player return-active death setup mismatch");
         }
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
             reentryTimer_ != kReentryTicks || damageCooldown_ != 0) {
             throw std::runtime_error("player return-active immediate gate mismatch");
         }
         for (int i = 0; i < 59; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (!playerDead_ || deathStateTimer_ != 1) {
             throw std::runtime_error("player return-active 59-tick gate mismatch");
         }
-        updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                      true);
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.updateReentry(1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (playerDead_ || energy_ != 100 || lives_ != 2 ||
             deathStateTimer_ != 0 || reentryTimer_ != 0 ||
             damageCooldown_ != 0) {
@@ -15808,18 +15790,15 @@ public:
         damageCooldown2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
-        tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                         damageCooldown2_, 2);
+        gameplayReplay_.tryReenterPlayer(2);
         if (!player2Dead_ || deathStateTimer2_ != kDeathStateTicks ||
             damageCooldown2_ != 0) {
             throw std::runtime_error("player 2 immediate gate mismatch");
         }
         for (int i = 0; i < 60; ++i) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                          2, playerDead_);
+            gameplayReplay_.updateReentry(2);
         }
-        tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                         damageCooldown2_, 2);
+        gameplayReplay_.tryReenterPlayer(2);
         if (player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
             deathStateTimer2_ != 0 || reentryTimer2_ != 0 ||
             damageCooldown2_ != 0) {
@@ -15835,24 +15814,21 @@ public:
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
         for (int i = 0; i < 60; ++i) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                          2, playerDead_);
+            gameplayReplay_.updateReentry(2);
         }
-        tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                         damageCooldown2_, 2);
+        gameplayReplay_.tryReenterPlayer(2);
         if (ui_.snapshot().menu || playerDead_ || player2Dead_ || lives2_ != 0 ||
             deathStateTimer2_ != 0) {
             throw std::runtime_error("player 2 zero-reserve reentry mismatch");
         }
         energy2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
-        for (int i = 0; i < 60; ++i) updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2, false);
+        for (int i = 0; i < 60; ++i) gameplayReplay_.updateReentry(2);
         bool p2OutStaysDead = player2Dead_ && lives2_ == -1 && deathStateTimer2_ == 0;
         int p2ReentryTimerBefore = reentryTimer2_;
         int p2DamageCooldownBefore = damageCooldown2_;
         int p2EnergyBefore = energy2_;
-        tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                         damageCooldown2_, 2);
+        gameplayReplay_.tryReenterPlayer(2);
         bool p2ReenterBlocked = player2Dead_ && lives2_ == -1 &&
                                 reentryTimer2_ == p2ReentryTimerBefore &&
                                 damageCooldown2_ == p2DamageCooldownBefore &&
@@ -15874,8 +15850,7 @@ public:
             throw std::runtime_error("player 1 final-life state-2 setup mismatch");
         }
         for (int i = 0; i < 60; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_,
-                          1, player2Dead_);
+            gameplayReplay_.updateReentry(1);
         }
         bool bothOutGameover = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::GameOver &&
                                ui_.snapshot().lastEndReason == EndReason::GameOver;
@@ -17781,8 +17756,7 @@ public:
             throw std::runtime_error("final-life bomb did not enter delayed state-2");
         }
         for (int i = 0; i < kDeathStateTicks; ++i) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          true);
+            gameplayReplay_.updateReentry(1);
         }
         if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || !bombs_.empty() ||
             !flameRecords_.empty() || !explosionEffects_.empty()) {
@@ -21453,8 +21427,7 @@ public:
                 << " monsters=" << monsters_.size();
             throw std::runtime_error(oss.str());
         }
-        tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                         damageCooldown_, 1);
+        gameplayReplay_.tryReenterPlayer(1);
         if (playerDead_ || energy_ != 100 || lives_ != 2 ||
             damageCooldown_ != 0) {
             std::ostringstream oss;
@@ -25865,12 +25838,11 @@ public:
             const auto& cursor = state2VisualCursorFor(marker);
             require(death[21] == 2 && le16(death, 16) == kDeathStateTicks && death[36] == 100 &&
                 death[22] == cursor.animation.current && death[25] == cursor.animation.counter, "death record is missing");
-            updateReentry(player, energy, lives, dead, timer, marker, false);
+            gameplayReplay_.updateReentry(marker);
             require(le16(actorSlots_.playerRecord(index), 16) == kDeathStateTicks - 1,
                 "waiting countdown did not write its record");
             deathStateTimerFor(marker) = 0; reentryGate_ = true;
-            tryReenterPlayer(player, energy, lives, dead, timer,
-                index == 0 ? damageCooldown_ : damageCooldown2_, marker);
+            gameplayReplay_.tryReenterPlayer(marker);
             require(actorSlots_.playerRecord(index)[21] == index && actorSlots_.playerRecord(index)[36] == 100,
                 "reentry record is missing");
             actorSlots_.setPlayerCountdown(index, 0x55aa);
@@ -26216,7 +26188,6 @@ public:
             auto& dead = marker == 1 ? playerDead_ : player2Dead_;
             auto& lives = marker == 1 ? lives_ : lives2_;
             auto& timer = marker == 1 ? reentryTimer_ : reentryTimer2_;
-            auto& cooldown = marker == 1 ? damageCooldown_ : damageCooldown2_;
             for (int health = 0; health < 256; ++health) {
                 seed(marker, health);
                 std::vector<uint8_t> writes;
@@ -26309,7 +26280,7 @@ public:
             for (bool gate : {false, true}) {
                 seed(marker, 73); dead = true; reentryGate_ = gate;
                 reentryFire1_ = reentryFire2_ = true;
-                tryReenterPlayer(player, energy, lives, dead, timer, cooldown, marker);
+                gameplayReplay_.tryReenterPlayer(marker);
                 check(marker, gate ? 100 : 73, "reentry gate did not preserve or refill owned health");
                 require(dead != gate && reentryFire1_ != gate && reentryFire2_ != gate, "reentry health crossed its control gate");
             }
@@ -26386,7 +26357,7 @@ public:
                 auto& timer = marker == 1 ? reentryTimer_ : reentryTimer2_;
                 beginPlayerDeath(target, energy, lives, dead, timer, marker);
                 reentryGate_ = gate; timer = deathStateTimerFor(marker) = 1;
-                updateReentry(target, energy, lives, dead, timer, marker, false);
+                gameplayReplay_.updateReentry(marker);
                 require(positioned(index, target), "waiting placement did not write the owned visual");
                 const auto& waiting = actorSlots_.state().visuals[index];
                 const auto image = actorSpriteDescriptor(0x27);
@@ -28742,10 +28713,10 @@ public:
                     energy = 0; cooldown = 0;
                     damagePlayer(player, energy, lives, dead, timer, cooldown, profile.lost);
                     for (int tick = 0; tick < 59; ++tick)
-                        updateReentry(player, energy, lives, dead, timer, profile.lost, false);
+                        gameplayReplay_.updateReentry(profile.lost);
                     if (remainingPlayerCount() != 2 || lives != profile.reserve || timer != 1)
                         throw std::runtime_error("survivor life-loss transition occurred before the original countdown boundary");
-                    updateReentry(player, energy, lives, dead, timer, profile.lost, false);
+                    gameplayReplay_.updateReentry(profile.lost);
                 } else if (phase == 4) {
                     pushKeyDown(SDLK_e);
                     processEvents(running);
@@ -30145,15 +30116,9 @@ void initSdl() {
 
     void updateWaitingPlayerPlacement(Player& player) { return gameplayReplay_.updateWaitingPlayerPlacement(player); }
 
-    void updateReentry(Player& player, int& energy, int& lives, bool& dead,
-                       int& timer, uint8_t startMarker, bool allowLevelRestart) { return gameplayReplay_.updateReentry(player, energy, lives, dead, timer, startMarker, allowLevelRestart); }
-
     uint8_t originalPlayerState(uint8_t player) const { return withGameplay([&](auto& game) -> decltype(auto) { return game.originalPlayerState(player); }); }
 
     bool updateSharedReentryFallback() { return gameplayReplay_.updateSharedReentryFallback(); }
-
-    void tryReenterPlayer(Player& player, int& energy, int& lives, bool& dead,
-                          int& timer, int& damageCooldown, uint8_t startMarker) { return gameplayReplay_.tryReenterPlayer(player, energy, lives, dead, timer, damageCooldown, startMarker); }
 
     void respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker) { return gameplayReplay_.respawnPlayerAtStart(player, energy, startMarker); }
 

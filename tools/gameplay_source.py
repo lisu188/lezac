@@ -29,6 +29,33 @@ def argument_names(parameters: str) -> list[str]:
     return names
 
 
+def private_operation_signatures(header: str) -> set[str]:
+    """Recognize simple out-of-line private members, never nested types or inline bodies."""
+    masked = mask_cpp(header)
+    owner = re.search(r"\bclass\s+GameplayOperations\s*\{", masked)
+    if not owner:
+        return set()
+    signatures = set()
+    start, depth, private = owner.end(), 1, False
+    for token in re.compile(r"[{};]|\b(private|protected|public)\s*:").finditer(masked, start):
+        if depth == 1 and token[1]:
+            private = token[1] == "private"
+        elif depth == 1 and private and token[0] == ";":
+            declaration = masked[start:token.start()].strip()
+            method = re.fullmatch(r"(?:\[\[nodiscard\]\]\s*)?[\w:]+\s+(\w+\s*\([^(){};]*\))", declaration)
+            if method:
+                signature = "GameplayOperations::" + re.sub(r"\s+", "", method[1])
+                if signature in signatures:
+                    raise RuntimeError("duplicate private gameplay declaration: " + signature)
+                signatures.add(signature)
+        depth += (token[0] == "{") - (token[0] == "}")
+        if depth == 0:
+            return signatures
+        if depth == 1:
+            start = token.end()
+    raise RuntimeError("unterminated gameplay operation class")
+
+
 def gameplay_source_text(root: Path, *, headers: bool = False, owners: tuple[str, ...] = ()) -> str:
     files = source_files(root, (*owners, "app", "gameplay"), "runtime")
     operation_path = "src/gameplay/gameplay_operations.cpp"
@@ -38,6 +65,10 @@ def gameplay_source_text(root: Path, *, headers: bool = False, owners: tuple[str
             raise RuntimeError("gameplay operation source has no runtime owner")
         return "\n".join(unqualify_definitions(source.text) for source in files)
     operation = operations[0]
+    header = next((source for source in files if source.relative == "src/gameplay/gameplay_operations.hpp"), None)
+    if header is None:
+        raise RuntimeError("gameplay operation header has no runtime owner")
+    private = private_operation_signatures(header.text)
     masked = mask_cpp(operation.text)
     definitions = list(re.finditer(r"\bGameplayOperations::([A-Za-z_]\w*)\s*\(", masked))
     names = []
@@ -55,7 +86,10 @@ def gameplay_source_text(root: Path, *, headers: bool = False, owners: tuple[str
         if signature in signatures:
             raise RuntimeError("duplicate gameplay operation definition: " + match[1])
         signatures.add(signature)
-        names.append(match[1])
+        if signature not in private:
+            names.append(match[1])
+    if private - signatures:
+        raise RuntimeError("missing private gameplay definition: " + str(sorted(private - signatures)))
     if not names:
         raise RuntimeError("missing gameplay operation definitions")
     app = next((source for source in files if source.relative == "src/app/app.cpp"), None)

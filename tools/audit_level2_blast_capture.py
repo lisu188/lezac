@@ -10,6 +10,7 @@ from campaign_actor_backing import original_backing
 from level1_fidelity import require, strict_json
 from level1_original import decode_frame
 import level2_flyer_defeat as defeat
+import level2_reentry as reentry
 from level2_pair_replay import FIRST, make_route
 import level2_weapon_phases as weapons
 from natural_explosion_playback import BANKS
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOSBOX = '9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b'
 OBSERVER = 'de1a9573836df2455fea1702303f2eaecef1bf7d330ae76686c86159042f5bb8'
 DEFEAT_OBSERVER = '639f451fa24da7a578b108fb111821a68579dbd815eada13771ff9b5f9190e40'
+REENTRY_OBSERVER = '3f259576f3c939773bfe68c1a22d6db4d70cd63c6a0c794ef527fe019515973a'
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 RECORDER = '701714780be9d892b87fd889748dc04a308602fc727df8c81a43093376ca32d7'
 # The digest covers the complete archive, including producer, route, raw
@@ -32,6 +34,10 @@ CAPTURES = {
     '9d101b1329818e43c36153b0a69c251f13314f892cbc71bb3223107d14554041': 'flyer-survives',
     'dbe237e2a4db86622bffb31a6aca31d4d5bd74d6f7a876387751d9bfa40ec5fa': 'flyer-fades',
     '46961177be349042075204bd2dcbc7d05ec91b1bfbc362c9fce414f47b359e36': 'flyer-reward',
+    '4bf2ea76f632ce27787b932202f78a849ff7860008dec56088b210b125635c32': 'twin-tap',
+    '0d59b92132ffeb070b619768b12a3b7f4dab01d52d5f0abc7c2ffe946c913f5e': 'twin-stagger',
+    'a500dcefb48ca469f25bf38c9422395c8484f30b8b373c140b30755a4e6eec6f': 'twin-hold',
+    'cf348f33a42e5a20c8f20040f0fe12bee4cee2a1b3065af128583c6804d3cb8f': 'pillar-fall',
 }
 
 
@@ -42,7 +48,12 @@ def check_recording(archive, name):
     def digest(filename):
         return hashlib.sha256(archive.read(filename)).hexdigest()
 
-    suite, observer = (defeat, DEFEAT_OBSERVER) if name in defeat.ROUTES else (weapons, OBSERVER)
+    if name in reentry.ROUTES:
+        suite, observer = reentry, REENTRY_OBSERVER
+    elif name in defeat.ROUTES:
+        suite, observer = defeat, DEFEAT_OBSERVER
+    else:
+        suite, observer = weapons, OBSERVER
     last, controls = suite.ROUTES[name]
     total = last - FIRST + 1
     ref = suite.EXPECTED[name]

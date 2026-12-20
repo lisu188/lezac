@@ -8,6 +8,7 @@ import unittest
 import audit_explosion_capture as audit
 import audit_level2_blast_capture as pair
 import level2_flyer_defeat as defeat
+import level2_reentry as reentry
 import level2_weapon_phases as weapons
 import natural_explosion_playback as blast
 from level1_fidelity import EvidenceError
@@ -15,10 +16,10 @@ from level1_fidelity import EvidenceError
 
 class PlaybackTests(unittest.TestCase):
     def test_two_player_recordings(self):
-        recordings = weapons.RECORDINGS | defeat.ROUTES.keys()
-        self.assertEqual(len(pair.CAPTURES), 8)
+        recordings = weapons.RECORDINGS | defeat.ROUTES.keys() | reentry.ROUTES.keys()
+        self.assertEqual(len(pair.CAPTURES), 12)
         self.assertEqual(set(pair.CAPTURES.values()), recordings)
-        expected = weapons.EXPECTED | defeat.EXPECTED
+        expected = weapons.EXPECTED | defeat.EXPECTED | reentry.EXPECTED
         for key in ('boundary_actors', 'damage'):
             self.assertEqual({name for name, hashes in expected.items() if key in hashes}, recordings)
         for sha, name in pair.CAPTURES.items():
@@ -27,6 +28,39 @@ class PlaybackTests(unittest.TestCase):
         # Reject unrecognized data before treating it as an archive.
         with self.assertRaisesRegex(EvidenceError, 'unknown original archive'):
             pair.audit(Path(__file__))
+
+    def test_paired_reentry_order(self):
+        raw = bytearray(1612)
+        players = []
+        for i, timer in enumerate((65534, 65530)):
+            struct.pack_into('<H', raw, 38 * i + 16, timer)
+            raw[38 * i + 21] = i * 2
+            raw[38 * i + 36] = 100
+            players.append(dict(health=[100, 1, i], waiting=[timer, 0, 0, 0]))
+        state = dict(players=players, reentry=[1, 2])
+
+        def replay(data, physical, phase='after_nonplayers', route='twin-tap'):
+            reentry.observe(route, 1326, phase, data, physical)
+
+        replay(state, raw)
+        for phase in ('present', 'post_update'):
+            with self.subTest(phase=phase), self.assertRaises(EvidenceError):
+                replay(state, raw, phase)
+        for route in ('twin-stagger', 'twin-hold', 'pillar-fall'):
+            with self.subTest(route=route), self.assertRaises(EvidenceError):
+                replay(state, raw, route=route)
+        for i, player in enumerate(players):
+            for key, values in player.items():
+                for j in range(len(values)):
+                    bad = copy.deepcopy(state)
+                    bad['players'][i][key][j] ^= 1
+                    with self.subTest(player=i, field=key, index=j), self.assertRaises(EvidenceError):
+                        replay(bad, raw)
+            for offset in (16, 17, 21, 36):
+                bad = raw.copy()
+                bad[38 * i + offset] ^= 1
+                with self.subTest(player=i, offset=offset), self.assertRaises(EvidenceError):
+                    replay(state, bad)
 
     def test_defeated_flyer_timing(self):
         actor = bytearray(38)

@@ -360,7 +360,8 @@ def guard_cpp(state, expected):
     return len(edits)
 
 
-def compare(cpp, rows=None, *, last=LAST, route_validator=check_route, expected_frames=90):
+def compare(cpp, rows=None, *, last=LAST, route_validator=check_route, expected_frames=90,
+            level4_observer=None):
     rows = fixture() if rows is None else rows
     settings, events = route_validator(cpp / 'route.txt')
     wanted = {(r['section'], r['index'], r['phase']): r for r in rows[1:-1]}
@@ -410,6 +411,8 @@ def compare(cpp, rows=None, *, last=LAST, route_validator=check_route, expected_
             if key in wanted:
                 require(key not in seen, 'duplicate C++ handoff boundary')
                 check_cpp(row['state'], wanted[key])
+                if level4_observer is not None and section == 'level4':
+                    level4_observer(row['state'], wanted[key])
                 if key in (('ack', 9301, 'present'), ('intro', 9421, 'present'), ('level4', last, 'post_update')):
                     mutations += guard_cpp(row['state'], wanted[key])
                 seen.add(key)

@@ -54,3 +54,34 @@ All replay children use dummy video and audio. Whole-game completeness,
 original fidelity, Level 4 completion, full-prefix comparison and complete
 actor/clock/sound byte parity remain false. Later campaign levels, the natural
 final-boss route, two-player completeness and physical timing remain open.
+
+## Derived Contact Checks
+
+The support-column comparison now also checks 4,638 C++ spawner states
+(before and after each of 2,319 updates). These are derived expectations,
+not more DOS captures. The two 30-byte records in `LIVELS.SCH` start at
+`0x3B1F` and `0x3B3D`. Their budget, free slots and countdown come from
+bytes 9, 10 and 27. The countdown decrements modulo 256 even with no
+budget. The observed births at tick 9677 (both), 9747 and 9817 (first
+source) reload byte 28. No allocation failure occurs here. The first
+source regains a slot on each fatal hit, not when the corpse disappears.
+
+For 2,004 flyer and 2,064 walker updates, `level4_actor_contacts.py`
+reconstructs the four flags from the **pre-motion** position and the
+100 by 58 object plane. The replay supplies the plane bytes only after
+checking their SHA-256 against the original presentation sample. Births
+use the resource coordinates and observed sprite offset. At tick 9738
+the flyer crosses a tile row. Using its new position would miss both
+side contacts and the two damaging tiles.
+
+The flyer motion counter is the AI period less the original clock modulo
+that period. The walker has no such counter. On conversion the C++ cached
+flags and motion counter freeze while timed movement scans separately.
+Source and AI words distinguish the two overlapping corpses. The C++
+expiry clock is still checked separately against the DOS half-rate timer.
+These checks do not claim new observations of transient DOS locals.
+
+`level4_actor_contacts` tests the counter wrap, contact thresholds,
+overlapping conversions, malformed inputs and mutations of the fields
+that previously escaped comparison. Run the full
+`natural_level4_support_column_original` test for all frames and states.

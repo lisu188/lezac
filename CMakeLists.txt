@@ -9061,6 +9061,11 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 30 LABELS "campaign;level4;scout;fixture-guard"
             PASS_REGULAR_EXPRESSION "campaign_destruction_frontier=ok level=4 remaining=191 additional=61 clusters=10 mutants_rejected=5")
+        add_test(NAME level4_actor_contacts
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level4_actor_contacts.py)
+        set_tests_properties(level4_actor_contacts PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 90 LABELS "level4;campaign;original;fixture-guard")
         add_test(NAME natural_level4_support_column_original
             COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
                     ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level4_support_column.py replay
@@ -9068,7 +9073,7 @@ if(BUILD_TESTING)
         set_tests_properties(natural_level4_support_column_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 600 LABELS "level4;campaign;original;fullframe;natural-route;support-column"
-            PASS_REGULAR_EXPRESSION "\"boundaries\":4700.*\"cpp_projection_mutations_rejected\":43.*\"frames\":2380.*\"pixels\":152320000.*\"raw_coherent_boundaries\":7018.*\"status\":\"match\".*\"support_bomb_placement_tick\":11466")
+            PASS_REGULAR_EXPRESSION "\"boundaries\":4700.*\"contact_steps\":4068.*\"cpp_projection_mutations_rejected\":43.*\"frames\":2380.*\"pixels\":152320000.*\"raw_coherent_boundaries\":7018.*\"spawner_boundaries\":4638.*\"status\":\"match\".*\"support_bomb_placement_tick\":11466")
         add_test(NAME natural_level4_support_column_guard
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level4_support_column.py guard)
         set_tests_properties(natural_level4_support_column_guard PROPERTIES

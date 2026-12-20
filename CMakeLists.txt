@@ -8765,6 +8765,13 @@ if(BUILD_TESTING)
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 600 LABELS "level2;original;fullframe;checkpoint-continuation;dosbox-recording"
             PASS_REGULAR_EXPRESSION "^level2_flyer_defeat=ok routes=3 frames=1720 states=5160 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=3 damage_boundaries=3440 bombs=1834 transients=6416")
+        add_test(NAME level2_flyer_contacts
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_flyer_contacts.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_flyer_contacts_out)
+        set_tests_properties(level2_flyer_contacts PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 780 LABELS "level2;original;fullframe;checkpoint-continuation;dosbox-recording"
+            PASS_REGULAR_EXPRESSION "^level2_flyer_contacts=ok routes=4 frames=2360 states=7080 checkpoint_continuation=1 fresh_dosbox=0 whole_game_claim=0 dosbox_recordings=4 damage_boundaries=4720 bombs=4338 transients=12775")
         add_test(NAME level2_reentry
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/level2_reentry.py
                     --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/level2_reentry_out)

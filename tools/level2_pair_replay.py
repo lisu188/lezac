@@ -31,12 +31,24 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
+def contact_bytes(row, where):
+    """DS:79E8..9 damage counts, then DS:79AE..F one-based reward kinds, in player order."""
+    latches = row['pickup_latches']
+    require(type(latches) is list and len(latches) == 2, where + ': expected two pickup latches')
+    values = [player['health'][4] for player in row['state']['players']] + latches
+    require(len(values) == 4 and all(type(value) is int and 0 <= value <= 255 for value in values),
+            where + ': malformed player contact bytes')
+    return bytes(values)
+
+
 def checkpoints(case, name, last, expected, *, caption=range(0)):
     """Read both synchronized traces, accounting for the missing nonplayer pass during captions."""
     route, run = case / 'route.txt', case / 'run'
     require(fidelity.sha256(route) == expected['route'], 'wrong input route')
     settings, events = fidelity.read_route(route, campaign_start=FIRST)
     retained = 'damage' in expected
+    pickups = 'contacts' in expected
+    require(not pickups or retained, f'{name}: player contacts require retained damage')
     count = (last - FIRST + 1) * len(PHASES) - len(caption)
     with (run / 'trace.jsonl').open(encoding='ascii') as stream, backing.open_storage(case, FIRST, count) as physical:
         header = fidelity.strict_json(stream.readline())
@@ -48,6 +60,8 @@ def checkpoints(case, name, last, expected, *, caption=range(0)):
                 and header['original_fidelity_claim'] is False, 'unexpected App replay protocol')
         require(header.get('damage_storage') == 'retained-damage-v1' if retained else 'damage_storage' not in header,
                 f'{name}: wrong damage storage protocol')
+        require(header.get('pickup_latches') == 'two-player-v1' if pickups else 'pickup_latches' not in header,
+                f'{name}: wrong pickup latch protocol')
         seq = FIRST_SEQ
         for tick in range(FIRST, last + 1):
             for phase in PHASES:
@@ -61,6 +75,8 @@ def checkpoints(case, name, last, expected, *, caption=range(0)):
                 raw, orders = physical(row)
                 boundary = retained and phase in backing.PHASES
                 require(('damage_storage_hex' in row) == boundary, where + ': misplaced or missing damage storage')
+                require(('pickup_latches' in row) == (pickups and phase != 'input'),
+                        where + ': misplaced or missing pickup latches')
                 if phase == 'input':
                     continue
                 state = row['state']
@@ -82,6 +98,8 @@ def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables)
     retained = 'damage' in expected
     if retained:
         hashes.update(damage=hashlib.sha256(), boundary_actors=hashlib.sha256())
+    if 'contacts' in expected:
+        hashes.update(contacts=hashlib.sha256(), boundary_contacts=hashlib.sha256())
     require(hashes.keys() == expected.keys() - {'route'}, f'{name}: unexpected replay digests')
     indices = blast.sprite_indices((level2.ROOT / 'BOMOMIMK.SPR').read_bytes())
     boundaries = bombs = transients = 0
@@ -91,6 +109,11 @@ def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables)
         if rgb is not None:
             hashes['rgb'].update(rgb)
         observe(name, tick, phase, state, raw)
+        if 'contacts' in hashes:
+            contacts = contact_bytes(row, where)
+            hashes['contacts'].update(contacts)
+            if phase in backing.PHASES:
+                hashes['boundary_contacts'].update(contacts)
         # The DOSBox runs have two boundaries per tick. The calibrated
         # continuation also covers the intervening non-player update.
         if retained and phase in backing.PHASES:
@@ -134,7 +157,7 @@ def run_suite(description, label, expected, routes, observe, *, tables=level2.cp
             source.write_bytes(make_route(last, controls))
             retained = 'damage' in expected[name]
             campaign.run_pinned_route(args.exe, case, source, expected[name]['route'], first=FIRST,
-                                      campaign=True, damage_storage=retained)
+                                      campaign=True, damage_storage=retained, pickup_latches='contacts' in expected[name])
             samples, timed, sprites = check_case(case, name, last, expected[name], observe, tables=tables)
             recorded += int(retained)
             boundaries += samples

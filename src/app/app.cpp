@@ -155,7 +155,10 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 }
 
 
-enum class ReplayDetail { Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback, CampaignDamage, CampaignContacts };
+enum class ReplayDetail {
+    Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback,
+    CampaignDamage, CampaignContacts, CampaignPickups
+};
 
 class App {
     GameplayServices gameplayServices() {
@@ -273,8 +276,10 @@ public:
                            bool captureFragments = false) {
         namespace trace = lezac::diagnostics::level1;
         const bool captureContacts = detail == ReplayDetail::CampaignContacts;
-        const bool campaign = detail == ReplayDetail::Campaign || detail == ReplayDetail::CampaignDamage || captureContacts;
-        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback || detail == ReplayDetail::CampaignDamage;
+        const bool capturePickups = detail == ReplayDetail::CampaignPickups;
+        const bool campaignDamage = detail == ReplayDetail::CampaignDamage || capturePickups;
+        const bool campaign = detail == ReplayDetail::Campaign || campaignDamage || captureContacts;
+        const bool captureDamage = detail == ReplayDetail::ExplosionPlayback || campaignDamage;
         const bool captureOwnedActors = campaign || captureDamage || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
         const auto route = trace::readRoute(routePath, campaign ? scoutStartTick : 0);
@@ -377,6 +382,8 @@ public:
         }
         if (captureDamage)
             header["damage_storage"] = trace::quote("retained-damage-v1");
+        if (capturePickups)
+            header["pickup_latches"] = trace::quote("two-player-v1");
         if (captureHud)
             header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
@@ -407,6 +414,10 @@ public:
             const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
             if (boundary && captureDamage)
                 row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
+            if (capturePickups && std::string_view(phase) != "input") {
+                const auto& pickups = gameplayView().pendingBonuses_;
+                row["pickup_latches"] = trace::numbers({pickups[0], pickups[1]});
+            }
             if (boundary && captureHud) {
                 row["hud_completion"] = trace::numbers({presentation_.hudBonusComplete(),
                                                        presentation_.hudDestructionComplete()});
@@ -30406,12 +30417,14 @@ int lezac::app::runApplication(int argc, char** argv) {
             namespace trace = lezac::diagnostics::level1;
             const bool contacts = argc == 8 && std::string_view(argv[7]) == "--forward-debris";
             const bool damage = argc == 8 && std::string_view(argv[7]) == "--damage-storage";
-            if ((argc != 7 && !damage && !contacts) || std::string_view(argv[5]) != "--original-intro-wait" ||
+            const bool pickups = argc == 8 && std::string_view(argv[7]) == "--pickup-latches";
+            if ((argc != 7 && !damage && !contacts && !pickups) || std::string_view(argv[5]) != "--original-intro-wait" ||
                 std::string_view(argv[6]) != "--result-reels")
-                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels [--damage-storage|--forward-debris]");
+                throw std::runtime_error("usage: --replay-campaign-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait --result-reels [--damage-storage|--forward-debris|--pickup-latches]");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
             if (!first) throw std::runtime_error("campaign scout start must be positive");
             app.debugLevel1Replay(argv[2], argv[3], true, true, false, first,
+                                  pickups ? ReplayDetail::CampaignPickups :
                                   damage ? ReplayDetail::CampaignDamage :
                                   contacts ? ReplayDetail::CampaignContacts : ReplayDetail::Campaign);
             return 0;

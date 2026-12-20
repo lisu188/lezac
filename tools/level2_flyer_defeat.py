@@ -68,14 +68,14 @@ def tables(state):
     return {**level2.cpp_tables(dict(state, monsters=live)), 'spawners': state['spawners']}
 
 
-def check_corpse(monster, actor, xy, remaining, where):
+def check_corpse(monster, actor, xy, remaining, where, *, frame=40):
     require(monster['identity'] == [12, 2, 0, 0] and monster['order'] == 14
             and monster['health'] == [0, 1, remaining, 7, 1, 1, 42], where + ': corpse identity or timer')
     require(actor[2] == (remaining + 1) // 2 and actor[21] == 2 and actor[36:] == bytes([1, 1]),
             where + ': physical countdown, retained health or spawn source')
     require(monster['position'] == [*xy, 0] and monster['motion'] == list(struct.unpack_from('<hhHH', actor, 6))
             and monster['ai'][:3] == list(struct.unpack_from('<HHH', actor, 14))
-            and monster['animation'] == [40, 42, 39, 41, 2, 0, 1, 254], where + ': corpse playback')
+            and monster['animation'] == [frame, 42, 39, 41, 2, 0, 1, 254], where + ': corpse playback')
 
 
 def check_reward(reward, actor, xy, remaining, where):

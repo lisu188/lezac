@@ -7,7 +7,9 @@ import unittest
 
 import audit_explosion_capture as audit
 import audit_level2_blast_capture as pair
+import level2_flyer_contacts as contacts
 import level2_flyer_defeat as defeat
+from level2_pair_replay import contact_bytes
 import level2_reentry as reentry
 import level2_restart_return as resume
 import level2_shared_restart as shared
@@ -19,10 +21,13 @@ from level1_fidelity import EvidenceError
 class PlaybackTests(unittest.TestCase):
     def test_two_player_recordings(self):
         recordings = (weapons.RECORDINGS | defeat.ROUTES.keys() | reentry.ROUTES.keys()
-                      | shared.ROUTES.keys() | resume.ROUTES.keys())
-        self.assertEqual(len(pair.CAPTURES), 17)
+                      | shared.ROUTES.keys() | resume.ROUTES.keys() | contacts.ROUTES.keys())
+        self.assertEqual(len(pair.CAPTURES), 21)
         self.assertEqual(set(pair.CAPTURES.values()), recordings)
-        expected = weapons.EXPECTED | defeat.EXPECTED | reentry.EXPECTED | shared.EXPECTED | resume.EXPECTED
+        expected = (weapons.EXPECTED | defeat.EXPECTED | reentry.EXPECTED | shared.EXPECTED
+                    | resume.EXPECTED | contacts.EXPECTED)
+        for key in ('contacts', 'boundary_contacts'):
+            self.assertEqual({name for name, hashes in expected.items() if key in hashes}, contacts.ROUTES.keys())
         for key in ('boundary_actors', 'damage'):
             self.assertEqual({name for name, hashes in expected.items() if key in hashes}, recordings)
         for sha, name in pair.CAPTURES.items():
@@ -31,6 +36,29 @@ class PlaybackTests(unittest.TestCase):
         # Reject unrecognized data before treating it as an archive.
         with self.assertRaisesRegex(EvidenceError, 'unknown original archive'):
             pair.audit(Path(__file__))
+
+    def test_contact_bytes(self):
+        players = [dict(health=[100, 2, 1, 0, count]) for count in (1, 0)]
+        row = dict(state=dict(players=players), pickup_latches=[4, 2])
+        self.assertEqual(contact_bytes(row, 'test'), bytes([1, 0, 4, 2]))
+        for wrong in (None, {}, [4], [4, 4, 4], [4, True], [4.0, 4], [-1, 4], [4, 256]):
+            with self.subTest(wrong=wrong), self.assertRaises(EvidenceError):
+                contact_bytes(dict(row, pickup_latches=wrong), 'test')
+        players[0]['health'][4] = True
+        with self.assertRaises(EvidenceError):
+            contact_bytes(row, 'test')
+
+    def test_flyer_contact_windows(self):
+        for name, tick, hit in (('flyer-threshold', 1136, (1, 0)), ('flyer-threshold', 1137, (1, 1)),
+                                ('flyer-first', 1166, (1, 0)), ('flyer-second', 1157, (0, 1)),
+                                ('flyer-pair', 1187, (1, 1)), ('flyer-pair', 1188, (0, 0))):
+            players = [dict(health=[100, 2, 1, 0, count]) for count in hit]
+            contacts.check_hits(name, tick, players, 'test')
+            for slot in (0, 1):
+                wrong = copy.deepcopy(players)
+                wrong[slot]['health'][4] ^= 1
+                with self.subTest(name=name, tick=tick, slot=slot), self.assertRaises(EvidenceError):
+                    contacts.check_hits(name, tick, wrong, 'test')
 
     def test_last_chance(self):
         state = dict(players=[], reentry=[1, 229, 381], flow=[0, 0, 0, 0, 0, 0, 3, 0])

@@ -45,8 +45,9 @@ def run_case(exe, case, first_objective=False):
 
 
 def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completion=False, campaign=False,
-                     damage_storage=False, forward_debris=False):
+                     damage_storage=False, forward_debris=False, pickup_latches=False):
     require(not (damage_storage and forward_debris), 'conflicting campaign observers')
+    require(not pickup_latches or damage_storage, 'pickup latches require damage storage')
     require(not damage_storage or campaign, 'damage storage requires the campaign scout')
     route = case / 'route.txt'
     shutil.copyfile(source, route)
@@ -62,7 +63,7 @@ def run_pinned_route(exe, case, source, route_sha, *, first=FIRST, hud_completio
     cmd = [str(exe.resolve(strict=True)), mode, str(route), str(case / 'run'),
            str(first), '--original-intro-wait', '--result-reels']
     if damage_storage:
-        cmd.append('--damage-storage')
+        cmd.append('--pickup-latches' if pickup_latches else '--damage-storage')
     if forward_debris:
         require(campaign, 'forward debris comparison requires a campaign replay')
         cmd.append('--forward-debris')

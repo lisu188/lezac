@@ -908,8 +908,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   cover pursuit of either player, a tie and the exact radius boundary.
   Three [flyer outcome routes](level2_flyer_defeat.md) compare 1,720
   frames and 3,440 DOSBox actor and damage boundaries through survival,
-  fatal conversion, fade and reward expiry. They do not establish direct
-  player contact or other kinds and levels.
+  fatal conversion, fade and reward expiry. Four [contact routes](level2_flyer_contacts.md)
+  add 2,360 frames, checking independent and simultaneous contact, the
+  nine/ten-pixel boundary, and a shared pickup during death. These are
+  overlapping Level 2 kind-2 routes, not evidence for every kind or level.
 
 ## Guardrails
 

@@ -9276,6 +9276,11 @@ if(BUILD_TESTING)
         set_tests_properties(natural_level6_entry_fixture PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             TIMEOUT 90 LABELS "level6;original;fixture-guard")
+        add_test(NAME level5_flyer_motion
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level5_flyer_motion.py)
+        set_tests_properties(level5_flyer_motion PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            TIMEOUT 90 LABELS "level5;original;fixture-guard")
         add_test(NAME natural_level5_turnback_fixture
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level5_turnback.py)
         set_tests_properties(natural_level5_turnback_fixture PROPERTIES

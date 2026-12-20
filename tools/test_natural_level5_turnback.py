@@ -225,7 +225,12 @@ class TurnbackTest(unittest.TestCase):
         self.assertNotEqual(inputs.get(13682), old.get(13682))
         rows = turnback.reference(turnback.WEST)
         self.assertEqual(rows[:1411], turnback.reference(turnback.LOWER)[:1411])
-        self.assertEqual((len(rows),turnback.replay_offset(turnback.WEST)), (1626,1410))
+        offset = turnback.replay_offset(turnback.WEST)
+        self.assertEqual((len(rows), offset), (1626, 690))
+        self.assertEqual((entry.FIRST + offset, entry.FIRST + len(rows) - 1),
+                         (turnback.flight.FIRST, turnback.flight.LAST))
+        self.assertEqual([entry.FIRST+i for i,r in enumerate(rows) if i >= offset and
+                          r['present']['collected'] != r['post_update']['collected']], [13677, 13875])
         awards = [(entry.FIRST+i,r['present']['collected'],r['post_update']['collected'])
                   for i,r in enumerate(rows) if i>=1411 and r['present']['collected']!=r['post_update']['collected']]
         self.assertEqual(awards, [(13875,6,7)])

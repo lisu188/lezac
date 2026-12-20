@@ -232,10 +232,10 @@ A separate DOS campaign capture records all 936 frames from 12961 to
 13896, including the 721-frame overlap with the sixth-pickup capture.
 The exporter checks that overlap, including both original motion counters,
 and verifies the tile-plane evidence for **both** pickups. Only 215 new
-original rows are stored. The registered west replay starts its comparisons
-at the last shared frame (13681): 216 images, 432 mapped states and 864
-ordered checkpoints. The separate lower test still checks its own divergent
-ending. Neither branch clears Level 5.
+original rows are stored. The registered west replay now compares the full
+capture from 12961: 936 images, 1,872 mapped states and 3,744 ordered
+checkpoints, including the tile changes at both pickups. The separate lower
+test still checks its own divergent ending. Neither branch clears Level 5.
 
 The two closed DOS captures agree on all 721 shared presentations and their
 mapped states. An independent comparison of the 1442 complete shared DS
@@ -244,9 +244,32 @@ offsets across the window. Those include DS:2074, DS:799E and bytes above
 DS:FF35. No whole-segment match or audio/timer equivalence is claimed.
 The cause of every differing byte has not been established.
 
+#### West flyer motion
+
+The west export hashes the three source counters per spawner, ordered
+monster projections and displayed sprites from the pinned DOS data segment
+at presentation and after update. The replay compares the same fields for
+9,280 monster records, including 5,536 samples from the two flyer sources.
+This includes the timed form after conversion, not the whole actor table.
+The SHA-256 covers the ordered stream, not the other route's DS bytes.
+
+The motion check predicts 2,720 live kind-3 updates from the preceding
+actor state, the verified tile plane, the original clock and the first RNG
+words. At 1000:6643 the lower contact includes tiles 1..82. At 1000:7062
+the flyer tests the same cells against 1..76 before steering at 1000:70D7.
+Sixteen downward velocities reflect, including one overwritten by steering.
+At 13014 the signed division takes 161 to -80, leaving a Y fraction of 195.
+Of 213 far retargets, 17 pairs share a tick. At 12979 two actors from the
+same source take (120,200) and (-233,247) in physical order.
+
+Five hits include the conversion at 13365; the timed record disappears at
+13414. A replacement spawns at (480,72) on 13454 with AI words (15,416,100)
+and five HP. This check does not establish close pursuit, two-player targeting,
+all possible sources, or equivalence of unsampled frames.
+
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --west
-ctest --test-dir build --output-on-failure -R '^natural_level5_(west_original|turnback_fixture)$'
+ctest --test-dir build --output-on-failure -R '^(level5_flyer_motion|natural_level5_(west_original|turnback_fixture))$'
 ```
 
 ### Falling objective in the central room

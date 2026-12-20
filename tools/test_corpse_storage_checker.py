@@ -47,6 +47,13 @@ class CorpseCheckerTest(unittest.TestCase):
             self.assertEqual(source.count(token), 1)
             with self.assertRaises((RuntimeError, ValueError)):
                 checker.check_routing(source.replace(token, '/* omitted corpse route */'), models)
+        start, end = source.index('    void finishMonsterDeathReward('), source.index('    void spawnExpiryParticles(')
+        conversion = source[start:end]
+        for token in ('const auto sprite = corpseConversionSprite(conversion);',
+                      'bonusDrops_.push_back(*reward);', 'transientActors_.push_back(fade);'):
+            self.assertEqual(conversion.count(token), 1)
+            with self.subTest(token=token), self.assertRaises(RuntimeError):
+                checker.check_routing(source[:start] + conversion.replace(token, '/* omitted */') + source[end:], models)
         start, end = source.index('    void debugCorpseStorageOriginal('), source.index('    void debugRewardStorageOriginal(')
         diagnostic = source[start:end]
         for token in ('legacyActorSeedsEnabled_ = false;', 'updateOrderedActors(0);', 'sound_.restoreLatchForFixture(seed.latch)'):

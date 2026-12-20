@@ -145,7 +145,8 @@ class IdentityCheckerTests(unittest.TestCase):
         self.assertEqual(normalized.count(generator.ANCHOR), 1)
         self.assertEqual(output.read_bytes(), normalized.replace(generator.ANCHOR,
                          generator.ANCHOR + generator.MUTATION, 1))
-        self.assertEqual(generator.MUTATION, b'        if (conversion.hasReward) (void)claimActorOrder();\n')
+        self.assertIn(b'if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {', generator.ANCHOR)
+        self.assertEqual(generator.MUTATION, b'            (void)claimActorOrder();\n')
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual(manifest['replacements'], 1)
 

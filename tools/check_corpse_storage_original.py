@@ -64,10 +64,13 @@ def check_routing(source, models):
     conversion = body('    void finishMonsterDeathReward(', '    void spawnExpiryParticles(')
     for token in ('corpseRewardRoll_ = static_cast<uint8_t>(randomRangeValue(0, 100))',
                   'randomRangeValue(0, 20)', 'requestSoundCursor(rewardSound, 4)', 'convertCorpseReward(',
-                  'actorSlots_.convertCorpse(', 'bonusDrops_.push_back(conversion.reward)', 'spawnExpiryParticles('):
+                  'corpseConversionSprite(conversion)', 'actorSlots_.convertCorpse(',
+                  'std::get_if<BonusDrop>(&conversion)', 'bonusDrops_.push_back(*reward)',
+                  'std::get<TransientActor>(conversion)', 'transientActors_.push_back(fade)', 'spawnExpiryParticles('):
         require(token in conversion, 'missing corpse conversion routing: ' + token)
-    require(conversion.index('actorSlots_.convertCorpse') < conversion.index('bonusDrops_.push_back') <
-            conversion.index('spawnExpiryParticles'), 'corpse conversion is not written before publication/allocation')
+    for publish in ('bonusDrops_.push_back', 'transientActors_.push_back'):
+        require(conversion.index('actorSlots_.convertCorpse') < conversion.index(publish) <
+                conversion.index('spawnExpiryParticles'), 'corpse conversion is not written before publication/allocation')
     diagnostic = body('    void debugCorpseStorageOriginal(', '    void debugRewardStorageOriginal(')
     require('legacyActorSeedsEnabled_ = false;' in diagnostic and 'updateOrderedActors(0);' in diagnostic,
             'corpse diagnostic bypasses bound production pass')
@@ -76,7 +79,7 @@ def check_routing(source, models):
     require('sound_.restoreLatchForFixture(seed.latch)' in diagnostic and 'corpseRewardRoll_, sound_' in diagnostic,
             'corpse diagnostic bypasses production sound latch')
     require('app.debugCorpseStorageOriginal(argv[2], argv[3]);' in source, 'missing corpse App command')
-    helper = models[models.index('inline bool advanceCorpseMotion('):models.index('struct CorpseRewardConversion')]
+    helper = models[models.index('inline bool advanceCorpseMotion('):models.index('using CorpseRewardConversion =')]
     require(helper.index('motion(') < helper.index('timer =') < helper.index('const bool expired'), 'corpse timer order differs')
     require('timer == 0 || timer == 0xff' in helper, 'missing corpse timer sentinels')
 

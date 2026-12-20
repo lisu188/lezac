@@ -31,7 +31,7 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
-def check_case(case, name, last, expected, observe):
+def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables):
     route, run = case / 'route.txt', case / 'run'
     require(fidelity.sha256(route) == expected['route'], 'wrong input route')
     settings, events = fidelity.read_route(route, campaign_start=FIRST)
@@ -95,7 +95,7 @@ def check_case(case, name, last, expected, observe):
                 hashes['terrain'].update(bytes.fromhex(state['words_hex']))
                 hashes['states'].update(encoded([state['logic_tick'], state['random_seed'],
                                                  *(player['score'] for player in state['players'])]))
-                hashes['live'].update(encoded(level2.cpp_tables(state)))
+                hashes['live'].update(encoded(tables(state)))
         footer = fidelity.strict_json(stream.readline())
         require(footer['kind'] == 'complete' and footer['retained_checkpoints'] == count and not stream.read(1),
                 'incomplete or trailing App replay')
@@ -104,7 +104,7 @@ def check_case(case, name, last, expected, observe):
     return boundaries, bombs, transients
 
 
-def run_suite(description, label, expected, routes, observe):
+def run_suite(description, label, expected, routes, observe, *, tables=level2.cpp_tables):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
@@ -121,7 +121,7 @@ def run_suite(description, label, expected, routes, observe):
             retained = 'damage' in expected[name]
             campaign.run_pinned_route(args.exe, case, source, expected[name]['route'], first=FIRST,
                                       campaign=True, damage_storage=retained)
-            samples, timed, sprites = check_case(case, name, last, expected[name], observe)
+            samples, timed, sprites = check_case(case, name, last, expected[name], observe, tables=tables)
             recorded += int(retained)
             boundaries += samples
             bombs += timed

@@ -4,8 +4,9 @@ import hashlib
 import json
 from pathlib import Path
 
-ANCHOR = b"        if (conversion.hasReward) bonusDrops_.push_back(conversion.reward);\n"
-MUTATION = b"        if (conversion.hasReward) (void)claimActorOrder();\n"
+ANCHOR = (b"        if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {\n"
+          b"            bonusDrops_.push_back(*reward);\n")
+MUTATION = b"            (void)claimActorOrder();\n"
 
 
 def generate(source, output):

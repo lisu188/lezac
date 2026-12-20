@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <variant>
 #include <vector>
 
 using namespace lezac::gameplay;
@@ -102,10 +103,14 @@ int main(int argc, char** argv) {
                             sound.requestSoundCursor(static_cast<uint16_t>(0xea74 + random.range(0, 20)), 4);
                             const auto conversion = convertCorpseReward(corpse, roll, hotspot);
                             slots.convertCorpse(corpse.actorOrder, conversion,
-                                header.descriptor(conversion.hasReward ? static_cast<uint8_t>(conversion.reward.type) + 62 : 69));
-                            actor.kind = conversion.hasReward ? ProbeActor::Kind::Reward : ProbeActor::Kind::Effect;
-                            actor.reward = conversion.reward;
-                            actor.effect = conversion.fade;
+                                header.descriptor(corpseConversionSprite(conversion)));
+                            if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {
+                                actor.kind = ProbeActor::Kind::Reward;
+                                actor.reward = *reward;
+                            } else {
+                                actor.kind = ProbeActor::Kind::Effect;
+                                actor.effect = std::get<TransientActor>(conversion);
+                            }
                             const int x = corpse.x, y = static_cast<int16_t>(corpse.y + corpse.hotspotY);
                             for (int particle = 0; particle < 2; ++particle) {
                                 const auto vx = static_cast<int16_t>(random.range(0, 600) - 300);

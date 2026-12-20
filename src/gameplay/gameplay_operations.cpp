@@ -4,6 +4,8 @@
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
+#include <variant>
+
 namespace lezac::gameplay::detail {
 namespace {
 
@@ -3073,7 +3075,7 @@ void GameplayOperations::enterMonsterDeath(ActiveMonster& monster, bool updatedT
         monster.kind = 0x0c;
         // Encode raw timer 25's odd-frame countdown as remaining updates.
         // External blast conversion precedes this tick's monster dispatch.
-        monster.stateTimer = 50 - static_cast<int>((logicTick_ + 1) & 1u) + (updatedThisTick ? 0 : 1);
+        monster.stateTimer = corpseUpdatesAfter(kInitialCorpseTimer, logicTick_) + (updatedThisTick ? 0 : 1);
         monster.animMode = 0;
         monster.hotspotY = static_cast<uint8_t>(16 - sprites_.height(monster.corpseSprite));
         monster.deathRewardPending = true;
@@ -3108,13 +3110,14 @@ void GameplayOperations::finishMonsterDeathReward(ActiveMonster& monster) {
         requestSoundCursor(rewardSound, 4);
         auto conversion = lezac::gameplay::convertCorpseReward(monster, corpseRewardRoll_,
             [this](uint8_t sprite) { return static_cast<uint8_t>(16 - actorSpriteDescriptor(sprite)[1]); });
-        const uint16_t sprite = conversion.hasReward
-            ? static_cast<uint8_t>(conversion.reward.type) + 62 : 69;
+        const auto sprite = corpseConversionSprite(conversion);
         actorSlots_.convertCorpse(monster.actorOrder, conversion, actorSpriteDescriptor(sprite));
-        if (conversion.hasReward) bonusDrops_.push_back(conversion.reward);
-        else {
-            conversion.fade.animationBackup = conversionBackup(monster.actorOrder, monster.animationBackup);
-            transientActors_.push_back(conversion.fade);
+        if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {
+            bonusDrops_.push_back(*reward);
+        } else {
+            auto& fade = std::get<TransientActor>(conversion);
+            fade.animationBackup = conversionBackup(monster.actorOrder, monster.animationBackup);
+            transientActors_.push_back(fade);
         }
 
         spawnExpiryParticles(monster.x, monster.y + monster.hotspotY);

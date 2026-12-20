@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <variant>
 
 namespace lezac::gameplay {
 
@@ -300,7 +301,7 @@ public:
         auto& raw = storage_.actor(require(order));
         // 1000:74BB..7517 preserves stored HP, source, backup and opaque bytes.
         raw[0] = 12;
-        raw[2] = 25;
+        raw[2] = kInitialCorpseTimer;
         raw[21] = 2;
         raw[27] = 0;
     }
@@ -342,19 +343,20 @@ public:
         auto& raw = storage_.actor(require(order));
         setSpriteDescriptor(order, descriptor);
         // 1000:766d..76f4 preserves coordinates, fractions, backup and opaque bytes.
-        if (conversion.hasReward) {
-            raw[0] = static_cast<uint8_t>(conversion.reward.type) + 0x13;
-            raw[2] = conversion.reward.timer;
-            const uint16_t vy = static_cast<uint16_t>(conversion.reward.vy8);
+        if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {
+            raw[0] = static_cast<uint8_t>(reward->type) + 0x13;
+            raw[2] = reward->timer;
+            const uint16_t vy = static_cast<uint16_t>(reward->vy8);
             raw[8] = static_cast<uint8_t>(vy);
             raw[9] = static_cast<uint8_t>(vy >> 8);
             raw[27] = 0;
         } else {
-            raw[0] = conversion.fade.kind;
-            raw[2] = conversion.fade.timer;
+            const auto& fade = std::get<TransientActor>(conversion);
+            raw[0] = fade.kind;
+            raw[2] = fade.timer;
             std::fill(raw.begin() + 6, raw.begin() + 10, uint8_t{0});
             raw[21] = 5;
-            setActiveAnimation(order, conversion.fade.animation);
+            setActiveAnimation(order, fade.animation);
         }
     }
 

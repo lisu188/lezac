@@ -9,14 +9,17 @@ import zipfile
 from campaign_actor_backing import original_backing
 from level1_fidelity import require, strict_json
 from level1_original import decode_frame
+import level2_flyer_defeat as defeat
 from level2_pair_replay import FIRST, make_route
-from level2_weapon_phases import EXPECTED, ROUTES
+import level2_weapon_phases as weapons
 from natural_explosion_playback import BANKS
 from original_capture_contract import read_canonical_assets
 
 ROOT = Path(__file__).resolve().parents[1]
 DOSBOX = '9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b'
 OBSERVER = 'de1a9573836df2455fea1702303f2eaecef1bf7d330ae76686c86159042f5bb8'
+DEFEAT_OBSERVER = '639f451fa24da7a578b108fb111821a68579dbd815eada13771ff9b5f9190e40'
+MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 RECORDER = '701714780be9d892b87fd889748dc04a308602fc727df8c81a43093376ca32d7'
 # The digest covers the complete archive, including producer, route, raw
 # snapshots, prefix, handoff and compressed RGB. No archive member is executed.
@@ -26,6 +29,9 @@ CAPTURES = {
     '5302e729b841d63b89ec379aabcfd026c3e14b589b2d597d0a6a9deffc7747c5': 'burst-late',
     '3151dc64803d09d91b93dd9fad8e6408c349ec6907c6fd78ec781c59cecd1f1f': 'dual-key',
     'dbd920934df6e89ad002e334ba6b48b563fe9eff38cbf9c175c4ab04a5d4a247': 'switch-reentry',
+    '9d101b1329818e43c36153b0a69c251f13314f892cbc71bb3223107d14554041': 'flyer-survives',
+    'dbe237e2a4db86622bffb31a6aca31d4d5bd74d6f7a876387751d9bfa40ec5fa': 'flyer-fades',
+    '46961177be349042075204bd2dcbc7d05ec91b1bfbc362c9fce414f47b359e36': 'flyer-reward',
 }
 
 
@@ -36,9 +42,10 @@ def check_recording(archive, name):
     def digest(filename):
         return hashlib.sha256(archive.read(filename)).hexdigest()
 
-    last, controls = ROUTES[name]
+    suite, observer = (defeat, DEFEAT_OBSERVER) if name in defeat.ROUTES else (weapons, OBSERVER)
+    last, controls = suite.ROUTES[name]
     total = last - FIRST + 1
-    ref = EXPECTED[name]
+    ref = suite.EXPECTED[name]
     route = make_route(last, controls)
     require(archive.read('combined.route') == route and digest('combined.route') == ref['route'],
             'wrong original input sequence')
@@ -47,7 +54,7 @@ def check_recording(archive, name):
             and report['status'] == 'original_two_player_route_captured'
             and report['patches_restored'] and report['protected_inputs_preserved'] and report['owned_child_terminal']
             and not report['gameplay_state_injections'] and report['audio'] == 'dummy', 'wrong launch or capture')
-    require(report['host_sha256'] == DOSBOX and digest('observer.py') == report['observer_sha256'] == OBSERVER
+    require(report['host_sha256'] == DOSBOX and digest('observer.py') == report['observer_sha256'] == observer
             and digest('L1ORACLE.COM') == report['recorder_sha256'] == RECORDER
             and report['recorder_paragraphs'] == 0x600 and report['resident_segment'] == 0x192
             and (report['runtime_cs'], report['runtime_ds']) == (0x07ad, 0x124f), 'wrong recorder placement')
@@ -59,7 +66,7 @@ def check_recording(archive, name):
     samples = gzip.decompress(archive.read('handoff.jsonl.gz')).splitlines()
     require(len(samples) == total + 1, 'wrong handoff length')
     header = strict_json(samples[0].decode('utf-8'))
-    require(header['frames'] == total and header['observer_sha256'] == OBSERVER and header['dimensions'] == [100, 53]
+    require(header['frames'] == total and header['observer_sha256'] == observer and header['dimensions'] == [100, 53]
             and header['exe_sha256'] == digest('runtime/LEZAC.EXE'), 'unexpected handoff header')
     frames = hashlib.sha256()
     actors = hashlib.sha256()
@@ -86,11 +93,11 @@ def check_recording(archive, name):
 
 
 def audit(path):
-    # Authenticate the same immutable bytes we parse. All five ZIPs are below 24 MiB.
+    # Authenticate the same immutable bytes we parse.
     with path.open('rb') as stream:
-        data = stream.read(24 * 1024 * 1024 + 1)
+        data = stream.read(MAX_ARCHIVE_BYTES + 1)
     sha = hashlib.sha256(data).hexdigest()
-    require(sha in CAPTURES and len(data) <= 24 * 1024 * 1024, 'unknown original archive')
+    require(sha in CAPTURES and len(data) <= MAX_ARCHIVE_BYTES, 'unknown original archive')
     name = CAPTURES[sha]
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         count = check_recording(archive, name)

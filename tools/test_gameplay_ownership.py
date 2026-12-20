@@ -98,6 +98,32 @@ class GameplaySourceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "duplicate function definition"):
                 function_ranges(gameplay_source_text(root, owners=("sound",)), ["tick"])
 
+    def test_only_matching_private_members_are_internal(self):
+        declaration = "void resume(int frame);"
+        header = "class GameplayOperations { protected: void tick(int frame); private: " + declaration + " };"
+        helper = "void GameplayOperations::resume(int frame) { resetTimer(frame); }\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.fixture(root, operations=self.OPERATIONS + helper)
+            path = root / FILES[1]
+            path.write_text(header)
+            source = gameplay_source_text(root)
+            self.assertEqual(source.count("resetTimer(frame)"), 1)
+            self.assertNotIn("withGameplay", source)
+            for forged in ("", "protected: " + declaration, "public: " + declaration,
+                           "/* " + declaration + " */", "struct Inner { " + declaration + " };",
+                           "void resume(long frame);", declaration + declaration,
+                           "void local() { " + declaration + " }"):
+                with self.subTest(forged=forged), self.assertRaises(RuntimeError):
+                    path.write_text(header.replace(declaration, forged))
+                    gameplay_source_text(root)
+            forwarder = "void resume(int frame) { return gameplayReplay_.resume(frame); }\n"
+            for app, extra in ((self.APP, ""), (self.APP, helper * 2), (self.APP + forwarder, helper)):
+                with self.subTest(app=app, extra=extra), self.assertRaises(RuntimeError):
+                    self.fixture(root, app=app, operations=self.OPERATIONS + extra)
+                    path.write_text(header)
+                    gameplay_source_text(root)
+
     def test_forged_missing_duplicate_or_unowned_boundaries_reject(self):
         cases = (
             (self.APP.replace("void tick(", "void forged("), self.OPERATIONS, True),

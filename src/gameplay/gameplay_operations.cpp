@@ -106,7 +106,7 @@ void loadLevelEntities(GameplayFixture& game) {
     game.nextCollapseFragmentWord_ = game.level_.fieldA;
     game.monsters_.clear();
     game.bonusDrops_.clear();
-    game.pendingBonuses_.fill(0);
+    game.playerContacts_.pickups.fill(0);
     game.bombs_.clear();
     game.flashes_.clear();
     game.launchPadMarkers_.clear();
@@ -183,8 +183,7 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         state2Effect2_ = {};
         damageCooldown_ = 0;
         damageCooldown2_ = 0;
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
+        playerContacts_.hits.fill(0);
         bombInventory_ = {};
         bombInventory2_ = {};
         weaponSwitchHoldTicks_ = 0;
@@ -716,9 +715,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         if (gameplayPresentation_) gameplayPresentation_();
         // 7A57..7A6A: both pairs survive the player pass and next display.
         // Clear them before spawning or reentry, not when applying a hit.
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
-        pendingBonuses_.fill(0);
+        playerContacts_.clear();
         // 1000:7A6B precedes state-2 and both actor passes. An effect that
         // expires later this frame still occupies its slot during spawning.
         updateMonsterSpawners();
@@ -2119,21 +2116,17 @@ void GameplayOperations::updateDamageCooldowns() {
         if (damageCooldown2_ > 0) --damageCooldown2_;
     }
 
-void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount ) {
-        if (amount == 0) return;
-        bool secondPlayer = startMarker == 2 && playerCount_ > 1;
-        bool dead = secondPlayer ? player2Dead_ : playerDead_;
-        int cooldown = secondPlayer ? damageCooldown2_ : damageCooldown_;
-        if (!dead && cooldown > 0) return;
-        uint8_t& pending = secondPlayer ? pendingDamage2_ : pendingDamage_;
-        pending = static_cast<uint8_t>(pending + amount);
+void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount) {
+        const bool second = startMarker == 2 && playerCount_ > 1;
+        playerContacts_.queueDamage(second ? 1 : 0, amount, second ? player2Dead_ : playerDead_,
+                                    second ? damageCooldown2_ : damageCooldown_);
     }
 
 void GameplayOperations::finishPlayerSlot(uint8_t marker, bool refreshScore) {
         if (marker == 1) {
-            applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, pendingDamage_, 1);
+            applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, playerContacts_.hits[0], 1);
         } else {
-            applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, pendingDamage2_, 2);
+            applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, playerContacts_.hits[1], 2);
         }
         if (refreshScore) updateHudScore(marker - 1);
     }
@@ -3148,7 +3141,7 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
             // Only the live player motion path applies the pending bonus.
             const auto touching = touchingPlayers(collisionX, collisionY);
             const auto step = lezac::gameplay::advanceBonusDrop(drop, conversionBackup(drop.actorOrder),
-                logicTick_, touching, pendingBonuses_,
+                logicTick_, touching, playerContacts_.pickups,
                 [&](int& x, int& y, int16_t& vx, int16_t& vy, uint8_t& fracX, uint8_t& fracY) {
                     updateTimedActorMotion(x, y, vx, vy, fracX, fracY, scanActorEdges(x, y));
                 }, [&] { return randomInclusive(1, 3); },
@@ -3171,7 +3164,7 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
 
 void GameplayOperations::applyPendingBonus(const Player& collector, int& energy,
                            BombInventory& inventory, uint8_t playerIndex) {
-        const auto pending = pendingBonuses_.at(playerIndex - 1);
+        const auto pending = playerContacts_.pickups.at(playerIndex - 1);
         if (!pending) return;
         const auto type = static_cast<BonusType>(pending - 1);
         applyBonus(type, collector, energy, inventory, playerIndex);

@@ -415,7 +415,7 @@ public:
             if (boundary && captureDamage)
                 row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
             if (capturePickups && std::string_view(phase) != "input") {
-                const auto& pickups = gameplayView().pendingBonuses_;
+                const auto& pickups = gameplayView().playerContacts_.pickups;
                 row["pickup_latches"] = trace::numbers({pickups[0], pickups[1]});
             }
             if (boundary && captureHud) {
@@ -8045,7 +8045,7 @@ public:
         const auto actors = sharedActorCount();
         const auto beforeScores = std::array<uint32_t, 2>{{score_, score2_}};
         bonusRainTicks_ = 9;
-        pendingBonuses_ = {{4, 4}};
+        playerContacts_.pickups = {{4, 4}};
         applyPendingBonus(player_, energy_, bombInventory_, 1);
         applyPendingBonus(player2_, energy2_, bombInventory2_, 2);
         if (bonusRainTicks_ != 46 || randomSeed_ != seed || sharedActorCount() != actors ||
@@ -8180,7 +8180,7 @@ public:
         }
 
         // These isolated contact cases bypass the normal post-display reset.
-        pendingBonuses_.fill(0);
+        playerContacts_.pickups.fill(0);
         playerCount_ = 2;
         playerDead_ = false;
         player2Dead_ = false;
@@ -8197,7 +8197,7 @@ public:
         sharedDrop.type = BonusType::FirstAid;
         bonusDrops_.push_back(sharedDrop);
         updateBonusDrops();
-        if (energy_ != 50 || energy2_ != 50 || pendingBonuses_ != std::array<uint8_t, 2>{{2, 2}}) {
+        if (energy_ != 50 || energy2_ != 50 || playerContacts_.pickups != std::array<uint8_t, 2>{{2, 2}}) {
             throw std::runtime_error("shared bonus was not independently deferred for both players");
         }
         applyPendingBonus(player_, energy_, bombInventory_, 1);
@@ -8235,7 +8235,7 @@ public:
         expectScore(BonusType::BigDiamond, 5000);
 
         clearSoundLatch();
-        pendingBonuses_.fill(0);
+        playerContacts_.pickups.fill(0);
         BonusDrop soundDrop;
         soundDrop.x = collector.x;
         soundDrop.y = collector.y;
@@ -8297,7 +8297,7 @@ public:
                     const auto order = drop.actorOrder;
                     updateBonusDrops();
                     require(score_ == 0 && energy_ == 40 && bombInventory_.counts[1] == 9 &&
-                        pendingBonuses_[0] == kind + 1 && randomSeed_ == expected.seed(),
+                        playerContacts_.pickups[0] == kind + 1 && randomSeed_ == expected.seed(),
                         "reward grant ran during the non-player pass");
                     require(bonusDrops_.empty() && transientActors_.size() == 1,
                         "collected reward did not convert in place");
@@ -8332,7 +8332,7 @@ public:
                     const int health = kind == 1 ? 100 : kind == 2 ? 73 : 40;
                     require(score_ == scores[kind] && energy_ == health &&
                         bombInventory_.counts == inventory && bombInventory_.selected == BombType::Super &&
-                        randomSeed_ == expected.seed() && pendingBonuses_[0] == kind + 1,
+                        randomSeed_ == expected.seed() && playerContacts_.pickups[0] == kind + 1,
                         "deferred bonus changed its original grant or draw order");
                     ++cases;
                 }
@@ -8349,7 +8349,7 @@ public:
         spawnBonusDrop(32, 16, BonusType::HotDog);
         bonusDrops_.back().y += bonusDrops_.back().hotspotY;
         updateBonusDrops();
-        require(pendingBonuses_ == std::array<uint8_t, 2>{{2, 2}} && bonusDrops_.size() == 1 &&
+        require(playerContacts_.pickups == std::array<uint8_t, 2>{{2, 2}} && bonusDrops_.size() == 1 &&
             transientActors_.size() == 1 && energy_ == 50 && energy2_ == 50,
             "one-bonus-per-player latch or shared pickup changed");
         applyPendingBonus(player_, energy_, bombInventory_, 1);
@@ -8361,7 +8361,7 @@ public:
         spawnBonusDrop(42, 16, BonusType::FirstAid);
         bonusDrops_.back().y += bonusDrops_.back().hotspotY;
         updateBonusDrops();
-        require(pendingBonuses_[0] == 0 && bonusDrops_.size() == 1,
+        require(playerContacts_.pickups[0] == 0 && bonusDrops_.size() == 1,
             "reward contact accepted the excluded ten-pixel boundary");
         std::cout << "reward_pickup_phase=ok cases=" << cases
                   << " conversion_draw=1 deferred_grant=1 inherited_fraction=1 reused_slot=1"
@@ -10249,8 +10249,8 @@ public:
         queuePlayerDamage(2);
         queuePlayerDamage(2);
         drainPlayerDamageCounters();
-        if (energy_ != 97 || energy2_ != 98 || pendingDamage_ != 0 ||
-            pendingDamage2_ != 0 || playerDead_ || player2Dead_ ||
+        if (energy_ != 97 || energy2_ != 98 || playerContacts_.hits[0] != 0 ||
+            playerContacts_.hits[1] != 0 || playerDead_ || player2Dead_ ||
             !sound_.latch().active ||
             sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
             sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
@@ -10265,7 +10265,7 @@ public:
         queuePlayerDamage(1, 2);
         drainPlayerDamageCounters();
         if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            deathStateTimer_ != kDeathStateTicks || pendingDamage_ != 0 ||
+            deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
             !sound_.latch().active ||
             sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
             sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
@@ -10277,7 +10277,7 @@ public:
         playerDead_ = true;
         queuePlayerDamage(1, 4);
         drainPlayerDamageCounters();
-        if (energy_ != 100 || !playerDead_ || pendingDamage_ != 0 ||
+        if (energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
             !sound_.latch().active ||
             sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
             sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
@@ -21321,7 +21321,7 @@ public:
         // the grant at 6E42 is skipped; the same slot becomes a score marker.
         if (originalPlayerState(1) != 1 || playerDead_ != fallenCollector ||
             pendingLifeLoss_ != fallenCollector || !bonusDrops_.empty() ||
-            pendingBonuses_[0] != 1 || pendingBonuses_[1] != 0)
+            playerContacts_.pickups[0] != 1 || playerContacts_.pickups[1] != 0)
             throw std::runtime_error("live reward contact or player state differs");
         const auto marker = std::ranges::find(transientActors_, drop.actorOrder, &TransientActor::actorOrder);
         if (marker == transientActors_.end() || marker->kind != 11 || marker->spriteIndex != 87 ||
@@ -21401,7 +21401,7 @@ public:
             std::ostringstream oss;
             oss << "live hazard did not drain player HP"
                 << " energy=" << energy_
-                << " pending=" << static_cast<int>(pendingDamage_)
+                << " pending=" << static_cast<int>(playerContacts_.hits[0])
                 << " monsters=" << monsters_.size()
                 << " p_xy=" << static_cast<int>(player_.x) << ','
                 << static_cast<int>(player_.y);
@@ -21506,19 +21506,19 @@ public:
 
         FrameInspection startFrame = inspectRenderedFrame("monster-contact-damage-start");
         updateMonsters(0.0f);
-        if (pendingDamage_ != 2 || pendingDamage2_ != 1 ||
+        if (playerContacts_.hits[0] != 2 || playerContacts_.hits[1] != 1 ||
             energy_ != 100 || energy2_ != 100) {
             std::ostringstream oss;
             oss << "monster contact did not accumulate expected pending damage"
-                << " p1_pending=" << static_cast<int>(pendingDamage_)
-                << " p2_pending=" << static_cast<int>(pendingDamage2_)
+                << " p1_pending=" << static_cast<int>(playerContacts_.hits[0])
+                << " p2_pending=" << static_cast<int>(playerContacts_.hits[1])
                 << " p1_energy=" << energy_
                 << " p2_energy=" << energy2_;
             throw std::runtime_error(oss.str());
         }
 
         drainPlayerDamageCounters();
-        if (pendingDamage_ != 0 || pendingDamage2_ != 0 ||
+        if (playerContacts_.hits[0] != 0 || playerContacts_.hits[1] != 0 ||
             energy_ != 98 || energy2_ != 99 || playerDead_ || player2Dead_ ||
             !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
             sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
@@ -21535,8 +21535,7 @@ public:
         // Every "must not" case here fired under the old AABB, which scored
         // 30 false positives / 0 false negatives across the capture window.
         monsters_.clear();
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
+        playerContacts_.hits.fill(0);
         player_.x = 100.0f;
         player_.y = 24.0f;
         player2_.x = 300.0f;
@@ -21544,23 +21543,22 @@ public:
         monsters_.push_back(makeContactMonster(109, 24));  // dx = -9  -> hit
         monsters_.push_back(makeContactMonster(91, 24));   // dx = +9  -> hit
         updateMonsters(0.0f);
-        const int nearEdgeHits = pendingDamage_;
+        const int nearEdgeHits = playerContacts_.hits[0];
         monsters_.clear();
-        pendingDamage_ = 0;
+        playerContacts_.hits[0] = 0;
         monsters_.push_back(makeContactMonster(110, 24));  // dx = -10 -> miss
         monsters_.push_back(makeContactMonster(90, 24));   // dx = +10 -> miss (old AABB hit)
         monsters_.push_back(makeContactMonster(100, 34));  // dy = -10 -> miss (old AABB hit)
         monsters_.push_back(makeContactMonster(100, 15));  // dy = +9  -> hit
         updateMonsters(0.0f);
-        const int farEdgeHits = pendingDamage_;
+        const int farEdgeHits = playerContacts_.hits[0];
         if (nearEdgeHits != 2 || farEdgeHits != 1) {
             std::ostringstream oss;
             oss << "monster contact box edges changed near=" << nearEdgeHits
                 << " far=" << farEdgeHits;
             throw std::runtime_error(oss.str());
         }
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
+        playerContacts_.hits.fill(0);
         monsters_.clear();
         pumpSoundLatch();
         if (sound_.latch().active || sound_.lastPumped().offset != kPlayerDamageSoundCursor ||
@@ -21574,10 +21572,10 @@ public:
 
         playerDead_ = true;
         energy_ = 100;
-        pendingDamage_ = 3;
+        playerContacts_.hits[0] = 3;
         clearSoundLatch();
         drainPlayerDamageCounters();
-        if (energy_ != 100 || !playerDead_ || pendingDamage_ != 0 ||
+        if (energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
             !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor) {
             throw std::runtime_error("state-2 contact damage did not preserve energy with hurt cue");
         }
@@ -21585,12 +21583,12 @@ public:
         playerDead_ = false;
         energy_ = 1;
         lives_ = 3;
-        pendingDamage_ = 2;
+        playerContacts_.hits[0] = 2;
         deathStateTimer_ = 0;
         clearSoundLatch();
         drainPlayerDamageCounters();
         if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            deathStateTimer_ != kDeathStateTicks || pendingDamage_ != 0 ||
+            deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
             !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
             sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
             throw std::runtime_error("fatal monster contact did not dispatch death");
@@ -22320,7 +22318,7 @@ public:
             }
             logicTick_ = static_cast<uint32_t>(prev.frame);
             randomSeed_ = prev.seed;
-            pendingDamage_ = 0;
+            playerContacts_.hits[0] = 0;
             updateMonsters(0.0f);
             if (monsters_.size() != 1) {
                 throw std::runtime_error("behavior4 live replay lost actor");
@@ -22943,8 +22941,7 @@ public:
                 // recovered predicate fires but the original's damage pipeline
                 // is in a state this fixture does not adjudicate. Suppress the
                 // port's queued damage instead of modelling it.
-                pendingDamage_ = 0;
-                pendingDamage2_ = 0;
+                playerContacts_.hits.fill(0);
             }
             drainPlayerDamageCounters();
         };
@@ -27046,8 +27043,8 @@ public:
                     if (slot == target) monsters_.push_back(fixture::decode(actorSlots_, orders[slot]));
                     else transientActors_.push_back(lezac::diagnostics::transient_storage::decode(actorSlots_, orders[slot]));
                 }
-                randomSeed_ = seed.rng; pendingBonuses_ = seed.pending;
-                pendingDamage_ = seed.hits[0]; pendingDamage2_ = seed.hits[1];
+                randomSeed_ = seed.rng;
+                playerContacts_ = {seed.hits, seed.pending};
                 playerDead_ = seed.alive[0] != 1; player2Dead_ = seed.alive[1] != 1;
                 player_.x = fixture::signedWord(seed.storage.visuals[0], 0);
                 player_.y = fixture::signedWord(seed.storage.visuals[0], 2);
@@ -27074,8 +27071,8 @@ public:
             for (size_t slot = 1; slot <= entries.size(); ++slot)
                 if (actorSlots_.order(slot) != entries[slot - 1].order)
                     throw std::runtime_error("fatal-entry production order differs from physical storage");
-            fixture::writeState(output, actorSlots_.state(), randomSeed_, pendingBonuses_,
-                {{pendingDamage_, pendingDamage2_}}, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}},
+            fixture::writeState(output, actorSlots_.state(), randomSeed_, playerContacts_.pickups,
+                playerContacts_.hits, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}},
                 corpseRewardRoll_, sound_, spawnerStorage_, monsterTileDamageDelta_);
         }
         fixture::finish(input, output);
@@ -27118,8 +27115,8 @@ public:
                         monsters_.push_back(fixture::decode(actorSlots_, orders[slot]));
                     else transientActors_.push_back(lezac::diagnostics::transient_storage::decode(actorSlots_, orders[slot]));
                 }
-                randomSeed_ = seed.rng; pendingBonuses_ = seed.pending;
-                pendingDamage_ = seed.hits[0]; pendingDamage2_ = seed.hits[1];
+                randomSeed_ = seed.rng;
+                playerContacts_ = {seed.hits, seed.pending};
                 playerDead_ = seed.alive[0] != 1; player2Dead_ = seed.alive[1] != 1;
                 player_.x = fixture::signedWord(seed.storage.visuals[0], 0);
                 player_.y = fixture::signedWord(seed.storage.visuals[0], 2);
@@ -27144,8 +27141,8 @@ public:
             for (size_t slot = 1; slot <= entries.size(); ++slot)
                 if (actorSlots_.order(slot) != entries[slot - 1].order)
                     throw std::runtime_error("corpse production order differs from physical storage");
-            fixture::writeState(output, actorSlots_.state(), randomSeed_, pendingBonuses_,
-                {{pendingDamage_, pendingDamage2_}}, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}},
+            fixture::writeState(output, actorSlots_.state(), randomSeed_, playerContacts_.pickups,
+                playerContacts_.hits, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}},
                 corpseRewardRoll_, sound_);
         }
         fixture::finish(input, output);
@@ -27183,8 +27180,8 @@ public:
                 actorSlots_.restoreForFixture(seed.storage, orders);
                 for (size_t slot = 1; slot <= seed.storage.count; ++slot)
                     bonusDrops_.push_back(fixture::decode(actorSlots_, orders[slot]));
-                randomSeed_ = seed.rng; pendingBonuses_ = seed.pending;
-                pendingDamage_ = seed.hits[0]; pendingDamage2_ = seed.hits[1];
+                randomSeed_ = seed.rng;
+                playerContacts_ = {seed.hits, seed.pending};
                 playerDead_ = seed.alive[0] != 1; player2Dead_ = seed.alive[1] != 1;
                 player_.x = fixture::signedWord(seed.storage.visuals[0], 0);
                 player_.y = fixture::signedWord(seed.storage.visuals[0], 2);
@@ -27206,8 +27203,8 @@ public:
             for (size_t slot = 1; slot <= entries.size(); ++slot)
                 if (actorSlots_.order(slot) != entries[slot - 1].order)
                     throw std::runtime_error("reward production order differs from physical storage");
-            fixture::writeState(output, actorSlots_.state(), randomSeed_, pendingBonuses_,
-                {{pendingDamage_, pendingDamage2_}}, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}});
+            fixture::writeState(output, actorSlots_.state(), randomSeed_, playerContacts_.pickups,
+                playerContacts_.hits, {{static_cast<uint8_t>(!playerDead_), static_cast<uint8_t>(!player2Dead_)}});
         }
         fixture::finish(input, output);
         std::cout << "reward_storage_original_app=ok operations=" << header.operations << " seeds=" << seeds << " updates=" << updates
@@ -28959,7 +28956,7 @@ private:
                 {"sprite", numbers({p.spriteIndex, p.singlePixelSprite, p.idleTicks, p.dropTicks, p.grounded})},
                 {"health", numbers({second ? energy2_ : energy_, second ? lives2_ : lives_,
                     second ? player2Dead_ : playerDead_, second ? damageCooldown2_ : damageCooldown_,
-                    second ? pendingDamage2_ : pendingDamage_})},
+                    playerContacts_.hits[second ? 1 : 0]})},
                 {"waiting", numbers({second ? reentryTimer2_ : reentryTimer_, second ? deathStateTimer2_ : deathStateTimer_,
                     second ? pendingLifeLoss2_ : pendingLifeLoss_, second ? reentryFire2_ : reentryFire1_})},
                 {"score", std::to_string(second ? score2_ : score_)},
@@ -29216,7 +29213,7 @@ private:
     decltype(gameplayReplay_.fixture().bossPresent_)& bossPresent_ = gameplayReplay_.fixture().bossPresent_;
     decltype(gameplayReplay_.fixture().bossDefeated_)& bossDefeated_ = gameplayReplay_.fixture().bossDefeated_;
     decltype(gameplayReplay_.fixture().bonusDrops_)& bonusDrops_ = gameplayReplay_.fixture().bonusDrops_;
-    decltype(gameplayReplay_.fixture().pendingBonuses_)& pendingBonuses_ = gameplayReplay_.fixture().pendingBonuses_;
+    decltype(gameplayReplay_.fixture().playerContacts_)& playerContacts_ = gameplayReplay_.fixture().playerContacts_;
     decltype(gameplayReplay_.fixture().bombs_)& bombs_ = gameplayReplay_.fixture().bombs_;
     decltype(gameplayReplay_.fixture().flashes_)& flashes_ = gameplayReplay_.fixture().flashes_;
     decltype(gameplayReplay_.fixture().launchPadMarkers_)& launchPadMarkers_ = gameplayReplay_.fixture().launchPadMarkers_;
@@ -29265,8 +29262,6 @@ private:
     decltype(gameplayReplay_.fixture().state2VisualRowPreview_)& state2VisualRowPreview_ = gameplayReplay_.fixture().state2VisualRowPreview_;
     decltype(gameplayReplay_.fixture().damageCooldown_)& damageCooldown_ = gameplayReplay_.fixture().damageCooldown_;
     decltype(gameplayReplay_.fixture().damageCooldown2_)& damageCooldown2_ = gameplayReplay_.fixture().damageCooldown2_;
-    decltype(gameplayReplay_.fixture().pendingDamage_)& pendingDamage_ = gameplayReplay_.fixture().pendingDamage_;
-    decltype(gameplayReplay_.fixture().pendingDamage2_)& pendingDamage2_ = gameplayReplay_.fixture().pendingDamage2_;
     decltype(gameplayReplay_.fixture().levelResetGeneration_)& levelResetGeneration_ = gameplayReplay_.fixture().levelResetGeneration_;
     decltype(gameplayReplay_.fixture().bombInventory_)& bombInventory_ = gameplayReplay_.fixture().bombInventory_;
     decltype(gameplayReplay_.fixture().bombInventory2_)& bombInventory2_ = gameplayReplay_.fixture().bombInventory2_;
@@ -29784,8 +29779,7 @@ void initSdl() {
         energy2_ = 100;
         damageCooldown_ = 0;
         damageCooldown2_ = 0;
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
+        playerContacts_.hits.fill(0);
         bombInventory_ = {};
         bombInventory2_ = {};
         weaponSwitchHoldTicks_ = 0;
@@ -29967,8 +29961,7 @@ void initSdl() {
     void drainPlayerDamageCounters(bool refreshScores = false) {
         finishPlayerSlot(1, refreshScores);
         if (playerCount_ > 1) finishPlayerSlot(2, refreshScores);
-        pendingDamage_ = 0;
-        pendingDamage2_ = 0;
+        playerContacts_.hits.fill(0);
     }
 
     void drainPlayerDamageCounter(Player& player, int& energy, int& lives,

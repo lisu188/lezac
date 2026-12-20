@@ -90,21 +90,21 @@ inline void projectRewards(std::vector<uint8_t>& bytes, const resources::AssetCa
                 state.transientActors_.clear();
                 state.bonusDrops_.clear();
                 state.randomSeed_ = 0x12345678;
-                state.pendingBonuses_ = pending;
+                state.playerContacts_.pickups = pending;
                 spawnReward(replay, static_cast<BonusType>(kind - 19));
                 const auto order = slots.order(1);
                 replay.updateOrderedActors(0);
                 const auto& actor = slots.actor(order);
-                const bool a = state.pendingBonuses_[0] != pending[0];
-                const bool b = state.pendingBonuses_[1] != pending[1];
+                const bool a = state.playerContacts_.pickups[0] != pending[0];
+                const bool b = state.playerContacts_.pickups[1] != pending[1];
                 dying += (dying1 && a) + (dying2 && b);
                 both += a && b;
                 converted += actor[0] == 11;
                 if (slots.count() != 1 || state.transientActors_.size() != (a || b ? 1u : 0u) ||
                     state.bonusDrops_.size() != (a || b ? 0u : 1u) ||
-                    state.pendingDamage_ || state.pendingDamage2_)
+                    state.playerContacts_.hits[0] || state.playerContacts_.hits[1])
                     throw std::runtime_error("Reward contact changed actor ownership or damage");
-                for (auto v : state.pendingBonuses_) bytes.push_back(v);
+                for (auto v : state.playerContacts_.pickups) bytes.push_back(v);
                 appendDword(bytes, state.randomSeed_);
                 bytes.insert(bytes.end(), actor.begin(), actor.begin() + 3);
                 bytes.insert(bytes.end(), actor.begin() + 6, actor.begin() + 14);
@@ -162,13 +162,13 @@ inline void projectGrants(std::vector<uint8_t>& bytes, const resources::AssetCat
             spawnReward(replay, static_cast<BonusType>(bonus));
             state.randomSeed_ = seed;
             replay.updateWithControls({}, 0);
-            if (state.pendingBonuses_[dying] != bonus + 1 || !state.bonusDrops_.empty() ||
+            if (state.playerContacts_.pickups[dying] != bonus + 1 || !state.bonusDrops_.empty() ||
                 state.transientActors_.size() != 1 || state.transientActors_.front().kind != 11)
                 throw std::runtime_error("Dying reward did not make a single marker");
             appendGrants(bytes, state);
             replay.updateWithControls({}, 0);
             const auto marker = static_cast<uint8_t>(dying + 1);
-            if (state.pendingBonuses_[0] || state.pendingBonuses_[1] || replay.scoreForPlayer(marker) != 0)
+            if (state.playerContacts_.pickups[0] || state.playerContacts_.pickups[1] || replay.scoreForPlayer(marker) != 0)
                 throw std::runtime_error("Dying reward survived into the next frame");
         }
     }
@@ -184,11 +184,11 @@ inline void projectRewardFrames(std::vector<uint8_t>& bytes, std::vector<uint8_t
     auto& state = replay.fixture();
     for (unsigned slot = 0; slot < count; ++slot)
         spawnReward(replay, static_cast<BonusType>((bonus + slot) % 7));
-    state.pendingBonuses_ = {7, 6};
+    state.playerContacts_.pickups = {7, 6};
     state.logicTick_ = 48;
     state.randomSeed_ = 0x12345678;
     const auto latches = [&] {
-        for (const auto pending : state.pendingBonuses_) bytes.push_back(pending);
+        for (const auto pending : state.playerContacts_.pickups) bytes.push_back(pending);
     };
     host.present = latches;
     host.actorPass = latches;
@@ -217,13 +217,9 @@ inline void checkReentryReset(const resources::AssetCatalog& assets) {
     state.playerDead_ = true;
     state.reentryTimer_ = 10;
     state.reentryGate_ = true;
-    constexpr std::array<uint8_t, 2> prior{7, 6};
-    state.pendingBonuses_ = prior;
-    state.pendingDamage_ = 3;
-    state.pendingDamage2_ = 2;
-    const auto priorRetained = [&] {
-        return state.pendingBonuses_ == prior && state.pendingDamage_ == 3 && state.pendingDamage2_ == 2;
-    };
+    constexpr PlayerContacts prior{{3, 2}, {7, 6}};
+    state.playerContacts_ = prior;
+    const auto priorRetained = [&] { return state.playerContacts_ == prior; };
     host.ui.setMenu(true);
     replay.updateWithControls({}, 0);
     if (!priorRetained())
@@ -234,8 +230,7 @@ inline void checkReentryReset(const resources::AssetCatalog& assets) {
     host.present = [&] { presented = priorRetained(); };
     host.health = [&](uint8_t marker, uint8_t energy) {
         if (marker == 1 && energy == 100) {
-            if (!presented || state.pendingBonuses_[0] || state.pendingBonuses_[1] ||
-                state.pendingDamage_ || state.pendingDamage2_)
+            if (!presented || state.playerContacts_ != PlayerContacts{})
                 throw std::runtime_error("Contact reset must follow display and precede reentry");
             reentered = true;
         }

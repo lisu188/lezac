@@ -52,7 +52,7 @@ def check_routing(source, models):
         return source[at:source.index(end, at)]
 
     update = body('    void updateBonusDrops(', '    void applyPendingBonus(')
-    for token in ('advanceBonusDrop(', 'conversionBackup(drop.actorOrder)', 'logicTick_, touching, pendingBonuses_',
+    for token in ('advanceBonusDrop(', 'conversionBackup(drop.actorOrder)', 'logicTick_, touching, playerContacts_.pickups',
                   'updateTimedActorMotion(x, y, vx, vy, fracX, fracY, scanActorEdges(x, y))',
                   'actorSlots_.setSpriteDescriptor(drop.actorOrder, descriptor);',
                   'actorSlots_.writeTransient(drop.actorOrder, step.conversion, false, {});',

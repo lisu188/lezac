@@ -29,6 +29,31 @@ void require(bool condition, const char* message) {
 using test::Host;
 using test::writeCanvasFrame;
 
+void checkPlayerContacts() {
+    for (std::size_t slot = 0; slot < 2; ++slot) {
+        for (const bool dying : {false, true}) {
+            for (const int cooldown : {-1, 0, 1}) {
+                for (int before = 0; before < 256; ++before) {
+                    for (int amount = 0; amount < 256; ++amount) {
+                        PlayerContacts contacts{{13, 27}, {4, 2}};
+                        contacts.hits[slot] = static_cast<uint8_t>(before);
+                        auto expected = contacts;
+                        if (dying || cooldown <= 0)
+                            expected.hits[slot] = static_cast<uint8_t>((before + amount) % 256);
+                        contacts.queueDamage(slot, static_cast<uint8_t>(amount), dying, cooldown);
+                        require(contacts == expected, "Contact counter, cooldown or neighboring latch changed");
+                    }
+                }
+            }
+        }
+    }
+    PlayerContacts active{{255, 7}, {4, 1}};
+    const auto saved = active;
+    active.clear();
+    require(active == PlayerContacts{} && saved == PlayerContacts{{255, 7}, {4, 1}},
+            "Clearing player contacts changed the saved frame");
+}
+
 void checkSharedReentryWait() {
     for (uint8_t first = 0; first <= 2; ++first) {
         for (uint8_t second = 0; second <= 2; ++second) {
@@ -260,11 +285,9 @@ void checkMonsterContacts(const resources::AssetCatalog& assets, const char* pat
             [&](uint8_t kind, bool dying1, bool dying2) {
         monster.kind = kind;
         for (const auto& before : counters) {
-            state.pendingDamage_ = before[0];
-            state.pendingDamage2_ = before[1];
+            state.playerContacts_.hits = {before[0], before[1]};
             replay.queueMonsterContacts(monster);
-            const auto a = state.pendingDamage_;
-            const auto b = state.pendingDamage2_;
+            const auto [a, b] = state.playerContacts_.hits;
             dying += (dying1 && a != before[0]) + (dying2 && b != before[1]);
             wrapped += (a < before[0]) + (b < before[1]);
             both += a != before[0] && b != before[1];
@@ -1629,6 +1652,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");
+    checkPlayerContacts();
     checkSharedReentryWait();
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/video.txt", 189);
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/timing.txt", 196);

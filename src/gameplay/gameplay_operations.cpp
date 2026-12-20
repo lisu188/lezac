@@ -658,7 +658,10 @@ bool GameplayOperations::portalDownControl(const FrameControls& controls, bool s
 void GameplayOperations::sampleHudInventory(size_t player, BombInventory& inventory, uint8_t globalState) {
         // 326E writes DS:79A3 when repainting the icon, before clearing its dirty byte.
         if (globalState == 1 && inventory.hudDirty > 1) corpseRewardRoll_ = 18;
-        presentation_.sampleHudInventory(player, inventory, globalState);
+        presentation_.sampleHudInventory(player, inventory, globalState,
+                                         actorSlots_.hudScoreDestinations().at(player),
+                                         [this](uint16_t value) { actorSlots_.setSharedResult(value); },
+                                         [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
 void GameplayOperations::updatePlayerReentryPrepass(const FrameControls& controls) {

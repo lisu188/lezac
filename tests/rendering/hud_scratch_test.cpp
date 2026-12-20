@@ -30,6 +30,53 @@ void checkObjectiveWritePhases() {
     if (actual != expected) throw std::runtime_error("objective latch or palette write phase differs");
 }
 
+void checkAmmoWrites() {
+    using lezac::gameplay::BombInventory;
+    using lezac::rendering::PresentationState;
+    struct Write {
+        bool source;
+        uint16_t word;
+        bool operator==(const Write&) const = default;
+    };
+    PresentationState presentation;
+    BombInventory inventory;
+    std::vector<Write> actual;
+    const auto dest = [&](uint16_t word) {
+        if (inventory.hudDirty != 0) throw std::runtime_error("ammo cursor preceded dirty reset");
+        actual.push_back({false, word});
+    };
+    const auto source = [&](uint16_t word) { actual.push_back({true, word}); };
+    for (size_t player : {0u, 1u}) {
+        for (const uint16_t x : {uint16_t{0}, uint16_t{180}, uint16_t{0x1c00}}) {
+            for (const int count : {0, 3, 19, 20, 99, 200, 256}) {
+                for (const uint8_t dirty : {uint8_t{1}, uint8_t{2}, uint8_t{255}}) {
+                    inventory.hudDirty = dirty;
+                    inventory.counts[0] = count;
+                    actual.clear();
+                    presentation.sampleHudInventory(player, inventory, 2, x, dest, source);
+                    presentation.sampleHudInventory(player, inventory, 0, x, dest, source);
+                    if (!actual.empty() || inventory.hudDirty != dirty)
+                        throw std::runtime_error("inactive ammo panel touched shared words");
+                    presentation.sampleHudInventory(player, inventory, 1, x, dest, source);
+                    const int shown = count == 256 ? 0 : count > 99 ? 99 : count;
+                    // The original leaves E3EF for P1 and E4A3 for P2 (X = 180).
+                    const std::vector<Write> expected{
+                        {false, static_cast<uint16_t>(0xe401 + x)},
+                        {true, static_cast<uint16_t>(0x9db4 + (shown % 10) * 64)},
+                        {false, static_cast<uint16_t>(0xe3f8 + x)},
+                        {true, static_cast<uint16_t>(0x9db4 + (shown / 10) * 64)},
+                        {false, static_cast<uint16_t>(0xe3ef + x)},
+                    };
+                    if (actual != expected) throw std::runtime_error("ammo digit write order differs");
+                    actual.clear();
+                    presentation.sampleHudInventory(player, inventory, 1, x, dest, source);
+                    if (!actual.empty()) throw std::runtime_error("clean ammo panel rewrote shared words");
+                }
+            }
+        }
+    }
+}
+
 void checkGlyphWrites() {
     using lezac::rendering::PresentationState;
     constexpr uint16_t zero = 0x9db4; // Observed DS:2070 in the original two-player route.
@@ -79,6 +126,7 @@ void checkGlyphWrites() {
 int main() {
     using lezac::rendering::PresentationState;
     checkObjectiveWritePhases();
+    checkAmmoWrites();
     checkGlyphWrites();
     for (size_t player : {0u, 1u}) {
         PresentationState presentation;

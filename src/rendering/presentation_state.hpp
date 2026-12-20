@@ -74,7 +74,9 @@ public:
                         const HudWordWriter& writeShared = {}, const HudWordWriter& writeSource = {});
     void updateHudEnergy(size_t player, uint16_t value, uint8_t globalState);
     void updateHudEnergy(size_t player, uint16_t value, uint8_t globalState, uint8_t& physicalCache);
-    void sampleHudInventory(size_t player, gameplay::BombInventory& inventory, uint8_t globalState);
+    void sampleHudInventory(size_t player, gameplay::BombInventory& inventory, uint8_t globalState,
+                            uint16_t hudX = 0, const HudWordWriter& writeShared = {},
+                            const HudWordWriter& writeSource = {});
     void requestSuperFlash();
     core::HudPaletteQueue::Progress advanceHudPalette();
     void beginResultScore(size_t player, uint32_t value);

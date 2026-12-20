@@ -237,7 +237,9 @@ std::vector<uint32_t> PresentationState::resolveOutroBackdrop() const {
     return pixels;
 }
 
-void PresentationState::sampleHudInventory(size_t player, gameplay::BombInventory& inventory, uint8_t globalState) {
+void PresentationState::sampleHudInventory(size_t player, gameplay::BombInventory& inventory, uint8_t globalState,
+                                           uint16_t hudX, const HudWordWriter& writeShared,
+                                           const HudWordWriter& writeSource) {
     // 7C49..7C74 runs before refill/fire/switch; 32AB gates the icon separately.
     if (globalState != 1 || inventory.hudDirty == 0) return;
     auto& panel = hudAmmoPanels_.at(player);
@@ -245,6 +247,11 @@ void PresentationState::sampleHudInventory(size_t player, gameplay::BombInventor
     panel.count = std::min<uint8_t>(static_cast<uint8_t>(inventory.counts.at(
         static_cast<size_t>(inventory.selected))), 99);
     inventory.hudDirty = 0;
+    // 7C65 passes the live panel origin; 3336..3346 seeds DS:2072
+    // before the same two-digit helper used by the objectives.
+    const auto cursor = static_cast<uint16_t>((163 + 19) * kScreenW + hudX + 121 + 8);
+    if (writeShared) writeShared(cursor);
+    advanceHudDigits(cursor, panel.count, writeShared, writeSource);
 }
 
 void PresentationState::requestSuperFlash() {

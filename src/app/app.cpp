@@ -28712,8 +28712,15 @@ public:
             inventory.selected = static_cast<BombType>(selected);
             inventory.counts[selected] = ammo;
             inventory.hudDirty = dirty;
+            actorSlots_.setSharedResult(0x55aa);
+            sound_.writeSharedCursor(0xa55a);
             sampleHudInventory(player, inventory, 1);
             const auto& panel = presentation_.hudAmmoPanels()[player];
+            const auto destination = dirty ? (player == 0 ? 0xe3ef : 0xe4a3) : 0x55aa;
+            const auto source = dirty ? 0x9db4 + (bytes[at + 7] / 10) * 64 : 0xa55a;
+            if (actorSlots_.state().success != destination || sound_.requestCursor() != source) {
+                throw std::runtime_error("ammunition HUD shared words differ in case " + std::to_string(index));
+            }
             if (inventory.hudDirty != bytes[at + 8] ||
                 panel.icon != (dirty > 1 ? inventory.selected : baseline.selected) ||
                 panel.count != (dirty ? bytes[at + 7] : 17) ||

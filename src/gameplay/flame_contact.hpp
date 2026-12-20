@@ -2,7 +2,16 @@
 
 #include <cstdint>
 
-namespace lezac::gameplay::detail {
+namespace lezac::gameplay {
+
+// 1000:47DF..4850 wraps the signed numerator to a word before IDIV.
+[[nodiscard]]
+constexpr int8_t blendFlameVelocity(int own, int incoming, uint8_t mass, int weight) noexcept {
+    const auto numerator = static_cast<int16_t>(own * mass + incoming * weight);
+    return static_cast<int8_t>(numerator / (mass + weight));
+}
+
+namespace detail {
 
 // 3A56 starts at (count-1)*11. With zero records the first probe
 // is DS:2093, not an empty range. DX keeps the high multiplication
@@ -21,4 +30,5 @@ constexpr uint16_t flameOwner(uint16_t lastCell, uint16_t count, uint16_t prior,
     }
 }
 
-} // namespace lezac::gameplay::detail
+} // namespace detail
+} // namespace lezac::gameplay

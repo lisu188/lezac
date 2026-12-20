@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -821,13 +822,15 @@ void checkFractureMotion(const resources::AssetCatalog& assets) {
 }
 
 void checkFlamePlanes(const resources::AssetCatalog& assets) {
-    std::ifstream input("tests/gameplay/flame_planes_original.txt");
-    require(input.good(), "missing original flame plane cases");
-    std::string name;
+    std::ifstream fixture("tests/gameplay/flame_planes_original.txt");
+    require(fixture.good(), "missing original flame plane cases");
+    std::string line;
     std::set<std::string> cases;
-    size_t differences = 0;
-    while (input >> name) {
-        require(cases.insert(name).second, "duplicate original flame case");
+    size_t differences = 0, chains = 0;
+    while (std::getline(fixture, line)) {
+        std::istringstream input(line);
+        std::string name;
+        require((input >> name) && cases.insert(name).second, "missing or duplicate flame case");
         int dx, dy, tile, timer, glyph, origin;
         uint16_t cell, word;
         uint64_t expectedPlanes, expectedSlots;
@@ -851,10 +854,28 @@ void checkFlamePlanes(const resources::AssetCatalog& assets) {
         map.writeObject(cell, static_cast<uint8_t>(origin), level.tiles, level.wordLayer);
         map.writeObject(target, static_cast<uint8_t>(tile), level.tiles, level.wordLayer);
         map.writeWord(target, word, level.tiles, level.wordLayer);
+        int mass = 1;
+        uint16_t expectedCursor = 0;
+        const bool flaggedChain = (word & 0x8000) != 0;
+        if (flaggedChain) {
+            ++chains;
+            require(tile == 0x66 && (input >> std::dec >> mass >> expectedCursor) && mass > 0 && mass <= 255,
+                    "invalid flagged flame chain");
+            const bool debris = word >= 0xc000;
+            auto memory = replay.damageLaneMemory();
+            writeDamageLaneWord(memory, debris ? 0x207e : 0x2080, debris ? 202 : 3);
+            const uint16_t start = debris ? 0x292b : 0x6620;
+            for (int i = 0; i < 3 * (debris ? 11 : 15); ++i) {
+                unsigned byte;
+                require((input >> std::hex >> byte) && byte <= 255, "invalid flame chain bank byte");
+                memory.write(static_cast<uint16_t>(start + i), static_cast<uint8_t>(byte));
+            }
+        }
+        require((input >> std::ws).eof(), "trailing flame case data");
         auto& flames = state.flameRecords_;
         flames.push_back({cell, static_cast<int8_t>(79 * dx), static_cast<int8_t>(79 * dy),
                           static_cast<int8_t>(100 * dx), static_cast<int8_t>(100 * dy),
-                          static_cast<uint8_t>(timer), static_cast<uint8_t>(glyph), 5, 1, 0x1234});
+                          static_cast<uint8_t>(timer), static_cast<uint8_t>(glyph), 5, static_cast<uint8_t>(mass), 0x1234});
         replay.updateFlameRecords();
 
         // Both views include the overlapping heap bytes, not just the visible level.
@@ -874,13 +895,14 @@ void checkFlamePlanes(const resources::AssetCatalog& assets) {
             for (size_t j = 0; j < 11; ++j) slots.byte(debrisLaneByte(fragment, j));
         for (const auto& collapse : state.collapseQueue_)
             for (size_t j = 0; j < 15; ++j) slots.byte(collapseLaneByte(collapse, j));
-        if (planes.value != expectedPlanes || slots.value != expectedSlots) {
+        const bool cursorMatches = !flaggedChain || host.sound.requestCursor() == expectedCursor;
+        if (planes.value != expectedPlanes || slots.value != expectedSlots || !cursorMatches) {
             ++differences;
             std::cerr << name << ": planes=" << (planes.value == expectedPlanes)
-                      << " slots=" << (slots.value == expectedSlots) << '\n';
+                      << " slots=" << (slots.value == expectedSlots) << " cursor=" << cursorMatches << '\n';
         }
     }
-    require(input.eof() && cases.size() == 32 && !differences, "original flame pass differs");
+    require(fixture.eof() && cases.size() == 72 && chains == 40 && !differences, "original flame pass differs");
 }
 
 void compareSoundTimeline(const resources::AssetCatalog& assets, const char* path, int count) {
@@ -1732,7 +1754,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--flame-planes") {
         checkFlamePlanes(assets);
-        std::cout << "flame_physical_planes=ok cases=32 natural_gameplay=0\n";
+        std::cout << "flame_physical_planes=ok cases=72 flagged_chains=40 natural_gameplay=0\n";
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");

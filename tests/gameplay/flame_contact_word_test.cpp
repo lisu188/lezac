@@ -1,4 +1,4 @@
-#include "gameplay/actor_models.hpp"
+#include "gameplay/flame_contact.hpp"
 
 #include <array>
 #include <cstdio>

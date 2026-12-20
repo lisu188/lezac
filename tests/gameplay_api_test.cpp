@@ -113,6 +113,89 @@ struct PatternDigest {
     }
 };
 
+// natural_level4_support_column: independent single-actor updates. Each
+// four-cell row is uniform in the 4x4 DOS window; unlisted rows are clear.
+void checkLevel4FlyerContacts(const resources::AssetCatalog& assets) {
+    struct Motion {
+        int16_t x, y, vx, vy;
+        uint8_t fx, fy;
+    };
+    struct Case {
+        int tick;
+        uint32_t seed;
+        float playerX, playerY;
+        uint16_t period, speed, radius, origin;
+        uint8_t above, inside, cursor, counter;
+        int hp;
+        Motion before, after;
+        int finalHp;
+        uint8_t finalCursor, finalCounter;
+    };
+    constexpr Case cases[]{
+        {9738, 0xf499b9c7, 603.0f, 400.0f, 18, 445, 54, 2048, 0, 9, 49, 0, 4,
+         {388, 174, -382, 364, 46, 180}, {388, 176, 0, 364, 46, 32}, 2, 49, 254},
+        {9739, 0x81c6788b, 603.0f, 400.0f, 18, 445, 54, 2148, 0, 9, 49, 254, 2,
+         {388, 176, 0, 364, 46, 32}, {388, 177, 0, 364, 46, 140}, 0, 50, 254},
+        {9762, 0x26ef05d7, 603.0f, 400.0f, 14, 357, 53, 2048, 7, 76, 51, 2, 3,
+         {395, 172, 190, 223, 182, 91}, {395, 173, 0, 223, 182, 58}, 1, 49, 254},
+        {9763, 0xd74a42d1, 603.0f, 400.0f, 14, 357, 53, 2048, 7, 76, 49, 254, 1,
+         {395, 173, 0, 223, 182, 58}, {395, 174, 0, 223, 182, 25}, 0, 50, 254},
+        {10368, 0xa8b05c40, 632.0f, 392.0f, 11, 511, 54, 58, 1, 0, 50, 1, 3,
+         {475, 15, -371, -251, 48, 195}, {474, 15, -239, 1, 65, 196}, 3, 50, 2},
+        {10379, 0x74eb8646, 632.0f, 392.0f, 11, 511, 54, 57, 1, 0, 51, 0, 3,
+         {464, 15, -239, 1, 235, 206}, {462, 15, -492, 1, 255, 207}, 3, 51, 1},
+    };
+    for (const auto& c : cases) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        state.legacyActorSeedsEnabled_ = false;
+        state.randomSeed_ = c.seed;
+        state.logicTick_ = c.tick - 1623;
+        state.player_.x = c.playerX;
+        state.player_.y = c.playerY;
+        auto& level = state.level_;
+        level.width = 100;
+        level.height = 58;
+        level.tiles.assign(5800, 0);
+        level.wordLayer.assign(5800, 0);
+        // Tick 9738 crosses into a clear row: damage must use the saved origin.
+        std::fill_n(level.tiles.begin() + c.origin, 4, c.above);
+        std::fill_n(level.tiles.begin() + c.origin + level.width, 4, c.inside);
+        auto& actor = state.monsters_.emplace_back();
+        const auto [x, y, vx, vy, fx, fy] = c.before;
+        actor.actorOrder = 1;
+        actor.kind = 3;
+        actor.behavior = 4;
+        actor.x = x; actor.y = y;
+        actor.vx8 = vx; actor.vy8 = vy;
+        actor.fracX = fx; actor.fracY = fy;
+        actor.ai0 = c.period; actor.ai1 = c.speed; actor.ai2 = c.radius;
+        actor.hp = c.hp;
+        actor.animStart = 49; actor.animEnd = 51; actor.animDelay = 2;
+        actor.animFrame = actor.animCursor = c.cursor;
+        actor.animTick = c.counter;
+        auto& slots = state.actorSlots_;
+        slots.resetForLevel(replay.actorSpriteDescriptor(1));
+        const auto sprite = static_cast<uint16_t>(c.cursor + 1);
+        require(slots.append(1, {3, 0, 4, sprite, vx, vy, x, y}, replay.actorSpriteDescriptor(sprite)),
+                "Cannot allocate Level 4 flyer");
+        slots.initializeSpawnedMonster(1, actor, 0);
+        slots.writeMonsterMotion(1, actor);
+        replay.updateMonsters(0.0f);
+        const auto& a = state.monsters_.at(0);
+        const auto& raw = slots.actor(1);
+        const bool fatal = c.finalHp == 0;
+        if (a.x != c.after.x || a.y != c.after.y || a.vx8 != c.after.vx || a.vy8 != c.after.vy ||
+            a.fracX != c.after.fx || a.fracY != c.after.fy || a.hp != c.finalHp ||
+            a.animCursor != c.finalCursor || a.animTick != c.finalCounter || a.animMode != (fatal ? 0 : 1) ||
+            a.kind != (fatal ? 12 : 3) || a.behavior != (fatal ? 2 : 4) ||
+            raw[0] != a.kind || raw[21] != a.behavior ||
+            (fatal ? (raw[2] != 25 || a.stateTimer != 49) : raw[36] != a.hp - 1))
+            throw std::runtime_error("Level 4 flyer contact differs at tick " + std::to_string(c.tick));
+    }
+}
+
 // tools/audit_actor_contact_step.py captures 1000:738F..741E. Replay the
 // same inputs through each owned player and check both physical records.
 void checkActorContactStep(const resources::AssetCatalog& assets, const char* path) {
@@ -141,7 +224,7 @@ void checkActorContactStep(const resources::AssetCatalog& assets, const char* pa
             byte(static_cast<uint8_t>(value >> 8));
         };
         const auto step = [&](int x, int y, int16_t vx, int16_t vy, uint8_t fx, uint8_t fy, int mask) {
-            const ActiveMonster::EdgeFlags edges{
+            const ActorEdges edges{
                 (mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0, (mask & 8) != 0};
             player.vx8 = vx;
             player.vy8 = vy;
@@ -1582,6 +1665,7 @@ int main(int argc, char** argv) {
     hiddenStateEquality();
     const auto assets = resources::AssetCatalog::load(resources::AssetFormat::Original);
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-contact-step") {
+        checkLevel4FlyerContacts(assets);
         checkActorContactStep(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }

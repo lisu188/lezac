@@ -1,4 +1,5 @@
 #pragma once
+#include "gameplay/actor_edges.hpp"
 #include "gameplay/gameplay_fixture.hpp"
 #include "gameplay/actor_terrain.hpp"
 #include <memory>
@@ -198,7 +199,7 @@ protected:
     TerrainDamage scanTerrainDamage(uint16_t origin, TerrainDamage::Subject subject);
     static bool solidTileSide(uint8_t t);
     static bool solidTileBottom(uint8_t t);
-    ActiveMonster::EdgeFlags scanActorEdges(int x, int yCollide) const;
+    ActorEdges scanActorEdges(int x, int yCollide) const;
     bool scanActorStrongBottom(int x, int yCollide) const;
     bool collides(float x, float y) const;
     bool monsterCollides(float x, float y) const;
@@ -238,7 +239,7 @@ protected:
     void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin);
     void updateDyingPlayerMotion(Player& player);
     void integratePlayerMotion(Player& player, int x, int y,
-                                      const ActiveMonster::EdgeFlags& edges);
+                                      const ActorEdges& edges);
     static void syncPlayerVelocityMirror(Player& player);
     static int16_t actorFloorFriction(int16_t velocity);
     static int16_t playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom);
@@ -362,7 +363,7 @@ protected:
     int bombHeightOffset(BombType type) const;
     void updateBombMotion(Bomb& bomb);
     void updateTimedActorMotion(int& x, int& y, int16_t& vx, int16_t& vy,
-            uint8_t& fracX, uint8_t& fracY, const ActiveMonster::EdgeFlags& edges);
+            uint8_t& fracX, uint8_t& fracY, const ActorEdges& edges);
     void updateBombs(uint64_t onlyOrder = 0);
     std::vector<std::array<int, 2>> explosionTilesFor(const Bomb& bomb) const;
     void spawnExplosionEffect(const Bomb& bomb);

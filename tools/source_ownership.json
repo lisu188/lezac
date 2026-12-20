@@ -171,6 +171,7 @@
     "gameplay": {
       "runtime": [
         "src/app/app.cpp",
+        "src/gameplay/actor_edges.hpp",
         "src/gameplay/actor_models.hpp",
         "src/gameplay/actor_storage.hpp",
         "src/gameplay/gran_group.hpp",

@@ -1,6 +1,6 @@
 #include "gameplay/gameplay_operations.hpp"
 #include "core/actor_motion_prefix.hpp"
-#include "core/fixed_point.hpp"
+#include "gameplay/actor_edges.hpp"
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
@@ -68,29 +68,6 @@ struct FragmentSeedBank {
         debris.setLiveBound(static_cast<uint16_t>(limit + 1), kDebrisRecordIndexBase);
     }
 };
-
-// 1000:738F..741E. The caller has already consumed floor tiles and facing.
-// Boss heads use a different reflection order at 5FCE and skip this response.
-void integrateActorContact(int& x, int& y, int16_t& vx, int16_t& vy,
-                           uint8_t& fracX, uint8_t& fracY, ActiveMonster::EdgeFlags edges) {
-    core::Fixed8_8Axis horizontal{static_cast<int16_t>(x), fracX};
-    core::Fixed8_8Axis vertical{static_cast<int16_t>(y), fracY};
-    if (edges.top && vy < 0) vy = 1;
-    if (edges.left && edges.right) {
-        vx = 0;
-    } else if ((edges.left && vx < 0) || (edges.right && vx > 0)) {
-        // NEG AX before CWD/IDIV: -32768 stays negative. Zero pushes right.
-        const auto negated = static_cast<int16_t>(-vx);
-        vx = static_cast<int16_t>(negated / 2);
-        horizontal.position += vx < 0 ? -1 : 1;
-    }
-    core::integrateFixed8_8(vertical, vy);
-    core::integrateFixed8_8(horizontal, vx);
-    y = static_cast<int16_t>(vertical.position);
-    x = static_cast<int16_t>(horizontal.position);
-    fracY = vertical.fraction;
-    fracX = horizontal.fraction;
-}
 
 void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
     game.damageLaneData_[0x2082] = slot;
@@ -553,7 +530,7 @@ ActorTerrainWindow GameplayOperations::cacheActorTerrain(int x, int y) {
         return terrain;
     }
 
-ActiveMonster::EdgeFlags GameplayOperations::scanActorEdges(int x, int yCollide) const {
+ActorEdges GameplayOperations::scanActorEdges(int x, int yCollide) const {
         return actorTerrainWindow(x, yCollide).edges();
     }
 
@@ -1127,8 +1104,8 @@ void GameplayOperations::updateDyingPlayerMotion(Player& player) {
     }
 
 void GameplayOperations::integratePlayerMotion(Player& player, int x, int y,
-                                      const ActiveMonster::EdgeFlags& edges) {
-        integrateActorContact(x, y, player.vx8, player.vy8, player.fracX, player.fracY, edges);
+                                      const ActorEdges& edges) {
+        edges.integrate(x, y, player.vx8, player.vy8, player.fracX, player.fracY);
         commitPlayerMotion(player, x, y, edges.bottom);
     }
 
@@ -2073,8 +2050,8 @@ void GameplayOperations::updateMonsters(float, uint64_t onlyOrder ) {
                 if (monster.kind == 4) {
                     consumeMonsterObjectTiles(terrain.origin);
                 }
-                integrateActorContact(monster.x, monster.y, monster.vx8, monster.vy8,
-                                      monster.fracX, monster.fracY, monster.edges);
+                monster.edges.integrate(monster.x, monster.y, monster.vx8, monster.vy8,
+                                        monster.fracX, monster.fracY);
             } else {
                 integrateAxis8_8(monster.x, monster.fracX, monster.vx8);
                 integrateAxis8_8(monster.y, monster.fracY, monster.vy8);
@@ -2533,7 +2510,7 @@ void GameplayOperations::updateBombMotion(Bomb& bomb) {
     }
 
 void GameplayOperations::updateTimedActorMotion(int& x, int& y, int16_t& vx, int16_t& vy,
-            uint8_t& fracX, uint8_t& fracY, const ActiveMonster::EdgeFlags& edges) {
+            uint8_t& fracX, uint8_t& fracY, const ActorEdges& edges) {
         lezac::core::ActorMotionPrefixInput input;
         input.actor[21]=2;
         input.originalX=input.x=std::bit_cast<int16_t>(static_cast<uint16_t>(x));
@@ -2544,7 +2521,7 @@ void GameplayOperations::updateTimedActorMotion(int& x, int& y, int16_t& vx, int
         const auto result=runActorMotionPrefix(input);
         x=result.x;y=result.y;vx=result.vx8;vy=result.vy8;
         requireMotionTerrain(result);
-        integrateActorContact(x, y, vx, vy, fracX, fracY, edges);
+        edges.integrate(x, y, vx, vy, fracX, fracY);
     }
 
 void GameplayOperations::updateBombs(uint64_t onlyOrder ) {

@@ -3,16 +3,22 @@
 
 #include <chrono>
 #include <cstdint>
-#include <fstream>
+#include <cstdio>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 using namespace lezac;
 using namespace lezac::gameplay;
 
 void writeContext(const GameSession& game, const GameplayView& view) {
-    std::cout << ' ' << view.logicTick_ << ' ' << view.randomSeed_ << ' ' << +view.level_.requiredBonus
+    std::clog << ' ' << view.logicTick_ << ' ' << view.randomSeed_ << ' ' << +view.level_.requiredBonus
               << ' ' << view.collected_ << ' ' << game.remainingObjectiveTiles()
               << ' ' << +view.level_.objectiveTile << ' ' << view.reentryGate_;
 }
@@ -20,22 +26,22 @@ void writeContext(const GameSession& game, const GameplayView& view) {
 void writeSample(const GameSession& game, const test::Host& host, uint32_t makes, uint32_t breaks) {
     const auto view = game.view();
     if (view.legacyActorSeedsEnabled_) throw std::runtime_error("diagnostic actor seeds enabled");
-    std::cout << "sample";
+    std::clog << "sample";
     writeContext(game, view);
-    std::cout << ' ' << +view.noActivePlayerTicks_ << ' ' << view.actorSlots_.count()
+    std::clog << ' ' << +view.noActivePlayerTicks_ << ' ' << view.actorSlots_.count()
               << ' ' << view.levelIndex_ + 1 << ' ' << makes << ' ' << breaks
               << ' ' << +game.originalPlayerState(1)
               << ' ' << +game.originalPlayerState(2) << ' ' << view.lives_ << ' ' << view.lives2_
               << ' ' << +host.presentation.hudEnergy()[0].cached << ' ' << +host.presentation.hudEnergy()[1].cached
               << ' ' << view.reentryFire1_ << ' ' << view.reentryFire2_;
     for (const auto* inventory : {&view.bombInventory_, &view.bombInventory2_})
-        for (const int count : inventory->counts) std::cout << ' ' << count;
-    std::cout << ' ' << static_cast<unsigned>(view.bombInventory_.selected) + 1
+        for (const int count : inventory->counts) std::clog << ' ' << count;
+    std::clog << ' ' << static_cast<unsigned>(view.bombInventory_.selected) + 1
               << ' ' << static_cast<unsigned>(view.bombInventory2_.selected) + 1;
     const auto& records = view.actorSlots_.state();
-    for (const auto byte : records.player1) std::cout << ' ' << +byte;
-    for (const auto byte : records.visuals[0]) std::cout << ' ' << +byte;
-    std::cout << '\n';
+    for (const auto byte : records.player1) std::clog << ' ' << +byte;
+    for (const auto byte : records.visuals[0]) std::clog << ' ' << +byte;
+    std::clog << '\n';
 }
 
 void replay(const diagnostics::level1::Route& route, std::ostream& rgb) {
@@ -68,9 +74,9 @@ void replay(const diagnostics::level1::Route& route, std::ostream& rgb) {
     };
     // 30F6 occurs after this tick's presentation, before setting the death timer.
     host.death = [&](uint8_t marker) {
-        std::cout << "death";
+        std::clog << "death";
         writeContext(game, game.view());
-        std::cout << ' ' << +marker << '\n';
+        std::clog << ' ' << +marker << '\n';
     };
 
     const auto gameplayStart = host.milliseconds;
@@ -102,13 +108,17 @@ void replay(const diagnostics::level1::Route& route, std::ostream& rgb) {
 } // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 3) throw std::runtime_error("expected gameplay route and RGB output");
+    if (argc != 3 || std::string_view(argv[2]) != "--rgb-stdout")
+        throw std::runtime_error("expected gameplay route and --rgb-stdout");
     const auto route = lezac::diagnostics::level1::readRoute(argv[1]);
-    std::ofstream rgb;
-    rgb.exceptions(std::ios::failbit | std::ios::badbit);
-    rgb.open(argv[2], std::ios::binary | std::ios::noreplace);
-    replay(route, rgb);
-    rgb.close();
+    // The checker owns the exclusive file. Keep RGB bytes separate from the callback log.
+#ifdef _WIN32
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1)
+        throw std::runtime_error("cannot switch RGB output to binary mode");
+#endif
+    std::cout.exceptions(std::ios::failbit | std::ios::badbit);
+    replay(route, std::cout);
+    std::cout.flush();
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

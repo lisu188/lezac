@@ -94,9 +94,11 @@ expectation of sprite 47 after 14 updates predated linear terrain sampling.
 
 The App checks all 13 input windows and resulting movement and health,
 then the timer, the stored sprite, RNG and delayed reward. These are two
-C++ collection controls. The original fixture position (0,0) now enters
-the player death wait at clock 42 and cannot collect at 64. In the
-positive case an enclosed space below the route keeps the collector
-alive. Both cases explicitly move the player onto the reward at clock 63.
-Only the live player collects, gains 2,000 points and triggers the pickup
-sound request. No natural-route, reward-trajectory or visual claim follows.
+C++ collection controls. At (0,0) the player starts the death animation
+at clock 42 but is still in global state 1 at 64. In the positive case an
+enclosed space below the route keeps the collector alive. Both cases
+explicitly move the player onto the reward at clock 63. At 64 both latch
+the present, draw a velocity and convert the same slot to a kind-11 marker.
+Only the living player gains 2,000 points and triggers the pickup sound request.
+See [shared reward contacts](actor_player_contact_signed_word_2026-10-06.md#shared-reward-contacts)
+for the original state gates. No natural-route, reward-trajectory or visual claim follows.

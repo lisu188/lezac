@@ -59,7 +59,7 @@ class FlyerMotion(unittest.TestCase):
                     check_step(**args)
             args = self.case(tick)
             args['after'] = dict(args['after'], rng=args['before']['rng'])
-            with self.assertRaisesRegex(EvidenceError, 'short Level 4 RNG'):
+            with self.assertRaisesRegex(EvidenceError, 'short kind-3 RNG'):
                 check_step(**args)
 
     def test_motion_and_damage(self):

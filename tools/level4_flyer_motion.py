@@ -1,4 +1,4 @@
-"""Motion predicted from the Level 4 support recording, not C++ actors."""
+"""Level 4 support prediction and shared kind-3 flyer rules for Levels 4 and 5."""
 from collections import Counter
 import struct
 
@@ -11,22 +11,22 @@ def prefix(seed, end, size):
     # a matching velocity or consume a word past the observed RNG endpoint.
     values = []
     for _ in range(size):
-        require(seed != end, 'short Level 4 RNG prefix')
+        require(seed != end, 'short kind-3 RNG prefix')
         seed = (seed * 0x08088405 + 1) & 0xffffffff
         values.append(seed >> 16)
     return values
 
 
-def spawn(raw, before, after):
+def spawn(raw, before, after, *, slot=0):
     # The file stores three base/span word pairs, then one byte pair.
     pairs = struct.unpack_from('<6H2B', raw, 12)
     draws = prefix(before['rng'], after['rng'], 4)
-    require(all(pairs[1::2]), 'empty Level 4 spawn range')
+    require(all(pairs[1::2]), 'empty kind-3 spawn range')
     period, speed, radius, health = [
         base + word % span for base, span, word in zip(pairs[::2], pairs[1::2], draws)
     ]
     delay = raw[29]
-    return dict(identity=[3, 4, 0, 1], ai=[period, speed, radius], hp=health + 1,
+    return dict(identity=[3, 4, slot, 1], ai=[period, speed, radius], hp=health + 1,
                 position=[*struct.unpack_from('<HH', raw), 0], motion=[0, 0, 0, 0],
                 animation=[49, 49, 51, delay, delay, 1, 1])
 
@@ -34,7 +34,7 @@ def spawn(raw, before, after):
 def advance_animation(previous, damage, fatal):
     cursor, start, end, counter, delay, mode, step = previous
     require((start, end, delay, mode, step) == (49, 51, 2, 1, 1),
-            'unexpected Level 4 flyer animation')
+            'unexpected kind-3 flyer animation')
     counter = (counter + 1) & 255
     if counter > delay:
         counter = 0
@@ -97,4 +97,4 @@ def check_sprite(actor, native, tick, phase):
     expected = [52 if hit or retired else cursor, 52 if retired else 47]
     actual = [actor['animation'][1], actor['health'][6]]
     require(first_difference(expected, actual) is None,
-            f'Level 4 flyer sprite differs at {tick} {phase}')
+            f'Kind-3 flyer sprite differs at {tick} {phase}')

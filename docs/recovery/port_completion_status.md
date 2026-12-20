@@ -926,6 +926,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   also checks the three spawns, 179 far retargets, fractional motion,
   four hits and two conversions on the same route. No additional near
   pursuit or two-player targeting is established.
+  The [Level 5 west route](natural_level5_entry.md#west-flyer-motion)
+  checks 2,720 kind-3 updates, 213 far retargets (17 simultaneous pairs),
+  16 floor reflections and one replacement against 936 recorded frames.
+  These include 721 frames shared with the lower pickup route.
 
 ## Guardrails
 

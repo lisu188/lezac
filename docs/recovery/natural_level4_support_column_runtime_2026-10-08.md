@@ -85,3 +85,41 @@ These checks do not claim new observations of transient DOS locals.
 overlapping conversions, malformed inputs and mutations of the fields
 that previously escaped comparison. Run the full
 `natural_level4_support_column_original` test for all frames and states.
+
+## Flyer Motion
+
+`level4_flyer_motion.py` predicts 2,004 kind-3 updates from the original
+presentation samples, the first source record and the hash-checked object
+plane. The prediction checks the entire projected result of each update,
+including the two transitions to kind 12. It does not use C++ actor values
+or look for a velocity in later random draws.
+
+| Spawn tick | Period | Speed | Radius | Initial HP | First movement |
+|---:|---:|---:|---:|---:|---:|
+| 9677 | 18 | 445 | 54 | 4 | 9687 |
+| 9747 | 14 | 357 | 53 | 3 | 9757 |
+| 9817 | 11 | 511 | 54 | 3 | 9818 |
+
+The three little-endian pairs at source offset 12 and the byte pair at
+24 give the bases and spans for the first four draws. The DOS health byte
+is one below the projected HP. The first update advances the animation
+immediately, even while the velocity remains zero. The clock at both
+boundaries is the route tick less 1623. At all 179 retargets the player
+is outside the pursuit radius. The first two words from the frame seed
+select X then Y. At ticks 10368 and 10379 the top edge changes the new
+vertical velocity to 1 before the fractional carry.
+
+Ticks 9738, 9739, 9762 and 9763 each hit two solid cells. The delay
+counter becomes `(2 - 4) & 255`. The two fatal updates preserve velocity
+and fractions, stop animation, and start the raw countdown at 25. This
+follows `1000:70D7..7152`, `738F..7517`, `56B6..5715` and `7A6B..7C3D`.
+The kind-3 impact pair at `DS:007E` is 53, 53 (one-based), hence sprite
+index 52. The 4,199 C++ samples check the displayed sprite and the death
+sprite latch, including overlapping corpses. The live latch of 47 and
+the consumed facing request are C++ diagnostic conventions, not new DOS
+measurements.
+
+Run `level4_flyer_motion` for focused examples and rejection tests.
+There is no floor response, near-player pursuit or simultaneous birth
+and retarget here. The test makes no claim about those branches, the
+remainder of each RNG interval or all physical actor and visual bytes.

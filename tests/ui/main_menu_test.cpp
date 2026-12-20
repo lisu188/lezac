@@ -3,6 +3,7 @@
 #include "resources/asset_catalog.hpp"
 #include "ui/ui_controller.hpp"
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -13,6 +14,41 @@
 namespace {
 void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+
+void checkLevelStartKeys() {
+    using lezac::gameplay::FrameControls;
+    constexpr std::array codes{SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_M, SDL_SCANCODE_C,
+                               SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN};
+    constexpr std::array fields{&FrameControls::p1Left, &FrameControls::p1Right, &FrameControls::p1Jump,
+                                &FrameControls::p1Down, &FrameControls::p2Left, &FrameControls::p2Right,
+                                &FrameControls::p2Jump, &FrameControls::p2Down};
+    std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
+    for (auto code : codes) keys[code] = 1;
+    const auto physical = keys;
+    for (int players : {1, 2}) {
+        lezac::app::InputMapper input;
+        for (size_t i = 0; i < codes.size(); ++i) {
+            input.clearHeldGameplayKeys(keys.data());
+            input.observeKeyMake(SDL_SCANCODE_RETURN);
+            const auto cleared = input.controlsFromKeyboard(keys.data(), players);
+            for (auto field : fields) require(!(cleared.*field), "held direction survived the caption");
+            require(cleared.hasPhysicalDownBanks && !cleared.physicalCDown && !cleared.physicalArrowDown,
+                    "held portal bank survived the caption");
+            // A typematic make can arrive without a break.
+            input.observeKeyMake(codes[i]);
+            const auto next = input.controlsFromKeyboard(keys.data(), players);
+            for (size_t j = 0; j < fields.size(); ++j)
+                require(next.*fields[j] == (j == (players == 1 ? i % 4 : i)), "wrong key rearmed");
+            require(next.physicalCDown == (codes[i] == SDL_SCANCODE_C) &&
+                    next.physicalArrowDown == (codes[i] == SDL_SCANCODE_DOWN), "portal bank alias leaked");
+            require(keys == physical, "level reset changed the physical keyboard");
+        }
+        keys[SDL_SCANCODE_X] = 0;
+        input.clearHeldGameplayKeys(keys.data());
+        keys[SDL_SCANCODE_X] = 1;
+        require(input.controlsFromKeyboard(keys.data(), players).p1Right, "unheld X was masked");
+    }
 }
 
 void checkMainMenuChoices() {
@@ -250,6 +286,7 @@ int main(int argc, char** argv) {
     using namespace ui;
     try {
         checkMainMenuChoices();
+        checkLevelStartKeys();
         checkMainMenuCharacters();
         checkBufferedMenuInput();
         for (const auto key : {SDLK_UNKNOWN, SDLK_LSHIFT, SDLK_RSHIFT, SDLK_LCTRL, SDLK_RCTRL,

@@ -35,7 +35,7 @@ void forEachSite(diagnostics::GameplayReplay& replay, int x, int y, std::span<co
     };
     auto& state = replay.fixture();
     state.playerCount_ = 2;
-    state.levelRestartPromoted_ = false;
+    state.sharedWait_.promoted = false;
     for (const auto first : phases) {
         state.lives_ = first.slot == 0 ? -1 : 2;
         state.playerDead_ = first.dead;

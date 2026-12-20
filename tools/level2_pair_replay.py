@@ -31,18 +31,13 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
-def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables):
+def checkpoints(case, name, last, expected, *, caption=range(0)):
+    """Read both synchronized traces, accounting for the missing nonplayer pass during captions."""
     route, run = case / 'route.txt', case / 'run'
     require(fidelity.sha256(route) == expected['route'], 'wrong input route')
     settings, events = fidelity.read_route(route, campaign_start=FIRST)
-    count = (last - FIRST + 1) * len(PHASES)
-    hashes = {key: hashlib.sha256() for key in ('rgb', 'actors', 'terrain', 'states', 'live', 'weapons', 'flames')}
     retained = 'damage' in expected
-    if retained:
-        hashes.update(damage=hashlib.sha256(), boundary_actors=hashlib.sha256())
-    require(hashes.keys() == expected.keys() - {'route'}, f'{name}: unexpected replay digests')
-    indices = blast.sprite_indices((level2.ROOT / 'BOMOMIMK.SPR').read_bytes())
-    boundaries = bombs = transients = 0
+    count = (last - FIRST + 1) * len(PHASES) - len(caption)
     with (run / 'trace.jsonl').open(encoding='ascii') as stream, backing.open_storage(case, FIRST, count) as physical:
         header = fidelity.strict_json(stream.readline())
         require(header['kind'] == 'header' and header['schema'] == 'lezac.level1.scout.v1'
@@ -56,6 +51,8 @@ def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables)
         seq = FIRST_SEQ
         for tick in range(FIRST, last + 1):
             for phase in PHASES:
+                if phase == 'after_nonplayers' and tick in caption:
+                    continue
                 row = fidelity.strict_json(stream.readline())
                 where = f'{name} {tick} {phase}'
                 require(row['kind'] == 'checkpoint' and (row['tick'], row['phase'], row['seq']) == (tick, phase, seq)
@@ -70,35 +67,52 @@ def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables)
                 fidelity.validate_state(state)
                 require(state['level'] == 2 and state['dimensions'] == [100, 53] and state['player_count'] == 2,
                         where + ': wrong level or player count')
+                rgb = None
                 if phase == 'present':
                     require(row['frame'] == f'frame_{tick:06d}.ppm', where + ': wrong frame')
-                    hashes['rgb'].update(fidelity.read_ppm(fidelity.safe_file(run, row['frame'])))
-                observe(name, tick, phase, state, raw)
-                # The DOSBox runs have two boundaries per tick. The calibrated
-                # continuation also covers the intervening non-player update.
-                if boundary:
-                    ds = blast.damage_projection(state, row['damage_storage_hex'], hashes['damage'])
-                    hashes['boundary_actors'].update(raw)
-                    boundaries += 1
-                else:
-                    ds = bytearray(65536)
-                blast.check_actor_playback(state, ds, raw, orders, indices, where)
-                bombs += len(state['bombs'])
-                transients += len(state['transients'])
-                # Four counts, zero-based type, chord duration, fire latch, in slot order.
-                for player in state['players']:
-                    hashes['weapons'].update(bytes((*player['inventory'], player['cooldowns'][2],
-                                                    player['waiting'][3])))
-                hashes['flames'].update(encoded(flames.cpp_flames(state)))
-                hashes['actors'].update(raw)
-                hashes['terrain'].update(bytes.fromhex(state['tiles_hex']))
-                hashes['terrain'].update(bytes.fromhex(state['words_hex']))
-                hashes['states'].update(encoded([state['logic_tick'], state['random_seed'],
-                                                 *(player['score'] for player in state['players'])]))
-                hashes['live'].update(encoded(tables(state)))
+                    rgb = fidelity.read_ppm(fidelity.safe_file(run, row['frame']))
+                yield row, raw, orders, rgb
         footer = fidelity.strict_json(stream.readline())
         require(footer['kind'] == 'complete' and footer['retained_checkpoints'] == count and not stream.read(1),
                 'incomplete or trailing App replay')
+
+
+def check_case(case, name, last, expected, observe, *, tables=level2.cpp_tables):
+    hashes = {key: hashlib.sha256() for key in ('rgb', 'actors', 'terrain', 'states', 'live', 'weapons', 'flames')}
+    retained = 'damage' in expected
+    if retained:
+        hashes.update(damage=hashlib.sha256(), boundary_actors=hashlib.sha256())
+    require(hashes.keys() == expected.keys() - {'route'}, f'{name}: unexpected replay digests')
+    indices = blast.sprite_indices((level2.ROOT / 'BOMOMIMK.SPR').read_bytes())
+    boundaries = bombs = transients = 0
+    for row, raw, orders, rgb in checkpoints(case, name, last, expected):
+        tick, phase, state = row['tick'], row['phase'], row['state']
+        where = f'{name} {tick} {phase}'
+        if rgb is not None:
+            hashes['rgb'].update(rgb)
+        observe(name, tick, phase, state, raw)
+        # The DOSBox runs have two boundaries per tick. The calibrated
+        # continuation also covers the intervening non-player update.
+        if retained and phase in backing.PHASES:
+            ds = blast.damage_projection(state, row['damage_storage_hex'], hashes['damage'])
+            hashes['boundary_actors'].update(raw)
+            boundaries += 1
+        else:
+            ds = bytearray(65536)
+        blast.check_actor_playback(state, ds, raw, orders, indices, where)
+        bombs += len(state['bombs'])
+        transients += len(state['transients'])
+        # Four counts, zero-based type, chord duration, fire latch, in slot order.
+        for player in state['players']:
+            hashes['weapons'].update(bytes((*player['inventory'], player['cooldowns'][2],
+                                            player['waiting'][3])))
+        hashes['flames'].update(encoded(flames.cpp_flames(state)))
+        hashes['actors'].update(raw)
+        hashes['terrain'].update(bytes.fromhex(state['tiles_hex']))
+        hashes['terrain'].update(bytes.fromhex(state['words_hex']))
+        hashes['states'].update(encoded([state['logic_tick'], state['random_seed'],
+                                         *(player['score'] for player in state['players'])]))
+        hashes['live'].update(encoded(tables(state)))
     for key, digest in hashes.items():
         require(digest.hexdigest() == expected[key], f'{name}: {key} differs from original')
     return boundaries, bombs, transients

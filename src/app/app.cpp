@@ -167,7 +167,10 @@ class App {
                 [this] { return readGameplayClock(); },
                 gameplayPresentation_, gameplayPalettePresentation_, debugResultReelObserver_, debugResultTypingObserver_,
                 debugActorPassObserver_, debugBombExpiryObserver_, debugMonsterAnimationObserver_, debugDeathGateObserver_,
-                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugDamageLaneObserver_};
+                debugPlayerHealthWriteObserver_, debugReentryBoundaryObserver_, debugDamageLaneObserver_,
+                [this] {
+                    inputMapper_.clearHeldGameplayKeys(replayKeyboard_ ? replayKeyboard_ : SDL_GetKeyboardState(nullptr));
+                }};
     }
     template<class Function>
     decltype(auto) withGameplay(Function&& function) {
@@ -29236,8 +29239,8 @@ private:
     bool& reentryFire1_ = gameplayReplay_.fixture().fireLatches_.first;
     bool& reentryFire2_ = gameplayReplay_.fixture().fireLatches_.second;
     decltype(gameplayReplay_.fixture().reentryGate_)& reentryGate_ = gameplayReplay_.fixture().reentryGate_;
-    decltype(gameplayReplay_.fixture().noActivePlayerTicks_)& noActivePlayerTicks_ = gameplayReplay_.fixture().noActivePlayerTicks_;
-    decltype(gameplayReplay_.fixture().levelRestartPromoted_)& levelRestartPromoted_ = gameplayReplay_.fixture().levelRestartPromoted_;
+    uint8_t& noActivePlayerTicks_ = gameplayReplay_.fixture().sharedWait_.ticks;
+    bool& levelRestartPromoted_ = gameplayReplay_.fixture().sharedWait_.promoted;
     decltype(gameplayReplay_.fixture().levelIntroFrame_)& levelIntroFrame_ = gameplayReplay_.fixture().levelIntroFrame_;
     decltype(gameplayReplay_.fixture().deathStateTimer_)& deathStateTimer_ = gameplayReplay_.fixture().deathStateTimer_;
     decltype(gameplayReplay_.fixture().deathStateTimer2_)& deathStateTimer2_ = gameplayReplay_.fixture().deathStateTimer2_;
@@ -29287,6 +29290,7 @@ void initSdl() {
         while (SDL_PollEvent(&e)) {
             if (debugPhysicalInputObserver_) observeLiveState([&] { debugPhysicalInputObserver_(e); });
             if (e.type == SDL_KEYDOWN) {
+                inputMapper_.observeKeyMake(e.key.keysym.scancode);
                 if (e.key.keysym.scancode == SDL_SCANCODE_C) withGameplay([](auto& game) { game.releasePortalDown(0); });
                 if (e.key.keysym.scancode == SDL_SCANCODE_DOWN) withGameplay([](auto& game) { game.releasePortalDown(1); });
             }
@@ -29334,6 +29338,7 @@ void initSdl() {
             for (int i = 0; i < count; ++i) {
                 const auto& event = keys[i];
                 if (event.type == SDL_KEYDOWN) {
+                    inputMapper_.observeKeyMake(event.key.keysym.scancode);
                     inputMapper_.bufferedMenuKeyDown(event.key.keysym.sym, event.key.keysym.mod);
                 } else {
                     inputMapper_.bufferedMenuKeyUp(event.key.keysym.sym);
@@ -29506,7 +29511,7 @@ void initSdl() {
     }
 
     FrameControls controlsFromKeyboard(const uint8_t* keys) const {
-        return InputMapper::controlsFromKeyboard(keys, gameplayView().playerCount_);
+        return inputMapper_.controlsFromKeyboard(keys, gameplayView().playerCount_);
     }
 
     bool portalDownControl(const FrameControls& controls, bool second = false) const { return gameplayReplay_.portalDownControl(controls, second); }

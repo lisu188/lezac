@@ -9,6 +9,8 @@ import audit_explosion_capture as audit
 import audit_level2_blast_capture as pair
 import level2_flyer_defeat as defeat
 import level2_reentry as reentry
+import level2_restart_return as resume
+import level2_shared_restart as shared
 import level2_weapon_phases as weapons
 import natural_explosion_playback as blast
 from level1_fidelity import EvidenceError
@@ -16,10 +18,11 @@ from level1_fidelity import EvidenceError
 
 class PlaybackTests(unittest.TestCase):
     def test_two_player_recordings(self):
-        recordings = weapons.RECORDINGS | defeat.ROUTES.keys() | reentry.ROUTES.keys()
-        self.assertEqual(len(pair.CAPTURES), 12)
+        recordings = (weapons.RECORDINGS | defeat.ROUTES.keys() | reentry.ROUTES.keys()
+                      | shared.ROUTES.keys() | resume.ROUTES.keys())
+        self.assertEqual(len(pair.CAPTURES), 17)
         self.assertEqual(set(pair.CAPTURES.values()), recordings)
-        expected = weapons.EXPECTED | defeat.EXPECTED | reentry.EXPECTED
+        expected = weapons.EXPECTED | defeat.EXPECTED | reentry.EXPECTED | shared.EXPECTED | resume.EXPECTED
         for key in ('boundary_actors', 'damage'):
             self.assertEqual({name for name, hashes in expected.items() if key in hashes}, recordings)
         for sha, name in pair.CAPTURES.items():
@@ -28,6 +31,63 @@ class PlaybackTests(unittest.TestCase):
         # Reject unrecognized data before treating it as an archive.
         with self.assertRaisesRegex(EvidenceError, 'unknown original archive'):
             pair.audit(Path(__file__))
+
+    def test_last_chance(self):
+        state = dict(players=[], reentry=[1, 229, 381], flow=[0, 0, 0, 0, 0, 0, 3, 0])
+        raw = bytearray(1612)
+        for i, timer in enumerate((65308, 65304)):
+            struct.pack_into('<H', raw, 38 * i + 16, timer)
+            raw[38 * i + 21] = 2
+            raw[38 * i + 36] = 100
+            state['players'].append(dict(health=[100, 1, 1], waiting=[timer, 0, 0, 1]))
+        shared.observe('last-both', 1553, 'present', state, raw)
+        for route in ('last-first', 'last-second', 'last-wait'):
+            with self.subTest(route=route), self.assertRaises(EvidenceError):
+                shared.observe(route, 1553, 'present', state, raw)
+        for i, player in enumerate(state['players']):
+            player['waiting'][0] -= 1
+            player['waiting'][3] = 0
+            raw[38 * i + 16] -= 1
+        state['players'][0]['health'][2] = raw[21] = 0
+        shared.observe('last-both', 1553, 'after_nonplayers', state, raw)
+        with self.assertRaisesRegex(EvidenceError, 'shared wait'):
+            shared.observe('last-both', 1553, 'post_update', state, raw)
+        state['reentry'][1] = 0
+        shared.observe('last-both', 1553, 'post_update', state, raw)
+        state['players'][1]['health'][2] = 0
+        raw[38 + 21] = 1
+        with self.assertRaisesRegex(EvidenceError, 'P2'):
+            shared.observe('last-both', 1553, 'post_update', state, raw)
+
+    def test_after_restart_caption(self):
+        players = [dict(x=x, y=368, score=score, health=[100, 1, 0], waiting=[timer, 0, 0, 0])
+                   for x, score, timer in ((64, 6790, 65307), (96, 6440, 65303))]
+        state = dict(players=players, reentry=[1, 230, 1204], flow=[0, 0, 0, 0, 0, 0, 4, 0],
+                     logic_tick=1205, random_seed=624534770)
+        resume.check_restart(1631, 'present', state)
+        with self.assertRaisesRegex(EvidenceError, 'restart counter'):
+            resume.check_restart(1631, 'post_update', state)
+        state['reentry'][1] = 0
+        resume.check_restart(1631, 'post_update', state)
+        for field in ('flow', 'reentry', 'logic_tick', 'random_seed'):
+            bad = copy.deepcopy(state)
+            if isinstance(bad[field], list):
+                bad[field][-1] += 1
+            else:
+                bad[field] += 1
+            with self.subTest(field=field), self.assertRaises(EvidenceError):
+                resume.check_restart(1631, 'post_update', bad)
+        for index in range(2):
+            for key, offset in (('x', None), ('y', None), ('score', None), ('health', 1),
+                                ('health', 2), ('waiting', 0), ('waiting', 3)):
+                bad = copy.deepcopy(state)
+                player = bad['players'][index]
+                if offset is None:
+                    player[key] += 200 if key == 'score' else 1
+                else:
+                    player[key][offset] ^= 1
+                with self.subTest(player=index, field=key, offset=offset), self.assertRaises(EvidenceError):
+                    resume.check_restart(1631, 'post_update', bad)
 
     def test_paired_reentry_order(self):
         raw = bytearray(1612)

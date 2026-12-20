@@ -14,6 +14,11 @@ def chord(*release):
     return 932, events((742, 'down', 'x z right left'), *release)
 
 
+def jump_chord(horizontal):
+    return 932, events((742, 'down', horizontal), (742, 'down', 'm c up down'),
+                       (744, 'up', 'm c up down'), (747, 'up', horizontal))
+
+
 def blast(stop, fire):
     approach = events((742, 'down', 'x'), (744, 'down', 'right'), (stop, 'up', 'right'),
                       (840, 'up', 'x'), (849, 'down', 'x z'), (855, 'up', 'x z'))
@@ -52,9 +57,53 @@ ROUTES = {
     'burst-late': blast(834, 894),
     'dual-key': blast(812, 872),
     'switch-reentry': reentry(),
+    'jump-chord-both': jump_chord('x z left right'),
+    'jump-chord-first': jump_chord('x z'),
+    'jump-chord-second': jump_chord('left right'),
+    'jump-chord-none': jump_chord(''),
 }
 
 EXPECTED = {
+    'jump-chord-both': {
+        'route': '7ac12a96351530c92dc6349052e469d0e4a399bf4eb198983cd6e8debf184cf4',
+        'rgb': 'c7daaadd4ff38f6d7eefab17ee4111a698dde5cf57aea966413f104ef276ba50',
+        'actors': 'be80d2093e664543c8bbb4e9e824daa985bb1eb671ed0157f7427164df242640',
+        'terrain': '6a91d8d98fd9133eddf8a9289e386426aaf84274feb488fd00738e7fb33826ca',
+        'states': '1ea0e0c719720c712095c3fb800adb7022713e196a246f8b6afb6f42894a7f55',
+        'live': '3c1177fc172440aff61799742cd86dd7daf104b250d1e72dd29353bc699a7e00',
+        'weapons': 'ed475991e3a564f61a25df1c173bfd0db3f1ceee2969c415593ca3917ac1ee56',
+        'flames': '4aa4984dfea2095d46a4a8e2fa7d3134e1947d6f4c9ed8b6d8c8c8ef890223ff',
+    },
+    'jump-chord-first': {
+        'route': 'a873f22a89e9d5c974b48c7763fb7c58335e2caddb4d32f09ebaafed9141955a',
+        'rgb': 'e6b6efd0ff110d37bd13c2eccdea3e433b031b728d4c4ef77f31e4d02589e965',
+        'actors': '562d1f417119df651d6f91de57c1544e80ec3ac7811813747c3f176a79013cad',
+        'terrain': '6a91d8d98fd9133eddf8a9289e386426aaf84274feb488fd00738e7fb33826ca',
+        'states': '1ea0e0c719720c712095c3fb800adb7022713e196a246f8b6afb6f42894a7f55',
+        'live': '3c1177fc172440aff61799742cd86dd7daf104b250d1e72dd29353bc699a7e00',
+        'weapons': '38d2a64ada083177a2bbbaf6b360602f05755ed7cfa8909ae9524ac5d0e707f3',
+        'flames': '4aa4984dfea2095d46a4a8e2fa7d3134e1947d6f4c9ed8b6d8c8c8ef890223ff',
+    },
+    'jump-chord-second': {
+        'route': 'bab8e5afcb6e0f43f92cca04f00473cd9705efcc50cd9f7abf3092391048f96f',
+        'rgb': '17c3c4f9c30ec49853c17b531274f2728c68c3605350c4f902d453d2b9535a21',
+        'actors': '0d1f90b6e9d1971acbb3ce1354f1fb173d543822a4408fb6edb4c21c98fa4dbc',
+        'terrain': '6a91d8d98fd9133eddf8a9289e386426aaf84274feb488fd00738e7fb33826ca',
+        'states': '1ea0e0c719720c712095c3fb800adb7022713e196a246f8b6afb6f42894a7f55',
+        'live': '3c1177fc172440aff61799742cd86dd7daf104b250d1e72dd29353bc699a7e00',
+        'weapons': '8162c8d83858be6de0323033c650324cc58f66a08ad89a1b1089c25c3d8b1f79',
+        'flames': '4aa4984dfea2095d46a4a8e2fa7d3134e1947d6f4c9ed8b6d8c8c8ef890223ff',
+    },
+    'jump-chord-none': {
+        'route': '1a2d3f615193b0ccfff4de998453ca389588abfe0a1c36225d3c19ccdea80d6c',
+        'rgb': 'b32ed11929b6a8d1849a3fae66fa8524680ace50eb5743b6b2fd40d41bc04f97',
+        'actors': '78f73f7b70f5c2a519b2907d2ba04e32e42500ecedc97082a326f6eb433e05ee',
+        'terrain': '6a91d8d98fd9133eddf8a9289e386426aaf84274feb488fd00738e7fb33826ca',
+        'states': '1ea0e0c719720c712095c3fb800adb7022713e196a246f8b6afb6f42894a7f55',
+        'live': '3c1177fc172440aff61799742cd86dd7daf104b250d1e72dd29353bc699a7e00',
+        'weapons': 'b1d288d32064d53bf1c44905433239ba2e5ea86b7c680129793aceb572a75a58',
+        'flames': '4aa4984dfea2095d46a4a8e2fa7d3134e1947d6f4c9ed8b6d8c8c8ef890223ff',
+    },
     'switch-4-5': {
         'route': '9aa852b45f7b23b8c8f7f536ad330ea335d8c97e4867d922e3dc8f779926ddd2',
         'rgb': 'c690506e6f5988f07f927dba95d49d98e1a3cd007df9e816cfff5e64ac6c5728',
@@ -147,6 +196,12 @@ EXPECTED = {
     },
 }
 
+JUMP_VELOCITIES = {
+    'jump-chord-both': (-848, -848),
+    'jump-chord-first': (-848, 0),
+    'jump-chord-second': (0, -848),
+    'jump-chord-none': (0, 0),
+}
 # Selected types, medium ammunition remaining, then (owner, type, fuse).
 RELEASE = {
     'switch-4-5': ((0, 1), (20, 18), [(2, 1, 60)]),
@@ -173,6 +228,9 @@ def observe(name, tick, phase, state, _raw):
         require(holds == ((1, 1) if phase == 'post_update' else (0, 0)), where + ': early or missing hold')
     if phase != 'post_update':
         return
+    if tick == 743 and name in JUMP_VELOCITIES:
+        require(tuple(p['vy8'] for p in players) == JUMP_VELOCITIES[name],
+                where + ': wrong vertical cancellation during weapon chord')
     selected = tuple(p['inventory'][4] for p in players)
     bombs = [(b['owner'], b['type'], b['fuse'][0]) for b in state['bombs']]
     if name in RELEASE and tick == 748:

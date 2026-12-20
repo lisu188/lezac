@@ -985,8 +985,11 @@ void GameplayOperations::updatePlayer(Player& player, PlayerControls controls, u
         updateWeaponSwitch(inventory, second ? weaponSwitchHoldTicks2_ : weaponSwitchHoldTicks_, switchWeapon);
         const bool left = controls.left && !switchWeapon;
         const bool right = controls.right && !switchWeapon;
-        const bool jump = controls.jump && !controls.down;
-        bool down = controls.down && !controls.jump;
+        // 6837 jumps to 6B27, bypassing the vertical cancellation at 68C5.
+        // Jump still drives velocity; down still suppresses idle at 6B71.
+        const bool cancelVertical = !switchWeapon && controls.jump && controls.down;
+        const bool jump = controls.jump && !cancelVertical;
+        bool down = controls.down && !cancelVertical;
         if (!switchWeapon) {
             if (down) {
                 launchFromTile(player, y, terrain);

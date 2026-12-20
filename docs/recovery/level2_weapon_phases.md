@@ -1,7 +1,7 @@
 # Two-player weapon switching, expiry and reentry
 
 Run `ctest -R '^level2_(weapon_phases|flyer_switches)$' --output-on-failure`
-in a test build, or run the nine weapon cases alone:
+in a test build, or run the thirteen weapon cases alone:
 
 ```sh
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy python -S -B tools/level2_weapon_phases.py --exe build/lezac_cpp --out build/check-weapons
@@ -10,10 +10,10 @@ SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy python -S -B tools/level2_weapon_pha
 The App starts at its menu and gets the original assets and a key sequence,
 not a saved game or an injected actor table. The original side uses the
 [same tick 731 checkpoint and calibration](level2_flyer_switches.md#observation-boundary):
-a DOSBox capture followed by 16-bit execution with Unicorn 2.1.4. The nine
-overlapping routes give 2,306 complete RGB comparisons (nine inherited first
-images) and 6,918 gameplay observations at 7A57, 7EEA and 8283. These are not
-nine fresh DOSBox runs. This does not test physical keys, real-time pacing,
+a DOSBox capture followed by 16-bit execution with Unicorn 2.1.4. The thirteen
+overlapping routes give 3,114 complete RGB comparisons (thirteen inherited
+first images) and 9,342 gameplay observations at 7A57, 7EEA and 8283. These
+are not fresh DOSBox runs. This does not test physical keys, real-time pacing,
 sound interrupts, arbitrary input sequences or whole-game equivalence.
 
 ## Ordering
@@ -30,12 +30,22 @@ refer to the original code bytes, not a C++ binary match:
 
 | CS:IP (CS 1000) | Instructions | SHA-256 |
 | --- | ---: | --- |
-| 6813..68C5 | 59 | `9aeb8bbd190928358cd2cd86a50ca8640e6543bbee991f276c58be953ba3f5c3` |
+| 61CC..61DA | 5 | `6fa84d543189748b82922c732c17924728f4b581b4efbaff402f084dcb2c47b7` |
+| 6239..6245 | 4 | `7be6ac49ae9a684bd955f25f243b999815afee135435b45b79df942cbcff2262` |
+| 6813..68EC | 72 | `6d0cd1631a39977ba3e59ecee77357bede7eb773c70e57d21e1101871a30fdf5` |
+| 6B27..6C00 | 80 | `13a147a6f0d9eae634cda0d1f73e2cb3063a884ad68c527f18a4bfa9f776acc3` |
 | 6C00..6CB8 | 71 | `56a33471b834656500fce95a157d929c9f67505572395fa22b4dc05a656f58ee` |
 | 75A7..766D | 70 | `e7b6054a082e90ede3db62e98695140804ae91891563056b2d84f20bd0b2a8d2` |
 
 ## Counterexamples
 
+- Jump and down normally cancel each other at 68C5. With both horizontal
+  directions held, the jump at 6837 skips that cancellation. The jump input
+  survives to 6B2D and the down input still suppresses idle at 6B71. For
+  both players, P1 alone, P2 alone and neither holding the horizontal chord,
+  tick 743 velocities are respectively (-848,-848), (-848,0), (0,-848),
+  (0,0). The previous model missed 28 frames (744..771) in each of the
+  first three cases.
 - At tick 743, both counters are zero at 7EEA and one at 8283. Four ticks do
   not switch; five do. If both release and fire together at tick 748, both
   select medium, but only P1 spends a charge. Firing before release uses the
@@ -60,6 +70,6 @@ tick, phase, then P1/P2 order: four count bytes at DS:1B6C/1B70, selection
 at 1B74/1B75 minus one, counter at 79B0/79B1 and fire latch at 1B7B/1B80.
 For the flame hash, append the compact JSON array of nine fields from
 `flame_state_projection.native_flames` at each phase, including empty arrays.
-The nine weapon cases cover 10,900 live row observations. Record bytes +2..3,
+The thirteen weapon cases cover 10,900 live row observations. Record bytes +2..3,
 inactive flame slots and unrelated memory are not compared. Expected digests
 come from the original recordings. The compressed snapshots remain private.

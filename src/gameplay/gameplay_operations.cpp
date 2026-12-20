@@ -4,6 +4,7 @@
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
 
+#include <stdexcept>
 #include <variant>
 
 namespace lezac::gameplay::detail {
@@ -666,28 +667,31 @@ void GameplayOperations::sampleHudInventory(size_t player, BombInventory& invent
                                          [this](uint16_t value) { sound_.writeSharedCursor(value); });
     }
 
+GameplayOperations::ReentrySlot GameplayOperations::reentrySlot(uint8_t marker) {
+        switch (marker) {
+        case 1: return {marker, player_, energy_, lives_, playerDead_, reentryTimer_, bombInventory_};
+        case 2: return {marker, player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, bombInventory2_};
+        default: throw std::invalid_argument("invalid reentry player marker");
+        }
+    }
+
 void GameplayOperations::updatePlayerReentryPrepass(const FrameControls& controls) {
         // State-2 countdown precedes both actor passes (1000:7C89).
         // 1000:7E9D/7EA2 clear BOTH latches on the first successful reentry.
         if (!reentryGate_) noActivePlayerTicks_ = kSharedReentryTicks - 1;
         fireLatches_.merge(controls.p1Reenter, controls.p2Reenter);
-        sampleHudInventory(0, bombInventory_, originalPlayerState(1));
-        if (playerDead_) {
-            updateReentry(player_, energy_, lives_, playerDead_, reentryTimer_, 1,
-                          playerCount_ == 1 || player2Dead_);
+        for (uint8_t marker = 1; marker <= 2; ++marker) {
+            const auto slot = reentrySlot(marker);
+            const bool present = marker == 1 || playerCount_ > 1;
+            if (present) {
+                sampleHudInventory(marker - 1, slot.inventory, originalPlayerState(marker));
+                if (slot.dead) advanceReentry(slot);
+            }
+            // 7DB5..7DCA: sample DS:79A3 in order, even for an absent P2.
+            const bool fire = fireLatches_.forPlayer(marker);
+            corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && fire);
+            if (present && slot.dead && fire) resumePlayer(slot);
         }
-        // 7DB5 samples each latch into DS:79A3 before reentry clears both.
-        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && fireLatches_.first);
-        if (playerDead_ && fireLatches_.first)
-            tryReenterPlayer(player_, energy_, lives_, playerDead_, reentryTimer_, damageCooldown_, 1);
-        if (playerCount_ > 1) sampleHudInventory(1, bombInventory2_, originalPlayerState(2));
-        if (playerCount_ > 1 && player2Dead_) {
-            updateReentry(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 2,
-                          playerDead_);
-        }
-        corpseRewardRoll_ = static_cast<uint8_t>(reentryGate_ && fireLatches_.second);
-        if (playerCount_ > 1 && player2Dead_ && fireLatches_.second)
-            tryReenterPlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
     }
 
 void GameplayOperations::updateWithControls(const FrameControls& controls, float dt) {
@@ -2321,10 +2325,12 @@ void GameplayOperations::updateWaitingPlayerPlacement(Player& player) {
         }
     }
 
-void GameplayOperations::updateReentry(Player& player, int& energy, int& lives, bool& dead,
-                       int& timer, uint8_t startMarker, bool allowLevelRestart) {
-        (void)energy;
-        (void)allowLevelRestart;
+void GameplayOperations::advanceReentry(ReentrySlot slot) {
+        const auto startMarker = slot.marker;
+        auto& player = slot.player;
+        auto& lives = slot.lives;
+        auto& dead = slot.dead;
+        auto& timer = slot.timer;
         if (!dead || lives < 0) return;
         timer = static_cast<uint16_t>(timer - 1);
         actorSlots_.setPlayerCountdown(startMarker - 1, static_cast<uint16_t>(timer));
@@ -2341,7 +2347,7 @@ void GameplayOperations::updateReentry(Player& player, int& energy, int& lives, 
                 player.singlePixelSprite = !reentryGate_;
                 writePlayerSprite(player);
                 if (!reentryGate_) actorSlots_.reducePlayerDimensions(startMarker - 1);
-                auto& inventory = startMarker == 2 ? bombInventory2_ : bombInventory_;
+                auto& inventory = slot.inventory;
                 constexpr std::array<int, 3> minimum{100, 10, 2};
                 for (size_t i = 0; i < minimum.size(); ++i) {
                     inventory.counts[i] = std::max(inventory.counts[i], minimum[i]);
@@ -2376,26 +2382,22 @@ bool GameplayOperations::updateSharedReentryFallback() {
         return true;
     }
 
-void GameplayOperations::tryReenterPlayer(Player& player, int& energy, int& lives, bool& dead,
-                          int& timer, int& damageCooldown, uint8_t startMarker) {
-        if (!dead) return;
+void GameplayOperations::resumePlayer(ReentrySlot slot) {
+        const auto startMarker = slot.marker;
+        if (!slot.dead) return;
         if (deathStateTimerFor(startMarker) > 0) return;
-        finalizePendingLifeLoss(dead, lives, timer, startMarker);
-        if (lives < 0) return;
-        if (!reentryGate_) {
-            return;
-        }
+        finalizePendingLifeLoss(slot.dead, slot.lives, slot.timer, startMarker);
+        if (slot.lives < 0 || !reentryGate_) return;
         auto& cursor = state2VisualCursorFor(startMarker);
-        player.animation = cursor.animation;
+        slot.player.animation = cursor.animation;
         deathStateTimerFor(startMarker) = 0;
         cursor.active = false;
         state2EffectEntryFor(startMarker).active = false;
-        (void)damageCooldown;
-        dead = false;
+        slot.dead = false;
         fireLatches_.clear();
         actorSlots_.setPlayerBehavior(startMarker - 1, startMarker - 1);
-        energy = 100;
-        writePlayerHealth(startMarker, energy);
+        slot.energy = 100;
+        writePlayerHealth(startMarker, slot.energy);
     }
 
 void GameplayOperations::respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker) {

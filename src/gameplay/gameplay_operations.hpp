@@ -341,12 +341,10 @@ protected:
     bool canReenterLevel(int remaining) const;
     int remainingObjectiveTiles() const;
     void updateWaitingPlayerPlacement(Player& player);
-    void updateReentry(Player& player, int& energy, int& lives, bool& dead,
-                       int& timer, uint8_t startMarker, bool allowLevelRestart);
+    void updateReentry(uint8_t marker) { advanceReentry(reentrySlot(marker)); }
     uint8_t originalPlayerState(uint8_t player) const;
     bool updateSharedReentryFallback();
-    void tryReenterPlayer(Player& player, int& energy, int& lives, bool& dead,
-                          int& timer, int& damageCooldown, uint8_t startMarker);
+    void tryReenterPlayer(uint8_t marker) { resumePlayer(reentrySlot(marker)); }
     void respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker);
     void restartCurrentLevelAfterDeath();
     bool scoreQualifies(uint32_t score) const;
@@ -443,6 +441,22 @@ protected:
     lezac::rendering::MenuView menuRenderView() const;
 
 private:
+    // Borrow one player's state for the duration of a prepass. Never snapshot
+    // the fire keys: resuming the first player can consume the second key.
+    struct ReentrySlot {
+        uint8_t marker;
+        Player& player;
+        int& energy;
+        int& lives;
+        bool& dead;
+        int& timer;
+        BombInventory& inventory;
+    };
+
+    [[nodiscard]] ReentrySlot reentrySlot(uint8_t marker);
+    void advanceReentry(ReentrySlot slot);
+    void resumePlayer(ReentrySlot slot);
+
     void commitPlayerMotion(Player& player, int x, int y, bool bottom) {
         player.x = static_cast<float>(x);
         player.y = static_cast<float>(y);

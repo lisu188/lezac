@@ -5,6 +5,7 @@ import struct
 
 import capture_original_shipped_monster_profiles as shipped
 from level1_fidelity import first_difference, require
+import level4_flyer_motion as flight
 
 
 def actor_key(actor):
@@ -34,6 +35,8 @@ def check_cache(state, expected, spawners, tick, phase):
     for actor in actors:
         key = actor_key(actor)
         edges, timer, retired = expected[key]
+        # The fourth C++ trace slot is the already-consumed facing request.
+        require(first_difference([0], actor['ai'][3:]) is None, f'{where}: pending facing request {key}')
         require(first_difference(edges, actor.get('edges')) is None, f'{where}: contact flags differ {key}')
         health = actor.get('health')
         require(isinstance(health, list) and len(health) == 7 and
@@ -56,6 +59,7 @@ class Level4Contacts:
         self.spawners = [[row[9], row[10], row[27]] for row in self.rows]
         self.cache = {}
         self.steps = Counter()
+        self.flyer = Counter()
         self.boundaries = 0
         self.tick = 9422
         self.before = None
@@ -74,11 +78,23 @@ class Level4Contacts:
                     hashlib.sha256(self.plane).hexdigest() == native['mapped']['tiles_hex'],
                     'Level 4 pre-motion plane differs')
             self.before = actors
+            self.mapped = native['mapped']
         else:
             self.advance(actors, native['mapped']['frame'])
+            for key, new in actors.items():
+                old = self.before.get(key)
+                if key[0] != 0 or (old and old['identity'][0] == 12):
+                    continue
+                self.flyer.update(flight.check_step(self.rows[0], old, new, self.plane,
+                                                    self.cache[key][0], self.mapped, native['mapped'], tick))
             self.tick += 1
             self.before = None
         check_cache(state, self.cache, self.spawners, tick, phase)
+        for actor in state['monsters']:
+            key = actor_key(actor)
+            if key[0] == 0:
+                flight.check_sprite(actor, actors[key], tick, phase)
+                self.flyer['sprites'] += 1
         self.boundaries += 1
 
     def advance(self, actors, clock):
@@ -115,4 +131,9 @@ class Level4Contacts:
         require(self.tick == 11741 and self.before is None and self.boundaries == 4638 and
                 self.steps == {0: 2004, 1: 2064},
                 'incomplete Level 4 contact check')
-        return dict(contact_steps=sum(self.steps.values()), spawner_boundaries=self.boundaries)
+        require(self.flyer == dict(steps=2004, births=3, retargets=179, clamps=2,
+                                   hits=4, conversions=2, sprites=4199),
+                'incomplete Level 4 flyer motion check')
+        return dict(contact_steps=sum(self.steps.values()), spawner_boundaries=self.boundaries,
+                    flyer_steps=self.flyer['steps'], flyer_retargets=self.flyer['retargets'],
+                    flyer_sprite_samples=self.flyer['sprites'])

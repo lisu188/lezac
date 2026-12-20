@@ -67,7 +67,8 @@ class Level4ActorContacts(unittest.TestCase):
 
             check(state)
             for i in range(2):
-                for field, indices in (('edges', range(4)), ('health', (2, 3, 4, 5)), ('spawners', range(3))):
+                for field, indices in (('edges', range(4)), ('health', (2, 3, 4, 5)),
+                                       ('ai', (3,)), ('spawners', range(3))):
                     for j in indices:
                         changed = copy.deepcopy(state)
                         values = changed[field][i] if field == 'spawners' else changed['monsters'][i][field]

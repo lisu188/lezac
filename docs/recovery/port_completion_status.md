@@ -916,6 +916,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   cover the cached flags for 2,004 kind-3 flyer and 2,064 kind-1 walker
   updates and both spawners on this route. They do not measure every
   contact path or the complete actor storage.
+  The [Level 4 flyer prediction](natural_level4_support_column_runtime_2026-10-08.md#flyer-motion)
+  also checks the three spawns, 179 far retargets, fractional motion,
+  four hits and two conversions on the same route. No additional near
+  pursuit or two-player targeting is established.
 
 ## Guardrails
 

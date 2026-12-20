@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gameplay/actor_models.hpp"
+#include "gameplay/actor_edges.hpp"
 
 #include <array>
 #include <cstdint>
@@ -35,13 +35,13 @@ struct ActorTerrainWindow {
     static constexpr bool solid(uint8_t tile) noexcept { return tile >= 1 && tile <= 0x4c; }
     static constexpr bool supports(uint8_t tile) noexcept { return tile >= 1 && tile <= 0x52; }
 
-    constexpr ActiveMonster::EdgeFlags edges() const noexcept {
+    constexpr ActorEdges edges() const noexcept {
         return {solid(cells[1]) || solid(cells[2]), supports(cells[13]) || supports(cells[14]),
                 solid(cells[4]) || solid(cells[8]), solid(cells[7]) || solid(cells[11])};
     }
 
     // 65DA..6640 tests just one cell per side for kind 13.
-    constexpr ActiveMonster::EdgeFlags smallBombEdges() const noexcept {
+    constexpr ActorEdges smallBombEdges() const noexcept {
         return {solid(cells[5]), supports(cells[13]), solid(cells[8]), solid(cells[10])};
     }
 

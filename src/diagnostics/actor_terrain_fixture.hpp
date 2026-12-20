@@ -10,7 +10,7 @@
 
 namespace lezac::diagnostics {
 
-constexpr uint8_t terrainEdgeMask(gameplay::ActiveMonster::EdgeFlags edges) {
+constexpr uint8_t terrainEdgeMask(gameplay::ActorEdges edges) {
     return static_cast<uint8_t>(edges.top | (edges.bottom << 1) | (edges.left << 2) | (edges.right << 3));
 }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gameplay/actor_edges.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -346,11 +348,7 @@ struct ActiveMonster {
     int motionTimer = 0;
     // Recovered original 2x2 tile-cell edge scan, computed once per tick from
     // the PRE-integration position by the caller (updateMonsters).
-    struct EdgeFlags {
-        bool top = false, bottom = false, left = false, right = false;
-        bool operator==(const EdgeFlags&) const = default;
-    };
-    EdgeFlags edges;
+    ActorEdges edges;
     int animTick = 0;
     bool deathCredited = false;
     bool deathRewardPending = false;

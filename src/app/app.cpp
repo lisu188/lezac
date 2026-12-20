@@ -18828,7 +18828,7 @@ public:
                 if (kind == 12) for (const auto& cell : cells[bit]) tileRef(cell[0], cell[1]) = bytes[at + 3];
                 else tileRef(single[bit][0], single[bit][1]) = bytes[at + 3];
             }
-            ActiveMonster::EdgeFlags edges;
+            ActorEdges edges;
             edges.left = (bytes[at + 18] & 1) != 0; edges.right = (bytes[at + 18] & 2) != 0;
             edges.top = (bytes[at + 18] & 4) != 0; edges.bottom = (bytes[at + 18] & 8) != 0;
             int x = word(at + 6), y = word(at + 8);
@@ -20870,7 +20870,7 @@ public:
         setTile(kCeilC + 1, kCeilR - 1, kSolidDebugTile);
         monsters_.push_back(makeMonster(kCeilPx, kCeilPy, 0, -0x0100));
         {
-            const ActiveMonster::EdgeFlags ceilEdges = scanActorEdges(kCeilPx, kCeilPy);
+            const ActorEdges ceilEdges = scanActorEdges(kCeilPx, kCeilPy);
             if (!ceilEdges.top || ceilEdges.bottom || ceilEdges.left || ceilEdges.right) {
                 throw std::runtime_error("monster ceiling fixture does not isolate the top edge");
             }
@@ -25825,7 +25825,7 @@ public:
                 player.fracX = static_cast<uint8_t>(byte);
                 player.fracY = static_cast<uint8_t>(255 - byte);
                 player.x = 100; player.y = 100;
-                const ActiveMonster::EdgeFlags clear{};
+                const ActorEdges clear{};
                 integratePlayerMotion(player, 100, 100, clear);
                 const auto& raw = actorSlots_.playerRecord(index);
                 require(raw[36] == byte && le16(raw, 6) == static_cast<uint16_t>(player.vx8) &&
@@ -29469,7 +29469,7 @@ void initSdl() {
     lezac::gameplay::ActorTerrainWindow actorTerrainWindow(int x, int y) const { return gameplayReplay_.actorTerrainWindow(x, y); }
     lezac::gameplay::ActorTerrainWindow cacheActorTerrain(int x, int y) { return gameplayReplay_.cacheActorTerrain(x, y); }
     lezac::gameplay::TerrainDamage scanTerrainDamage(uint16_t origin, lezac::gameplay::TerrainDamage::Subject subject) { return gameplayReplay_.scanTerrainDamage(origin, subject); }
-    ActiveMonster::EdgeFlags scanActorEdges(int x, int yCollide) const { return gameplayReplay_.scanActorEdges(x, yCollide); }
+    ActorEdges scanActorEdges(int x, int yCollide) const { return gameplayReplay_.scanActorEdges(x, yCollide); }
 
     bool scanActorStrongBottom(int x, int yCollide) const { return gameplayReplay_.scanActorStrongBottom(x, yCollide); }
 
@@ -29592,7 +29592,7 @@ void initSdl() {
     void updateDyingPlayerMotion(Player& player) { return gameplayReplay_.updateDyingPlayerMotion(player); }
 
     void integratePlayerMotion(Player& player, int x, int y,
-                                      const ActiveMonster::EdgeFlags& edges) { return gameplayReplay_.integratePlayerMotion(player, x, y, edges); }
+                                      const ActorEdges& edges) { return gameplayReplay_.integratePlayerMotion(player, x, y, edges); }
 
     static void syncPlayerVelocityMirror(Player& player) { return lezac::diagnostics::GameplayReplay::syncPlayerVelocityMirror(player); }
 
@@ -30167,7 +30167,7 @@ void initSdl() {
 
     // Shared behavior 2 (1000:7018..7058), followed by common response/integration.
     void updateTimedActorMotion(int& x, int& y, int16_t& vx, int16_t& vy,
-            uint8_t& fracX, uint8_t& fracY, const ActiveMonster::EdgeFlags& edges) { return gameplayReplay_.updateTimedActorMotion(x, y, vx, vy, fracX, fracY, edges); }
+            uint8_t& fracX, uint8_t& fracY, const ActorEdges& edges) { return gameplayReplay_.updateTimedActorMotion(x, y, vx, vy, fracX, fracY, edges); }
 
     void updateBombs(uint64_t onlyOrder = 0) { return gameplayReplay_.updateBombs(onlyOrder); }
 

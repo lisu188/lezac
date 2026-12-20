@@ -44,7 +44,7 @@ inline std::vector<uint8_t> timedMotionProjection(GameplayReplay& game, auto& so
         const auto startY = offsetControls ? 87 : 80;
         const auto startFx = static_cast<uint8_t>(offsetControls ? 1 + row.originalCase % 255 : 0);
         const auto startFy = static_cast<uint8_t>(offsetControls ? 1 + (row.originalCase * 73 + 19) % 255 : 0);
-        const gameplay::ActiveMonster::EdgeFlags edges{
+        const gameplay::ActorEdges edges{
             input.edges[0] != 0, input.edges[1] != 0, input.edges[2] != 0, input.edges[3] != 0};
 
         // Same 2x2 origin at both Y values. Dying players read these four edges themselves.

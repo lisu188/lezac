@@ -889,6 +889,12 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   whole-game parity; `visual_claim=0` remains unchanged.
   The [native movement check](native_flyer_motion.md) also covers the five
   first updates and checks the RNG, player position and both map planes.
+  The [two-player Level 2 targeting cases](level2_flyer_switches.md)
+  cover pursuit of either player, a tie and the exact radius boundary.
+  Three [flyer outcome routes](level2_flyer_defeat.md) compare 1,720
+  frames and 3,440 DOSBox actor and damage boundaries through survival,
+  fatal conversion, fade and reward expiry. They do not establish direct
+  player contact or other kinds and levels.
 
 ## Guardrails
 

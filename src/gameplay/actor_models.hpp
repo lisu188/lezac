@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <variant>
 
 namespace lezac::gameplay {
 
@@ -441,7 +442,15 @@ struct BonusDropStep {
     TransientActor conversion;
 };
 
-inline uint8_t corpseTimerFromRemainingUpdates(int remaining, uint32_t tick) {
+inline constexpr uint8_t kInitialCorpseTimer = 25;
+
+// The physical countdown decrements on odd ticks only. At a completed
+// actor pass the next eligible update is tick + 1, including at wrap.
+[[nodiscard]] constexpr int corpseUpdatesAfter(uint8_t timer, uint32_t tick) noexcept {
+    return timer == 0 ? 0 : 2 * timer - static_cast<int>((tick + 1u) & 1u);
+}
+
+[[nodiscard]] constexpr uint8_t corpseTimerFromRemainingUpdates(int remaining, uint32_t tick) noexcept {
     return remaining <= 0 ? 0 : static_cast<uint8_t>((remaining + (tick & 1u)) / 2);
 }
 
@@ -452,26 +461,20 @@ inline bool advanceCorpseMotion(ActiveMonster& corpse, uint8_t& timer, uint32_t 
     corpse.y = static_cast<int16_t>(corpse.y);
     timer = static_cast<uint8_t>(timer - (tick & 1u));
     const bool expired = timer == 0 || timer == 0xff;
-    corpse.stateTimer = expired ? 0 : 2 * timer - static_cast<int>((tick + 1) & 1u);
+    corpse.stateTimer = expired ? 0 : corpseUpdatesAfter(timer, tick);
     return expired;
 }
 
-struct CorpseRewardConversion {
-    bool hasReward = false;
-    BonusDrop reward;
-    TransientActor fade;
-};
+using CorpseRewardConversion = std::variant<BonusDrop, TransientActor>;
 
 template <typename Hotspot>
 inline CorpseRewardConversion convertCorpseReward(const ActiveMonster& corpse, uint8_t roll, Hotspot hotspot) {
-    CorpseRewardConversion result;
     const int visualY = static_cast<int16_t>(corpse.y + corpse.hotspotY);
     if (roll >= 40) {
         constexpr std::array<uint8_t, 7> upperBounds{{65, 71, 78, 83, 89, 93, 100}};
         size_t index = 0;
         while (index + 1 < upperBounds.size() && roll > upperBounds[index]) ++index;
-        result.hasReward = true;
-        auto& reward = result.reward;
+        BonusDrop reward;
         reward.x = corpse.x;
         reward.y = visualY;
         reward.type = static_cast<BonusType>(index);
@@ -483,8 +486,9 @@ inline CorpseRewardConversion convertCorpseReward(const ActiveMonster& corpse, u
         reward.fracY = corpse.fracY;
         reward.animation = monsterAnimation(corpse);
         reward.animation.mode = 0;
+        return reward;
     } else {
-        auto& fade = result.fade;
+        TransientActor fade;
         fade.x = corpse.x;
         fade.y = visualY;
         fade.kind = 0;
@@ -496,8 +500,8 @@ inline CorpseRewardConversion convertCorpseReward(const ActiveMonster& corpse, u
         fade.animation = ActorAnimation::initialize(69, 79, 2, 1);
         fade.actorOrder = corpse.actorOrder;
         fade.animationBackup = corpse.animationBackup;
+        return fade;
     }
-    return result;
 }
 
 template <typename Motion, typename Random, typename Hotspot>
@@ -642,6 +646,13 @@ inline int bonusSpriteIndex(BonusType type) {
         case BonusType::BigDiamond: return 67;
     }
     return 61;
+}
+
+// Descriptor IDs in the original sprite table are one-based.
+[[nodiscard]] inline uint8_t corpseConversionSprite(const CorpseRewardConversion& conversion) {
+    if (const auto* reward = std::get_if<BonusDrop>(&conversion))
+        return static_cast<uint8_t>(bonusSpriteIndex(reward->type) + 1);
+    return static_cast<uint8_t>(std::get<TransientActor>(conversion).spriteIndex + 1);
 }
 
 }

@@ -7,6 +7,7 @@ import unittest
 
 import audit_explosion_capture as audit
 import audit_level2_blast_capture as pair
+import level2_flyer_defeat as defeat
 import level2_weapon_phases as weapons
 import natural_explosion_playback as blast
 from level1_fidelity import EvidenceError
@@ -14,17 +15,59 @@ from level1_fidelity import EvidenceError
 
 class PlaybackTests(unittest.TestCase):
     def test_two_player_recordings(self):
-        self.assertEqual(len(pair.CAPTURES), 5)
-        self.assertEqual(set(pair.CAPTURES.values()), weapons.RECORDINGS)
+        recordings = weapons.RECORDINGS | defeat.ROUTES.keys()
+        self.assertEqual(len(pair.CAPTURES), 8)
+        self.assertEqual(set(pair.CAPTURES.values()), recordings)
+        expected = weapons.EXPECTED | defeat.EXPECTED
         for key in ('boundary_actors', 'damage'):
-            self.assertEqual({name for name, hashes in weapons.EXPECTED.items() if key in hashes},
-                             weapons.RECORDINGS)
+            self.assertEqual({name for name, hashes in expected.items() if key in hashes}, recordings)
         for sha, name in pair.CAPTURES.items():
-            for digest in (sha, weapons.EXPECTED[name]['damage'], weapons.EXPECTED[name]['boundary_actors']):
+            for digest in (sha, expected[name]['damage'], expected[name]['boundary_actors']):
                 self.assertRegex(digest, r'^[0-9a-f]{64}$')
         # Reject unrecognized data before treating it as an archive.
         with self.assertRaisesRegex(EvidenceError, 'unknown original archive'):
             pair.audit(Path(__file__))
+
+    def test_defeated_flyer_timing(self):
+        actor = bytearray(38)
+        actor[2], actor[21] = 25, 2
+        actor[36:] = bytes([1, 1])
+        monster = dict(order=14, identity=[12, 2, 0, 0], position=[50, 60, 0],
+                       health=[0, 1, 50, 7, 1, 1, 42], motion=[0] * 4, ai=[0] * 4,
+                       animation=[40, 42, 39, 41, 2, 0, 1, 254])
+        for remaining in range(50, 0, -1):
+            monster['health'][2] = remaining
+            actor[2] = (remaining + 1) // 2
+            defeat.check_corpse(monster, actor, (50, 60), remaining, 'test')
+            # The other phase has the same raw counter but a different duration.
+            wrong = remaining + (1 if remaining % 2 else -1)
+            with self.subTest(remaining=remaining), self.assertRaises(EvidenceError):
+                defeat.check_corpse(monster, actor, (50, 60), wrong, 'test')
+
+    def test_reward_conversion(self):
+        raw = bytearray(1612)
+        raw[76:79] = bytes([19, 2, 100])
+        raw[76 + 21] = 2
+        reward = dict(order=14, x=0, y=0, state=[0] * 6 + [100, 0], animation=[0] * 7)
+        state = dict(monsters=[], rewards=[reward], transients=[], spawners=[[0, 1, 104]])
+
+        def replay(data, phase='after_nonplayers'):
+            defeat.observe('flyer-reward', 1198, phase, data, raw)
+
+        replay(state)
+        with self.assertRaises(EvidenceError):
+            replay(state, 'present')
+        for key in ('state', 'animation'):
+            for i in range(len(reward[key])):
+                changed = copy.deepcopy(state)
+                changed['rewards'][0][key][i] += 1
+                with self.subTest(key=key, field=i), self.assertRaises(EvidenceError):
+                    replay(changed)
+        for key in ('x', 'y', 'order'):
+            with self.subTest(key=key), self.assertRaises(EvidenceError):
+                replay(dict(state, rewards=[dict(reward, **{key: reward[key] + 1})]))
+        with self.assertRaises(EvidenceError):
+            replay(dict(state, spawners=[[0, 0, 104]]))
 
     def test_capture_pairing(self):
         self.assertEqual(len(audit.CAPTURES), 5)

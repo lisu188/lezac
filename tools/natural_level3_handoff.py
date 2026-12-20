@@ -118,10 +118,10 @@ def native_projection(state, dac, atlas, actors=True):
     return result
 
 
-def cpp_projection(state, expected):
+def cpp_projection(state, expected, *, phase):
     result = dict(mapped=campaign.cpp_boundary(state), lifecycle=returned.cpp_lifecycle(state))
     if 'monsters' in expected:
-        result.update(monsters=projection.cpp_monsters(state, PROFILES[state['level']]),
+        result.update(monsters=projection.cpp_monsters(state, PROFILES[state['level']], phase=phase),
                       markers=projection.cpp_markers(state))
     if 'terrain' in expected:
         result['terrain'] = projection.cpp_terrain(state)
@@ -320,7 +320,8 @@ def fixture(root=FIXTURE):
 
 def check_cpp(state, expected):
     fidelity.validate_state(state)
-    difference = fidelity.first_difference(expected['projection'], cpp_projection(state, expected['projection']))
+    actual = cpp_projection(state, expected['projection'], phase=expected['phase'])
+    difference = fidelity.first_difference(expected['projection'], actual)
     require(difference is None, 'handoff C++ projection differs: ' + str(difference))
     section = expected['section']
     if section == 'gate' and expected['phase'] == 'post_update':

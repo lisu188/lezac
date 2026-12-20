@@ -227,7 +227,8 @@ class OutsideColumnTests(unittest.TestCase):
                     row = dict(kind='checkpoint', seq=len(trace) - 1, tick=tick, phase=phase,
                                time_ms=(tick - 1) * step // 1000, events=[], state=state)
                     if phase in ('present', 'post_update'):
-                        projection = recovered.support.recovered.cpp_projection(state, self.rows[-2]['projection'])
+                        projection = recovered.support.recovered.cpp_projection(
+                            state, self.rows[-2]['projection'], phase=phase)
                         expected.append(dict(section='level4', index=tick, phase=phase, projection=projection,
                             rgb_sha256=hashlib.sha256(pixels).hexdigest() if phase == 'present' else None))
                     if phase == 'present':

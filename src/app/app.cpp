@@ -29767,9 +29767,8 @@ void initSdl() {
 
     // One call is one governed tick: animation advances before input and
     // motion integrates in 8.8 fixed point, independent of wall-clock dt.
-    void updatePlayer(Player& player, PlayerControls controls, uint8_t spriteBase) {
-        gameplayReplay_.updatePlayer(player, controls, spriteBase);
-    }
+    void updatePlayer(Player& player, PlayerControls controls,
+                      uint8_t spriteBase) { return gameplayReplay_.updatePlayer(player, controls, spriteBase); }
 
     void applyPlayerTerrainDamage(Player& player, int& energy) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy); }
     void applyPlayerTerrainDamage(Player& player, int& energy, uint16_t origin) { return gameplayReplay_.applyPlayerTerrainDamage(player, energy, origin); }

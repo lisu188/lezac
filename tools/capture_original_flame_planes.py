@@ -46,6 +46,37 @@ CASES = (
 )
 
 
+def flagged_chains():
+    # Three live slots: an older duplicate or a wrong tag must not win.
+    # Step, lifetime, selected index, flame mass, incoming X/Y and collapse weight.
+    directions = (
+        ('left', -1, 0, 3, 0, 1, -127, 13, 2),
+        ('right', 1, 0, 3, 1, 3, -40, 13, 11),
+        ('diagonal', 1, 1, 2, 2, 221, 127, 100, 254),
+        ('expire', 0, -1, 1, 1, 9, 0, -27, 8),
+    )
+    for word in (0x8000, 0x8001, 0xbfff, 0xc000, 0xc001, 0xffff,
+                 0x8066, 0xbf66, 0xc066, 0xff66):
+        shared = (word & 0xff) == 0x66
+        target = 63536 if shared else 62
+        for direction, dx, dy, timer, selected, mass, vx, vy, weight in directions:
+            # At 63536 the chain stamp also changes the low byte of the word.
+            records = bytearray()
+            for index in range(3):
+                if shared:
+                    tag = (word | 0xff) if index == selected else word
+                else:
+                    tag = word if index <= selected else word ^ 3
+                x, y, w = (vx, vy, weight) if index == selected else (31 - index, 19 + index, 2 + index)
+                if word >= 0xc000:
+                    records += struct.pack('<HH4b3B', target, tag, x, y, -31, 47, 3, 102, 7)
+                else:
+                    offset = 2 * target & 65535
+                    records += struct.pack('<3H4bH3B', offset, offset, tag, x, y, -31, 47, 731, 7, 9, w)
+            cell = target - dx - 60 * dy
+            yield (f'chain_{word:04x}_{direction}', cell, dx, dy, 0x66, word, timer), mass, bytes(records)
+
+
 def digest(raw):
     result = 0xcbf29ce484222325
     for value in raw:
@@ -53,7 +84,7 @@ def digest(raw):
     return f'{result:016x}'
 
 
-def run(raw, case):
+def run(raw, case, mass=1, bank=b''):
     original = OriginalUpdater(raw)
     name, cell, dx, dy, tile, word, timer, *extra = case
     glyph, origin = (extra + [0x75, 0x75])[:2]
@@ -67,7 +98,14 @@ def run(raw, case):
     cpu.mem_write(DATA + 0xc1e0, struct.pack('<HH', 0, TILES >> 4))
     cpu.mem_write(DATA + 0xc1fe, struct.pack('<H', TILES >> 4))
     cpu.mem_write(DATA + 0xc204, struct.pack('<H', 60))
-    cpu.mem_write(DATA + 0x78d6, bytes([1]))
+    cpu.mem_write(DATA + 0x78d6, bytes([mass]))
+    if bank:
+        fragment = word >= 0xc000
+        if tile != 0x66 or word < 0x8000 or len(bank) != 3 * (11 if fragment else 15):
+            raise ValueError('Invalid flagged chain setup')
+        counts = (202, 0) if fragment else (199, 3)
+        cpu.mem_write(DATA + 0x207e, struct.pack('<HH', *counts))
+        cpu.mem_write(DATA + (0x2093 + 11 * 200 if fragment else 0x6620), bank)
     cpu.mem_write(TILES, bytes(WORDS - TILES + 65536))
     target = (cell + dx + 60 * dy) & 65535
     cpu.mem_write(TILES + cell, bytes([origin]))
@@ -88,7 +126,10 @@ def run(raw, case):
         raise ValueError('Original code changed')
     flames, = struct.unpack('<H', cpu.mem_read(DATA + 0x2076, 2))
     debris, collapses = struct.unpack('<HH', cpu.mem_read(DATA + 0x207e, 4))
-    if flames > 9 or not 199 <= debris <= 200 or collapses > 1:
+    if bank:
+        if (debris, collapses) != counts or flames != (8 if timer == 1 else 9):
+            raise ValueError('Unexpected flagged chain slot count')
+    elif flames > 9 or not 199 <= debris <= 200 or collapses > 1:
         raise ValueError('Unexpected physical slot count')
     planes = cpu.mem_read(TILES, 65536) + cpu.mem_read(WORDS, 65536)
     slots = bytearray(struct.pack('<3H', flames, debris - 199, collapses))
@@ -98,8 +139,12 @@ def run(raw, case):
         slots += cpu.mem_read(DATA + 0x78d6 + index, 1)
     slots += cpu.mem_read(DATA + 0x2093 + 11 * 200, 11 * (debris - 199))
     slots += cpu.mem_read(DATA + 0x6620, 15 * collapses)
-    return (f'{name} {cell} {dx} {dy} {tile} {word} {timer} {glyph} {origin} '
-            f'{digest(planes)} {digest(slots)}')
+    row = (f'{name} {cell} {dx} {dy} {tile} {word} {timer} {glyph} {origin} '
+           f'{digest(planes)} {digest(slots)}')
+    if bank:
+        cursor, = struct.unpack('<H', cpu.mem_read(DATA + 0x2074, 2))
+        row += f' {mass} {cursor} ' + bank.hex(' ')
+    return row
 
 
 def main():
@@ -109,6 +154,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     raw = (root / 'LEZAC.EXE').read_bytes()
     rows = [run(raw, case) for case in CASES]
+    rows.extend(run(raw, case, mass, bank) for case, mass, bank in flagged_chains())
     if args.verify:
         fixture = root / 'tests/gameplay/flame_planes_original.txt'
         if fixture.read_text(encoding='ascii').splitlines() != rows:

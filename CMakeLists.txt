@@ -272,7 +272,7 @@ if(BUILD_TESTING)
         PASS_REGULAR_EXPRESSION "hud_palette_tail=ok cases=2304 natural_gameplay=0")
     add_test(NAME flame_physical_planes_original COMMAND lezac_gameplay_api_test --flame-planes)
     set_tests_properties(flame_physical_planes_original PROPERTIES
-        PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=32 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "flame_physical_planes=ok cases=72 flagged_chains=40 natural_gameplay=0")
     set_tests_properties(gameplay_owned_fixture_api flame_physical_planes_original PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_test(NAME gameplay_live_no_fixture_bridge COMMAND lezac_cpp --debug-gameplay-live-ownership

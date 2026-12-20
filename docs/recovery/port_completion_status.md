@@ -761,8 +761,11 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   during and after slot reuse without masking startup bytes. Five
   [two-player Level 2 recordings](level2_weapon_phases.md#two-player-blast-recordings)
   also match 1,498 RGB frames and 2,996 actor and damage storage samples,
-  including simultaneous and staggered expiry and reentry. Other routes,
-  chain reactions and writes between samples remain unverified.
+  including simultaneous and staggered expiry and reentry. In a separate
+  [controlled flame pass](flame_physical_planes.md#chains-on-damaged-tiles),
+  40 flagged chains check the map, live damage slots and shared cursor,
+  including 16 cases where the tile aliases its own word. Natural chain
+  reactions on these targets and writes between samples remain unverified.
   The [natural fragment
   comparison](natural_fragment_playback.md) checks 5,322 visits including
   four same-tick restarts, two fragile terminals and eight ordinary removals.

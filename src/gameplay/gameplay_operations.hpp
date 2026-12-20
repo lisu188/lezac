@@ -440,6 +440,9 @@ protected:
     lezac::rendering::MenuView menuRenderView() const;
 
 private:
+    void clearFlameGlyph(uint16_t cell);
+    [[nodiscard]] uint16_t moveFlameOrTriggerChain(size_t index, uint16_t target);
+
     // Borrow one player's state for the duration of a prepass. Never snapshot
     // the fire keys: resuming the first player can consume the second key.
     struct ReentrySlot {

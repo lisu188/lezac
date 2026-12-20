@@ -9,6 +9,7 @@ import zipfile
 from campaign_actor_backing import original_backing
 from level1_fidelity import require, strict_json
 from level1_original import decode_frame
+import level2_flyer_contacts as contacts
 import level2_flyer_defeat as defeat
 import level2_reentry as reentry
 import level2_restart_return as resume
@@ -23,6 +24,7 @@ DOSBOX = '9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b'
 OBSERVER = 'de1a9573836df2455fea1702303f2eaecef1bf7d330ae76686c86159042f5bb8'
 DEFEAT_OBSERVER = '639f451fa24da7a578b108fb111821a68579dbd815eada13771ff9b5f9190e40'
 REENTRY_OBSERVER = '3f259576f3c939773bfe68c1a22d6db4d70cd63c6a0c794ef527fe019515973a'
+CONTACT_OBSERVER = '2acd95771cc591c29ecb93d4e8e81b88be1696536c4b44d682f0812f148e48a3'
 SHARED_OBSERVER = '591011b5a4fa906d78a106a4d9b58449f7e303dec78dba6c9a5bdf14fcc364ea'
 WAIT_OBSERVER = 'df4697ea9b0f47abae5b9dbe2cc57c82de047e755a30f48ac036014157c979cf'
 RESUME_OBSERVER = '2b464833efa758f7ffa51e88c6068221d7567cf0aa58aaba8930482234b9e067'
@@ -48,6 +50,10 @@ CAPTURES = {
     '2f35a612da688985f7081c42e388fa5d773f32c2ee477c228771a35c6fc7dc3a': 'last-both',
     'ebac8729c4c3ee5cc55f70c70323193dc03d02ede71084c72f7ed86df2ada7ff': 'last-wait',
     '7f187c02b67febab404b9698de6f3b8204d8f6d991a72962c8ee9c560de25af6': 'timeout-return',
+    'f82d8c68be7b31a58f29cef9c0d14ad74866ab9d57f6f3b8146d1fb6a39ccab4': 'flyer-threshold',
+    '6c8fd9c3abff052332d5ebe70dfb16c98bd105d1bef8aabc745dc9ab68d06b1b': 'flyer-pair',
+    '0a389eca2c82fb1b08f8e78f84b5fb7c44c1c0b6f85ef67d43da867c58637eed': 'flyer-first',
+    '920f9595bad1a47125941d5373ce634d9ff5dffcc6c50899328bfb901cf50969': 'flyer-second',
 }
 
 
@@ -81,6 +87,8 @@ def check_recording(archive, name):
         suite, observer = shared, WAIT_OBSERVER if caption else SHARED_OBSERVER
     elif name in reentry.ROUTES:
         suite, observer = reentry, REENTRY_OBSERVER
+    elif name in contacts.ROUTES:
+        suite, observer = contacts, CONTACT_OBSERVER
     elif name in defeat.ROUTES:
         suite, observer = defeat, DEFEAT_OBSERVER
     else:
@@ -115,6 +123,7 @@ def check_recording(archive, name):
     frames = hashlib.sha256()
     actors = hashlib.sha256()
     damage = hashlib.sha256()
+    player_contacts = hashlib.sha256()
     terrain = hashlib.sha256()
     decisions = hashlib.sha256()
     previous = bytes(192000)
@@ -154,10 +163,19 @@ def check_recording(archive, name):
                 require(hashlib.sha256(physical).hexdigest() == resume.FIRST_POST_ACTORS,
                         'wrong original first resumed actor bytes')
             actors.update(physical)
+            if suite is contacts:
+                updated = tick - int(phase == 'rendered')
+                latches = data[0x79ae:0x79b0]
+                reward = name == 'flyer-pair' and updated == 1237
+                require(latches == (bytes([4, 4]) if reward else bytes(2)),
+                        f'{name} {tick} {phase}: original pickup latches differ')
+                player_contacts.update(data[0x79e8:0x79ea] + latches)
             for start, end in ((0x2076, 0x2078), (0x207e, 0x2082), *BANKS):
                 damage.update(data[start:end])
     for key, result in [('rgb', frames), ('boundary_actors', actors), ('damage', damage)]:
         require(result.hexdigest() == ref[key], f'{name}: original {key} digest differs')
+    if suite is contacts:
+        require(player_contacts.hexdigest() == ref['boundary_contacts'], f'{name}: original contact digest differs')
     if resumed:
         require(terrain.hexdigest() == ref['terrain'] and decisions.hexdigest() == ref['decisions'],
                 'original restart terrain or decisions differ')

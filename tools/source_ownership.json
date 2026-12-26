@@ -189,6 +189,7 @@
         "src/gameplay/flame_pattern.hpp",
         "src/gameplay/jolly_cloud_rain.hpp",
         "src/gameplay/actor_object.hpp",
+        "src/gameplay/monster_spawn_parameters.hpp",
         "src/gameplay/monster_spawners.hpp",
         "src/gameplay/player_start.hpp",
         "src/gameplay/retained_record_queue.hpp",

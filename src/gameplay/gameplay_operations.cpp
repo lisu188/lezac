@@ -3,6 +3,7 @@
 #include "gameplay/actor_edges.hpp"
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
+#include "gameplay/monster_spawn_parameters.hpp"
 
 #include <stdexcept>
 #include <variant>
@@ -1895,11 +1896,14 @@ void GameplayOperations::updateMonsterSpawners() {
             if (!monster.actorOrder) continue;
             spawnerStorage_.consume(source);
             state = MonsterSpawnerStorage::counters(row);
-            monster.ai0 = randomRangeValue(spawner.param0Base, spawner.param0Range);
-            monster.ai1 = randomRangeValue(spawner.param1Base, spawner.param1Range);
-            monster.ai2 = randomRangeValue(spawner.param2Base, spawner.param2Range);
-            monster.hp = 1 + static_cast<uint8_t>(randomRangeValue(spawner.randomBase, spawner.randomRange));
-            actorSlots_.initializeSpawnedMonster(monster.actorOrder, monster, static_cast<uint8_t>(i + 1));
+            core::TurboRandom random(randomSeed_);
+            const auto parameters = MonsterSpawnParameters::draw(spawner, random);
+            randomSeed_ = random.seed();
+            monster.ai0 = parameters.ai0;
+            monster.ai1 = parameters.ai1;
+            monster.ai2 = parameters.ai2;
+            monster.hp = parameters.hp;
+            actorSlots_.initializeSpawnedMonster(monster.actorOrder, monster, source);
             monster.animationBackup = actorSlots_.animationBackup(monster.actorOrder);
             monsters_.push_back(monster);
         }

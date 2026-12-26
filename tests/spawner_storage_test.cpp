@@ -1,3 +1,4 @@
+#include "gameplay/monster_spawn_parameters.hpp"
 #include "gameplay/monster_spawners.hpp"
 #include "resources/levels.hpp"
 
@@ -10,8 +11,48 @@ void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+void checkSpawnParameters() {
+    using Parameters = lezac::gameplay::MonsterSpawnParameters;
+    using Row = lezac::resources::MonsterSpawner;
+    using lezac::core::TurboRandom;
+
+    // Level 5, tick 12526. The original creates all three actors before
+    // steering. These seeds stop at 1000:7BC6, not at the end of the tick.
+    TurboRandom random{0x441c1592};
+    const Row walker{
+        .param0Base = 240, .param0Range = 61, .param1Range = 1, .param2Range = 1,
+        .randomBase = 5, .randomRange = 2,
+    };
+    Row flyer{
+        .param0Base = 10, .param0Range = 8, .param1Base = 240, .param1Range = 261,
+        .param2Base = 60, .param2Range = 51, .randomBase = 2, .randomRange = 3,
+    };
+    require(Parameters::draw(walker, random) == Parameters{260, 0, 0, 7} &&
+            random.seed() == 0xa785a20e, "walker spawn differs");
+    require(Parameters::draw(flyer, random) == Parameters{13, 240, 63, 3} &&
+            random.seed() == 0x62d65cca, "first flyer spawn differs");
+    flyer.param0Range = 6;
+    require(Parameters::draw(flyer, random) == Parameters{11, 457, 86, 4} &&
+            random.seed() == 0x3d6301c6, "second flyer spawn differs");
+
+    // Controlled original routine inputs, not additional campaign events.
+    const Row fixed{.param0Base = 65535, .param1Base = 65534, .randomBase = 255};
+    random.setSeed(0x12345678);
+    require(Parameters::draw(fixed, random) == Parameters{65535, 65534, 0, 256} &&
+            random.seed() == 0xf25cf394, "zero span dropped a draw or truncated health");
+
+    const Row wrapping{
+        .param0Base = 65535, .param0Range = 65535, .param1Base = 65534, .param1Range = 257,
+        .param2Base = 65535, .param2Range = 128, .randomBase = 255, .randomRange = 255,
+    };
+    random.setSeed(0x77777777);
+    require(Parameters::draw(wrapping, random) == Parameters{25253, 67, 39, 211} &&
+            random.seed() == 0xc50eb223, "spawn field widths differ");
+}
+
 int main() {
     try {
+        checkSpawnParameters();
         Storage::State initial{};
         for (size_t source = 0; source < initial.size(); ++source)
             for (size_t byte = 0; byte < initial[source].size(); ++byte)

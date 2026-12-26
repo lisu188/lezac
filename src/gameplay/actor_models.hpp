@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameplay/actor_edges.hpp"
+#include "gameplay/bonus_profile.hpp"
 
 #include <array>
 #include <cstddef>
@@ -407,16 +408,6 @@ inline constexpr std::array<int, 2> monsterFacingFrameRange(const ActiveMonster&
     return monsterAnimationSetRange(selector);
 }
 
-enum class BonusType : uint8_t {
-    Present,
-    FirstAid,
-    HotDog,
-    JollyCloud,
-    YellowBombBox,
-    GreenBombBox,
-    BigDiamond,
-};
-
 struct BonusDrop {
     float x = 0.0f;
     float y = 0.0f;
@@ -468,15 +459,12 @@ using CorpseRewardConversion = std::variant<BonusDrop, TransientActor>;
 template <typename Hotspot>
 inline CorpseRewardConversion convertCorpseReward(const ActiveMonster& corpse, uint8_t roll, Hotspot hotspot) {
     const int visualY = static_cast<int16_t>(corpse.y + corpse.hotspotY);
-    if (roll >= 40) {
-        constexpr std::array<uint8_t, 7> upperBounds{{65, 71, 78, 83, 89, 93, 100}};
-        size_t index = 0;
-        while (index + 1 < upperBounds.size() && roll > upperBounds[index]) ++index;
+    if (const auto profile = corpseRewardProfile(roll)) {
         BonusDrop reward;
-        reward.x = corpse.x;
-        reward.y = visualY;
-        reward.type = static_cast<BonusType>(index);
-        reward.hotspotY = hotspot(static_cast<uint8_t>(62 + index));
+        reward.x = static_cast<float>(corpse.x);
+        reward.y = static_cast<float>(visualY);
+        reward.type = profile->type;
+        reward.hotspotY = hotspot(profile->sprite);
         reward.actorOrder = corpse.actorOrder;
         reward.vx8 = corpse.vx8;
         reward.vy8 = static_cast<int16_t>(corpse.vy8 - 200);
@@ -521,7 +509,6 @@ inline BonusDropStep advanceBonusDrop(BonusDrop& drop, const ActorAnimation& bac
         }
     }
     if (collected) {
-        constexpr std::array<uint8_t, 7> scoreSprites{{88, 86, 87, 88, 89, 86, 90}};
         auto& marker = result.conversion;
         marker.x = x;
         marker.vy8 = markerVelocity;
@@ -531,7 +518,7 @@ inline BonusDropStep advanceBonusDrop(BonusDrop& drop, const ActorAnimation& bac
         motion(marker.x, y, marker.vx8, marker.vy8, marker.fracX, marker.fracY);
         marker.kind = 0x0b;
         marker.timer = static_cast<uint8_t>(26 - (tick & 1u));
-        marker.spriteIndex = scoreSprites.at(static_cast<size_t>(drop.type)) - 1;
+        marker.spriteIndex = kBonusProfiles.at(std::to_underlying(drop.type)).scoreSprite - 1;
         marker.hotspotY = hotspot(marker.spriteIndex);
         marker.y = static_cast<int16_t>(y + static_cast<int8_t>(marker.hotspotY));
         marker.actorOrder = drop.actorOrder;
@@ -625,19 +612,6 @@ inline BombProfile bombProfile(BombType type) {
         case BombType::Super: return {0x10, 60, 400};
     }
     return {0x0d, 57, 40};
-}
-
-inline int bonusSpriteIndex(BonusType type) {
-    switch (type) {
-        case BonusType::Present: return 61;
-        case BonusType::FirstAid: return 62;
-        case BonusType::HotDog: return 63;
-        case BonusType::JollyCloud: return 64;
-        case BonusType::YellowBombBox: return 65;
-        case BonusType::GreenBombBox: return 66;
-        case BonusType::BigDiamond: return 67;
-    }
-    return 61;
 }
 
 // Descriptor IDs in the original sprite table are one-based.

@@ -177,6 +177,7 @@
         "src/gameplay/gran_group.hpp",
         "src/gameplay/actor_slots.hpp",
         "src/gameplay/actor_terrain.hpp",
+        "src/gameplay/bonus_profile.hpp",
         "src/gameplay/boss_head_contact.hpp",
         "src/gameplay/boss_motion_link.hpp",
         "src/gameplay/collapse_rectangle.hpp",

@@ -1,8 +1,11 @@
 #include "diagnostics/corpse_storage_fixture.hpp"
 #include "core/fixed_point.hpp"
 #include "core/random.hpp"
+#include "gameplay/bonus_profile.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <variant>
@@ -10,6 +13,34 @@
 
 using namespace lezac::gameplay;
 namespace fixture = lezac::diagnostics::corpse_storage;
+
+// Independent interval starts, not a second copy of the inclusive upper bounds.
+static_assert([] {
+    constexpr std::array starts{40, 66, 72, 79, 84, 90, 94};
+    constexpr std::array scoreMarkers{88, 86, 87, 88, 89, 86, 90};
+    static_assert(kBonusProfiles.size() == starts.size());
+    for (int roll = 0; roll < 100; ++roll) {
+        const auto result = corpseRewardProfile(static_cast<uint8_t>(roll));
+        if (roll < starts.front()) {
+            if (result) return false;
+            continue;
+        }
+        const auto index = std::ranges::count_if(starts, [roll](int first) { return roll >= first; }) - 1;
+        if (!result || result->type != static_cast<BonusType>(index) ||
+            result->sprite != 62 + index || bonusSpriteIndex(result->type) != 61 + index ||
+            result->scoreSprite != scoreMarkers.at(static_cast<size_t>(index))) return false;
+    }
+    return true;
+}());
+
+// Only the C++ helper accepts inputs beyond Random(100).
+static_assert([] {
+    for (int roll = 100; roll <= 255; ++roll) {
+        const auto result = corpseRewardProfile(static_cast<uint8_t>(roll));
+        if (!result || result->type != BonusType::BigDiamond) return false;
+    }
+    return bonusSpriteIndex(static_cast<BonusType>(255)) == 61;
+}());
 
 struct ProbeActor {
     enum class Kind { Corpse, Reward, Effect } kind = Kind::Effect;

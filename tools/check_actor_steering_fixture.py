@@ -1,10 +1,10 @@
 """Authenticate the frozen steering projection and exact producer inputs."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/actor_steering'
@@ -30,18 +30,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
         manifest['trace_storage']=='register-delta-v1' and manifest['later_state_injected'] is False and
         manifest['real_near_return_executed'] is True and manifest['real_far_return_executed'] is True and
         manifest['production_app_comparison'] is False,'Steering proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed steering projection differs')
     size=manifest['projection_bytes'];require(0<size<=192*1024*1024,'Steering projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(size+1)
-    require(len(decoded)==size and sha(decoded)==manifest['projection_sha256'],'Decoded steering projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 1765540,
+        'fe72e0c9ce6c15164bee7047214ccb1a5a708ae73b05f80cc8501c03bb59000f')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=path.resolve() and not

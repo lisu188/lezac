@@ -41,7 +41,11 @@ def check(root, out, git):
             continue
         manifest = directory / "manifest.json"
         manifests.append(manifest)
-        stream = directory / "oracle.bin.gz" if (root / directory / "oracle.bin.gz").exists() else directory / "oracle.bin"
+        streams = [directory / filename for filename in ("oracle.bin.xz", "oracle.bin.gz", "oracle.bin")
+                   if (root / directory / filename).is_file()]
+        if len(streams) != 1:
+            raise ValueError(f"Expected exactly one frozen stream in {directory}")
+        stream = streams[0]
         paths.extend((manifest, stream))
         paths.extend(path.relative_to(root) for path in sorted(
             (root / directory).glob("*.bin")) if path.relative_to(root) != stream)

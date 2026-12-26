@@ -9283,6 +9283,10 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level5_actor_contacts.py)
         set_tests_properties(level5_actor_contacts PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60 LABELS "level5;original;fixture-guard")
+        add_test(NAME level5_timed_motion
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level5_timed_motion.py)
+        set_tests_properties(level5_timed_motion PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60 LABELS "level5;original;fixture-guard")
         add_test(NAME level5_flyer_motion
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_level5_flyer_motion.py)
         set_tests_properties(level5_flyer_motion PROPERTIES

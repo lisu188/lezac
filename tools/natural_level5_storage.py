@@ -9,6 +9,7 @@ import campaign_actor_backing as backing
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, sha256, validate_state
 import level5_flyer_motion as flight
+from level5_timed_motion import TimedActors
 import natural_level5_entry as entry
 import natural_level6_entry as gate
 from natural_campaign_clear import campaign_rows
@@ -104,7 +105,9 @@ def player_bytes(state, flags):
 
 
 def compare(case):
-    effects = CampaignEffects((entry.ROOT / 'BOMOMIMK.SPR').read_bytes(), FIRST, FIRST - 2423)
+    sprites = (entry.ROOT / 'BOMOMIMK.SPR').read_bytes()
+    effects = CampaignEffects(sprites, FIRST, FIRST - 2423)
+    timed = TimedActors(sprites)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     motion = flight.Flight(flight.EXIT)
     hashes['flight'] = motion.digest
@@ -127,11 +130,13 @@ def compare(case):
         frame = dict(frame=state['logic_tick'], rng=state['random_seed'], xy=visual_xy(state['players'][0]),
                      tiles=hashlib.sha256(tiles).hexdigest())
         motion.observe(state, dict(tick=tick, phase=phase, projection=frame))
+        timed.observe(tick, phase, raw, tiles, frame)
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 5 {name} differs from DOS')
     totals = effects.finish(DOS['damage'], **COUNTS)
     return dict(status='match', first=FIRST, last=LAST, frames=LAST - FIRST + 1,
-                join=JOIN, effects=totals, digests=DOS, motion=motion.report(), original_fidelity_claim=False)
+                join=JOIN, effects=totals, digests=DOS, motion=motion.report(), timed=timed.report(),
+                original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

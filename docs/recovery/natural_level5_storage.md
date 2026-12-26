@@ -69,6 +69,48 @@ relocation at 71EE). Undoing all 468 MZ relocations reproduced the
 52,384-byte original. This verifies the mapping, not runtime coverage of
 every branch in those ranges.
 
+## Timers and slot reuse
+
+The DOS-only audit and App comparison each run `level5_timed_motion.py`
+over the same 3,500 ticks. In addition to the complete storage hashes,
+the check predicts each timed record and its visual from the preceding
+presentation. It follows the changing loop bound, including fragments
+that move on their creation tick. Slot indices below exclude both players.
+
+- Seven small and five medium throws give 275 and 298 motion updates.
+  Small bombs use four single-cell probes. At 14865 the small bomb near
+  column 108 reflects from +1623 to -811. At 13922 a medium bomb inherits
+  +1212 from the player's incoming +808 before the player reflects to
+  -404. The throw check uses the recorded player motion and terrain;
+  it does not reconstruct the player's inputs.
+- Four corpses make 196 updates. Rolls 35, 94, 71 and 15 at ticks 13414,
+  14398, 14466 and 14598 yield no drop, big diamond, first aid and no
+  drop respectively. The two rewards last 200 updates each. The diamond
+  expires on the same tick as the last corpse, the first aid at 14666.
+- Earlier far turns account for ten random words before bursts. For a
+  corpse, two further draws select the reward and sound before velocity
+  draws. All 37 fragments come from the ordered prefix, not a search for
+  matching values. No spawner runs successfully on a burst tick here.
+- The 3,933 behavior-5 visits include 37 first moves, 935 sprite
+  advances, 37 direction reversals and 174 removals. Animation advances
+  replace only the pixel offset. Removal shifts 181 surviving effects
+  and eight timed actors to lower slots during their updates.
+- At 14398 and 15496 two particles are appended before two older
+  effects retire. Both inactive copies of the final particle retain
+  timer 15, zero fractions and descriptor 13. The live particle already
+  has timer 14 and descriptor 70. All 86,604 inactive record/visual
+  pairs across this window are checked, including the four copies.
+
+REA 6.8.0 with Ghidra 12.1.4 in WSL checked 273 instructions (802 bytes)
+across half-open `1000:2F9F..30A3`, `65DA..6715` and `6BD5..6CB8` for
+construction, terrain and placement. Another 204 instructions (594
+bytes) cover `3358..346B`, `6053..615A` and `65A2..65DA` for removal,
+animation and expiry. Each window matched the loaded bytes and the
+unrelocated file. This is route-specific: no large or Super throw,
+other reward type, full-pool allocation failure, arbitrary overlapping
+burst or two-player path is established here. New score and stationary
+markers are checked for record format, not a prediction of their cause.
+
 ## The portal is not a launch pad
 
 At 15309 post-update a stationary kind-11 behavior-5 marker appears at
@@ -91,7 +133,7 @@ See also [controlled marker writeback](marker_storage_writeback_2026-10-09.md).
 ## Recheck
 
 ```sh
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^(natural_level5_storage_(guard|original)|level5_actor_contacts)$'
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^(natural_level5_storage_(guard|original)|level5_actor_contacts|level5_timed_motion)$'
 python3 -S -B tools/audit_level5_storage.py "$PRIVATE_DOS_CAPTURE"
 ```
 

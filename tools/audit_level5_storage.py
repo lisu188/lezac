@@ -11,6 +11,7 @@ from bomb_state_projection import native_bombs
 from campaign_actor_backing import original_backing, PHASES
 from level1_fidelity import require, safe_file, sha256, strict_json
 import level5_flyer_motion as flight
+from level5_timed_motion import TimedActors
 import natural_level5_storage as storage
 from original_capture_contract import read_canonical_assets
 
@@ -77,6 +78,7 @@ def audit(path):
     meta = capture(path)
     hashes = {name: hashlib.sha256() for name in storage.DOS}
     motion = flight.Flight(flight.EXIT)
+    timed = TimedActors((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
     hashes['flight'] = motion.digest
     images = hashlib.sha256()
     counts = Counter()
@@ -86,13 +88,15 @@ def audit(path):
             hashes['rgb'].update(rgb)
             images.update(hashlib.sha256(rgb).digest())
         hashes['planes'].update(planes)
-        hashes['backing'].update(original_backing(ds))
+        raw = original_backing(ds)
+        hashes['backing'].update(raw)
         hashes['player'].update(ds[0x78c2:0x78c4] + ds[0x1afe:0x1b02] + ds[0xc21e:0xc222] +
                                 ds[0x1b8e:0x1b96] + ds[0x1bac:0x1bad] + ds[0x785a:0x785e] +
                                 ds[0x2088:0x208a] + ds[0x78c8:0x78ca] + ds[0x1b6c:0x1b76] + ds[0x79c5:0x79c7])
         frame = dict(frame=tick - 2423, rng=struct.unpack_from('<I', ds, 0x1afe)[0],
                      xy=list(struct.unpack_from('<hh', ds, 0xc21e)))
         motion.observe_original(tick, phase, frame, ds, planes[:6820])
+        timed.observe(tick, phase, raw, planes[:6820], frame)
         bounds = ds[0x2076:0x2078] + ds[0x207e:0x2082]
         flames, last, collapse = struct.unpack('<HHH', bounds)
         require(flames <= 198 and 199 <= last < 828 and collapse <= 250 and ds[0x4427:0x4432] == bytes(11),
@@ -109,7 +113,8 @@ def audit(path):
     calculated = {name: digest.hexdigest() for name, digest in hashes.items()}
     for name, value in calculated.items():
         require(value == storage.DOS[name], f'original {name} differs: {value}')
-    return dict(status='verified', frames=meta['frames'], digests=calculated, effects=counts, motion=motion.report())
+    return dict(status='verified', frames=meta['frames'], digests=calculated, effects=counts,
+                motion=motion.report(), timed=timed.report())
 
 
 if __name__ == '__main__':

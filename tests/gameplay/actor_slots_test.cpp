@@ -91,9 +91,68 @@ void playerHealth() {
     require(slots.retire(1) && slots.state().actors[0][36] == 41, "nonplayer retirement changed reserved player health");
 }
 
+void actorWriteback() {
+    ActorSlots slots;
+    ActorStorage::State expected;
+    expected.count = 2;
+    expected.visualCount = 4;
+    expected.actors[0][1] = 1;
+    auto& actor = expected.actors[1];
+    actor.fill(0xa5);
+    actor[1] = 3;
+    expected.actors[2].fill(0x5a);
+    expected.actors[2][1] = 2;
+    auto& image = expected.visuals[3];
+    image = {0, 0, 0, 0, 2, 5, 0xaa, 0xbb};
+    expected.links[0][15] = 1;
+    expected.links[1].fill(0xcc);
+    slots.restoreForFixture(expected, {0, 17, 91});
+
+    lezac::gameplay::TransientActor effect;
+    effect.kind = 11;
+    effect.timer = 14;
+    effect.x = -257;
+    effect.y = 0x4567;
+    effect.vx8 = -32768;
+    effect.vy8 = 32767;
+    effect.fracX = 0x14;
+    effect.fracY = 0xed;
+    effect.hotspotY = 11;
+    effect.animation = {78, 69, 79, 0, 2, 2, -1};
+    const ActorSlots::Descriptor sprite{16, 16, 0x35, 0xa7};
+    slots.writeTransient(17, effect, false, sprite);
+    actor[0] = 11;
+    actor[2] = 14;
+    const std::array<uint8_t, 8> motion{0, 0x80, 0xff, 0x7f, 0x14, 0, 0xed, 0};
+    std::copy(motion.begin(), motion.end(), actor.begin() + 6);
+    const std::array<uint8_t, 9> playback{11, 5, 78, 69, 79, 0, 2, 2, 0xff};
+    std::copy(playback.begin(), playback.end(), actor.begin() + 20);
+    image = {0xff, 0xfe, 0x67, 0x45, 2, 5, 0xaa, 0xbb};
+    require(slots.state() == expected, "transient write changed retained bytes or used the wrong visual");
+
+    slots.writeTransient(17, effect, true, sprite);
+    image[6] = 0x35;
+    image[7] = 0xa7;
+    require(slots.state() == expected, "animation advance replaced dimensions or hotspot");
+    slots.setSpriteDescriptor(17, sprite);
+    image[4] = image[5] = 16;
+    actor[20] = 0;
+    require(slots.state() == expected, "descriptor install did not refresh dimensions and hotspot");
+
+    slots.writeLinkMotion(1, 7, -2, 0x3210);
+    auto& link = expected.links[1];
+    link[6] = 7;
+    link[11] = 0xfe;
+    link[12] = 0xff;
+    link[13] = 0x10;
+    link[14] = 0x32;
+    require(slots.state() == expected, "link motion corrupted adjacent bytes");
+}
+
 void run() {
     playerVisuals();
     playerHealth();
+    actorWriteback();
     ActorSlots slots;
     auto seed = slots.state();
     std::array<std::array<uint8_t, 7>, ActorStorage::capacity + 1> retained{};

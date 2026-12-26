@@ -8,6 +8,7 @@ import struct
 from capture_original_shipped_monster_profiles import profiles
 from level1_fidelity import first_difference, require
 import level4_flyer_motion as flight
+from level5_actor_contacts import terrain, Walkers
 from level6_flyer_motion import homing, resolve
 import natural_level3_gate_projections as actors
 
@@ -34,6 +35,9 @@ WEST = Route('west', 12961, 13896, '028a7ef67f50ff7e4ba8320ebe53d09c643feef9b758
 GATE = Route('gate', 14853, 15770, '82868c996795203da5bb418ebf4ab854bd1da51cb4b08a8ef0d2b945b6bbe437',
              dict(steps=2754, births=0, retargets=211, homing=2, double=15, mixed=0,
                   hits=0, conversions=0, bounces=0, overrides=0, sprites=5508))
+EXIT = Route('exit', 12271, 15770, 'e750b5ef0c1ad35790744286340d1849a1525b8e90e4f0da7812cb25d6cd1a28',
+             dict(steps=9567, births=4, retargets=739, homing=11, double=53, triple=1, mixed=1,
+                  hits=5, conversions=1, bounces=38, overrides=1, sprites=19227))
 
 
 def sample(digest, tick, phase, sources, rows, sprites):
@@ -41,7 +45,7 @@ def sample(digest, tick, phase, sources, rows, sprites):
     digest.update(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('ascii') + b'\n')
 
 
-def original_sample(digest, tick, phase, ds, state):
+def original_actors(tick, phase, ds, state):
     require(len(ds) == 65536 and ds[0x79b7] == 5 and ds[0x79a6] == 3 and ds[0x208d] <= 30 and
             struct.unpack_from('<H', ds, 0x78c2)[0] == state['frame'] == tick - 2423 and
             struct.unpack_from('<I', ds, 0x1afe)[0] == state['rng'] and
@@ -61,23 +65,11 @@ def original_sample(digest, tick, phase, ds, state):
         matches = [i - 1 for i in range(1, 92) if ds[0xc322 + 4*i:0xc326 + 4*i] == descriptor]
         require(len(matches) == 1, f'{tick} {phase}: ambiguous Level 5 sprite')
         sprites.append(matches[0])
-    sample(digest, tick, phase, sources, rows, sprites)
+    return sources, rows, sprites
 
 
-def terrain(plane, x, y):
-    col, row = (x + 4) // 8, y // 8
-    require(len(plane) == 110 * 62 and 1 <= col < 108 and 1 <= row < 60,
-            'Level 5 flyer outside recorded map')
-    center = row * 110 + col
-
-    def edge(a, b, limit=0x4c):
-        return int(any(1 <= plane[center + d] <= limit for d in (a, b)))
-
-    # 6643 and 7062 examine the same pair with different upper limits.
-    flags = [edge(-110, -109), edge(220, 221, 0x52), edge(-1, 109), edge(2, 112)]
-    cells = (plane[center + d] for d in (0, 1, 111, 110))
-    damage = sum(2 if cell == 0x75 else int(1 <= cell <= 0x4c) for cell in cells)
-    return flags, edge(220, 221), damage
+def original_sample(digest, tick, phase, ds, state):
+    sample(digest, tick, phase, *original_actors(tick, phase, ds, state))
 
 
 def key(row):
@@ -146,26 +138,46 @@ class Flight:
         self.before = None
         self.cache = {}
         self.stats = Counter(births=0)
+        self.walkers = Walkers() if route == EXIT else None
+
+    def check_boundary(self, tick, phase):
+        require(tick == self.tick and phase == ('present' if self.before is None else 'post_update'),
+                'Level 5 actor boundaries out of order')
+
+    def observe_original(self, tick, phase, frame, ds, plane):
+        self.check_boundary(tick, phase)
+        self._record(tick, phase, frame, plane, *original_actors(tick, phase, ds, frame))
+
+    def _record(self, tick, phase, frame, plane, sources, rows, sprites):
+        sample(self.digest, tick, phase, sources, rows, sprites)
+        current = index_flyers(rows)
+        self.stats['sprites'] += len(current)
+        if phase == 'present':
+            self.before = current
+            self.sources = sources
+            self.frame = frame
+            self.plane = plane
+            if self.walkers:
+                self.walkers.present(tick, rows, sprites)
+        else:
+            self.advance(current, rows, sources, frame)
+            if self.walkers:
+                self.walkers.update(tick, self.plane, rows, sprites)
+            self.tick += 1
+            self.before = None
+        return current
 
     def observe(self, state, want):
         tick, phase = want['tick'], want['phase']
-        require(tick == self.tick and phase == ('present' if self.before is None else 'post_update'),
-                'Level 5 actor boundaries out of order')
+        self.check_boundary(tick, phase)
+        frame = want['projection']
         rows = actors.cpp_monsters(state, PROFILES, phase=phase)
         ordered = sorted(state['monsters'], key=lambda row: row['order'])
-        sample(self.digest, tick, phase, state['spawners'], rows, [m['animation'][1] for m in ordered])
-        current = index_flyers(rows)
+        plane = bytes.fromhex(state['tiles_hex']) if phase == 'present' else None
         if phase == 'present':
-            self.before = current
-            self.sources = state['spawners']
-            self.frame = want['projection']
-            self.plane = bytes.fromhex(state['tiles_hex'])
-            require(hashlib.sha256(self.plane).hexdigest() == self.frame['tiles'],
-                    f'{tick}: Level 5 terrain differs')
-        else:
-            self.advance(current, rows, state['spawners'], want['projection'])
-            self.tick += 1
-            self.before = None
+            require(hashlib.sha256(plane).hexdigest() == frame['tiles'], f'{tick}: Level 5 terrain differs')
+        current = self._record(tick, phase, frame, plane, state['spawners'], rows,
+                               [m['animation'][1] for m in ordered])
         for actor in ordered:
             if actor['identity'][2] == 0:
                 continue
@@ -182,7 +194,6 @@ class Flight:
                                      [actor['edges'], actor['health'][3], actor['ai'][3]]) is None,
                     f'{tick} {phase}: Level 5 contact cache differs for {k}')
             flight.check_sprite(actor, current[k], tick, phase)
-            self.stats['sprites'] += 1
 
     def advance(self, current, rows, sources, after):
         require(self.frame['frame'] == after['frame'] == self.tick - 2423, 'Level 5 clock differs')
@@ -199,19 +210,29 @@ class Flight:
             expected.append([left - int(spawn), raw[10] - attached, raw[28] if spawn else cooldown])
         require(first_difference(expected, sources) is None, f'{self.tick}: Level 5 source counters differ')
 
+        # All spawners run before the first steering decision. Tick 12526
+        # consumes twelve words; at 14438 a walker precedes a far turn.
+        used = 4 * len(born)
+        draws = flight.prefix(self.frame['rng'], after['rng'], used)
+        for i, slot in enumerate(born):
+            batch = draws[4*i:4*i + 4]
+            if slot == 0:
+                require(self.walkers is not None, 'unexpected Level 5 walker spawn')
+                self.walkers.spawn(self.raw[slot], batch)
+            else:
+                live.append(flight.spawn_from_draws(self.raw[slot], batch, slot))
+                self.stats['births'] += 1
         require(all(m['ai'][0] > 0 for m in live), 'invalid Level 5 flyer period')
         due = [m for m in live if self.frame['frame'] % m['ai'][0] == 0]
-        if born:
-            # One successful replacement. No flyer draws steering words on that tick.
+        if born and self.route != EXIT:
             require(self.route == WEST and born == [1] and not due, 'unexpected Level 5 spawn schedule')
-            replacement = flight.spawn(self.raw[1], self.frame, after, slot=1)
-            live.append(replacement)
-            self.stats['births'] += 1
         # Only far turns draw words. At 12895 the near turn leaves six later
         # draws untouched. Never search the stream for a convenient subsequence.
         far = sum(not near_target(m, self.frame) for m in due)
-        words = flight.prefix(self.frame['rng'], after['rng'], 2 * far)
+        words = flight.prefix(self.frame['rng'], after['rng'], used + 2 * far)[used:]
         self.stats['double'] += int(len(due) == 2)
+        if len(due) == 3:
+            self.stats['triple'] += 1
         self.stats['mixed'] += int(0 < far < len(due))
         for old in live:
             k = key(old)
@@ -226,4 +247,7 @@ class Flight:
         require(self.tick == self.route.last + 1 and self.before is None and
                 dict(self.stats) == self.route.expected, f'incomplete {name} flyer motion: {self.stats}')
         require(self.digest.hexdigest() == self.route.actor_sha, f'{name} actor digest differs from DOS')
-        return {f'{name}_flyer_motion': dict(self.stats), f'{name}_actor_sha256': self.digest.hexdigest()}
+        result = {f'{name}_flyer_motion': dict(self.stats), f'{name}_actor_sha256': self.digest.hexdigest()}
+        if self.walkers:
+            result['exit_walker_motion'] = self.walkers.report()
+        return result

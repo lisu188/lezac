@@ -936,6 +936,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   kind-3 steps respectively, including 11 close pursuits, one reflected
   immediately by a wall. These are additional checks of existing routes,
   not two-player coverage or proof for arbitrary target vectors.
+  The [continuous Level 5 exit](natural_level5_storage.md#ordered-walker-and-flyer-contacts)
+  also checks spawn order, 9,567 flyer steps and 3,768 walker steps on
+  the same 3,500 frames used for physical storage. These include the
+  gate segment above and overlap the eastern fork. They are not additive.
 
 ## Guardrails
 

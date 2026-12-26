@@ -33,6 +33,42 @@ effect history. A mismatch retains both sets of diagnostics.
   and 15593 respectively. Results wait for collapse retirement at 15770
   post-update: eight pickups, 657 destroyed cells, six HP and score 73440.
 
+## Ordered walker and flyer contacts
+
+Both readers predict a tick from its presentation and test the result at
+post-update. The DOS audit reads DS, the object plane and the sprite
+descriptor table. The App check uses its own positions, live records and
+map. The original hashes of both phases remain mandatory. These are
+additional tests on the same 3,500 frames, not additional recordings.
+
+The game completes its spawner loop before processing movement. Each
+successful row takes [four random words](spawner_physical_construction_20261009.md#parameter-draws-2026-12-26)
+in source order. Tick 12526 has three spawns; at 14438 the new walker
+takes four words before a flyer turns using the next two. No search for
+a matching subsequence is allowed. Other operations can consume more
+words after steering.
+
+- The four flyer spawns are included in 9,567 live steps. There are 739
+  turns, including 11 close pursuits, 53 ticks with two turns and one with
+  three. One turn overrides a floor reflection. Five hits include one
+  conversion. Both phases contribute 19,227 live or converted flyer
+  sprite observations.
+- The three walkers contribute 3,768 updates including six landings,
+  eight ledge reversals, 51 wall reflections, 16 hits and three fatal
+  conversions. Two walkers with the same AI words overlap for 1,812
+  ticks. The check pairs them by order, not by their shared speed.
+- The animation cursor and displayed sprite differ on 133 updates without
+  damage. At 12537 landing selects walking indices 45..46 while index 43
+  is still shown. At 14413 the wall reflects velocity from -260 to +130.
+  The left walking pair remains selected but the hit displays index 48,
+  using the new direction. These indices are zero-based.
+
+REA 6.8.0 with Ghidra 12.1.4 in WSL byte-checked 312 instructions across
+`1000:7159..732B` and `1000:738F..752F` inclusive (884 bytes, one segment
+relocation at 71EE). Undoing all 468 MZ relocations reproduced the
+52,384-byte original. This verifies the mapping, not runtime coverage of
+every branch in those ranges.
+
 ## The portal is not a launch pad
 
 At 15309 post-update a stationary kind-11 behavior-5 marker appears at
@@ -55,7 +91,7 @@ See also [controlled marker writeback](marker_storage_writeback_2026-10-09.md).
 ## Recheck
 
 ```sh
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^natural_level5_storage_(guard|original)$'
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^(natural_level5_storage_(guard|original)|level5_actor_contacts)$'
 python3 -S -B tools/audit_level5_storage.py "$PRIVATE_DOS_CAPTURE"
 ```
 

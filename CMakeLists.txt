@@ -1478,6 +1478,9 @@ if(BUILD_TESTING)
                 ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
                 PASS_REGULAR_EXPRESSION "nonplayer_motion_mutations=ok faults=33 sources_preserved=1")
         endif()
+        add_test(NAME frozen_projection_storage COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frozen_projection.py)
+        set_tests_properties(frozen_projection_storage PROPERTIES TIMEOUT 30)
         add_test(NAME actor_motion_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_motion_fixture.py
             --out ${CMAKE_CURRENT_BINARY_DIR}/actor-motion.bin

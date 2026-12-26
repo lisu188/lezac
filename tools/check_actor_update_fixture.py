@@ -1,10 +1,10 @@
 """Authenticate the frozen original complete actor-call projection."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / 'tests/fixtures/actor_update'
@@ -48,20 +48,13 @@ def read_fixture(root=ROOT, fixture=FIXTURE):
             ('instruction_patches', 'calls_stubbed', 'hardware_io', 'interrupts_delivered')) and
         all(manifest[key] is False for key in ('later_state_injected', 'production_app_comparison',
             'natural_capture', 'full_frame_claim', 'raw_memory_published')), 'Actor update proof domain differs')
-    packed = (fixture / 'oracle.bin.gz').read_bytes()
-    require(len(packed) == manifest['compressed_bytes'] and sha(packed) == manifest['compressed_sha256'],
-        'Compressed actor update projection differs')
     require(manifest['projection_bytes'] == PROJECTION_BYTES, 'Actor update projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded = stream.read(PROJECTION_BYTES + 1)
-    require(len(decoded) == PROJECTION_BYTES and sha(decoded) == manifest['projection_sha256'],
-        'Decoded actor update projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 10264320,
+        '4e1d1db032438d04509a32363711f8586b8898c5383052cd96cdf1d4870d8d2c')
 
 
 def run(root, fixture, out=None, report=None):
-    protected = [root / name for name in INPUTS] + [
-        fixture / 'manifest.json', fixture / 'oracle.bin.gz', Path(__file__).resolve()]
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out, report):
         if candidate:
             require(all(candidate.resolve() != path.resolve() and not

@@ -17,14 +17,20 @@ def prefix(seed, end, size):
     return values
 
 
-def spawn(raw, before, after, *, slot=0):
+def spawn_parameters(raw, draws):
     # The file stores three base/span word pairs, then one byte pair.
     pairs = struct.unpack_from('<6H2B', raw, 12)
-    draws = prefix(before['rng'], after['rng'], 4)
-    require(all(pairs[1::2]), 'empty kind-3 spawn range')
-    period, speed, radius, health = [
-        base + word % span for base, span, word in zip(pairs[::2], pairs[1::2], draws)
-    ]
+    require(len(draws) == 4 and all(pairs[1::2]), 'invalid recorded spawn draws or spans')
+    return [(base + word % span) & mask for base, span, word, mask in
+            zip(pairs[::2], pairs[1::2], draws, (0xffff, 0xffff, 0xffff, 0xff), strict=True)]
+
+
+def spawn(raw, before, after, *, slot=0):
+    return spawn_from_draws(raw, prefix(before['rng'], after['rng'], 4), slot)
+
+
+def spawn_from_draws(raw, draws, slot):
+    period, speed, radius, health = spawn_parameters(raw, draws)
     delay = raw[29]
     return dict(identity=[3, 4, slot, 1], ai=[period, speed, radius], hp=health + 1,
                 position=[*struct.unpack_from('<HH', raw), 0], motion=[0, 0, 0, 0],

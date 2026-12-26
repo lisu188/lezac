@@ -76,6 +76,8 @@ def count_sprites(ds, tick, phase, counts):
 def audit(path):
     meta = capture(path)
     hashes = {name: hashlib.sha256() for name in storage.DOS}
+    motion = flight.Flight(flight.EXIT)
+    hashes['flight'] = motion.digest
     images = hashlib.sha256()
     counts = Counter()
     active = 0
@@ -88,9 +90,9 @@ def audit(path):
         hashes['player'].update(ds[0x78c2:0x78c4] + ds[0x1afe:0x1b02] + ds[0xc21e:0xc222] +
                                 ds[0x1b8e:0x1b96] + ds[0x1bac:0x1bad] + ds[0x785a:0x785e] +
                                 ds[0x2088:0x208a] + ds[0x78c8:0x78ca] + ds[0x1b6c:0x1b76] + ds[0x79c5:0x79c7])
-        flight.original_sample(hashes['flight'], tick, phase, ds, dict(
-            frame=tick - 2423, rng=struct.unpack_from('<I', ds, 0x1afe)[0],
-            xy=list(struct.unpack_from('<hh', ds, 0xc21e))))
+        frame = dict(frame=tick - 2423, rng=struct.unpack_from('<I', ds, 0x1afe)[0],
+                     xy=list(struct.unpack_from('<hh', ds, 0xc21e)))
+        motion.observe_original(tick, phase, frame, ds, planes[:6820])
         bounds = ds[0x2076:0x2078] + ds[0x207e:0x2082]
         flames, last, collapse = struct.unpack('<HHH', bounds)
         require(flames <= 198 and 199 <= last < 828 and collapse <= 250 and ds[0x4427:0x4432] == bytes(11),
@@ -107,7 +109,7 @@ def audit(path):
     calculated = {name: digest.hexdigest() for name, digest in hashes.items()}
     for name, value in calculated.items():
         require(value == storage.DOS[name], f'original {name} differs: {value}')
-    return dict(status='verified', frames=meta['frames'], digests=calculated, effects=counts)
+    return dict(status='verified', frames=meta['frames'], digests=calculated, effects=counts, motion=motion.report())
 
 
 if __name__ == '__main__':

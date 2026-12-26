@@ -9,7 +9,6 @@ import campaign_actor_backing as backing
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, sha256, validate_state
 import level5_flyer_motion as flight
-import natural_level3_gate_projections as actors
 import natural_level5_entry as entry
 import natural_level6_entry as gate
 from natural_campaign_clear import campaign_rows
@@ -27,7 +26,7 @@ DOS = {
     'backing': 'b8956bc3b5a5b090db213244d0de322b42d405c07d141e48dbe4c67dfe48b04b',
     'planes': 'a36e9cd641fa003b41c5e33036adac270f571c8bd9512c9f6e8657a2fb2c8272',
     'player': '448dcd8ad9a44d4b715e49623b6d9acea1dc3e73452a32625e9382ee52643b6d',
-    'flight': 'e750b5ef0c1ad35790744286340d1849a1525b8e90e4f0da7812cb25d6cd1a28',
+    'flight': flight.EXIT.actor_sha,
     'damage': '19730dfb782e0b2a166e062dfd6a3f0f60e19a480b5b20cdb3b4e0cd95771d76',
 }
 COUNTS = dict(boundaries=7000, placements=12, bombs=1146, markers=30, transients=7762,
@@ -87,13 +86,19 @@ def portal_frame(tick, phase, markers):
     return frame
 
 
+def visual_xy(player):
+    xy = [player['x'], player['y']]
+    require(all(type(v) is int or (type(v) is float and v.is_integer()) for v in xy),
+            'fractional Level 5 visual position')
+    return [int(v) for v in xy]
+
+
 def player_bytes(state, flags):
     p = state['players'][0]
-    x, y = p['x'], p['y']
-    require(int(x) == x and int(y) == y, 'fractional Level 5 visual position')
+    x, y = visual_xy(p)
     require(isinstance(flags, list) and len(flags) == 2 and all(type(v) is int and v in (0, 1) for v in flags),
             'invalid Level 5 HUD completion flags')
-    return (struct.pack('<HIhhhhHHBIHH', state['logic_tick'], state['random_seed'], int(x), int(y),
+    return (struct.pack('<HIhhhhHHBIHH', state['logic_tick'], state['random_seed'], x, y,
                         p['vx8'], p['vy8'], p['frac_x'], p['frac_y'], p['health'][0], p['score'],
                         *state['progress'][:2]) + inventory_bytes(state['players']) + bytes(flags))
 
@@ -101,6 +106,8 @@ def player_bytes(state, flags):
 def compare(case):
     effects = CampaignEffects((entry.ROOT / 'BOMOMIMK.SPR').read_bytes(), FIRST, FIRST - 2423)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
+    motion = flight.Flight(flight.EXIT)
+    hashes['flight'] = motion.digest
     for row, raw, orders, pixels in joined_rows(case):
         tick, phase, state = row['tick'], row['phase'], row['state']
         if phase not in backing.PHASES:
@@ -117,14 +124,14 @@ def compare(case):
         require(state['dimensions'] == [110, 62] and len(tiles) == 6820 and len(words) == 13640,
                 'Level 5 plane geometry differs')
         hashes['planes'].update(tiles + words)
-        monsters = actors.cpp_monsters(state, flight.PROFILES, phase=phase)
-        sprites = [m['animation'][1] for m in sorted(state['monsters'], key=lambda m: m['order'])]
-        flight.sample(hashes['flight'], tick, phase, state['spawners'], monsters, sprites)
+        frame = dict(frame=state['logic_tick'], rng=state['random_seed'], xy=visual_xy(state['players'][0]),
+                     tiles=hashlib.sha256(tiles).hexdigest())
+        motion.observe(state, dict(tick=tick, phase=phase, projection=frame))
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 5 {name} differs from DOS')
     totals = effects.finish(DOS['damage'], **COUNTS)
     return dict(status='match', first=FIRST, last=LAST, frames=LAST - FIRST + 1,
-                join=JOIN, effects=totals, digests=DOS, original_fidelity_claim=False)
+                join=JOIN, effects=totals, digests=DOS, motion=motion.report(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

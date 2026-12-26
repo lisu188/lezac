@@ -19,7 +19,9 @@ class FixtureTests(unittest.TestCase):
             shutil.copyfile(checker.ROOT/name,target)
         self.fixture=self.root/'tests/fixtures/transient_removal'
         shutil.copytree(checker.FIXTURE,self.fixture)
-        self.protected=[self.root/n for n in checker.INPUTS]+list(self.fixture.iterdir())
+        # MinGW scandir paths can mix separators, so join names just as the checker does.
+        self.protected = [self.root / name for name in checker.INPUTS]
+        self.protected.extend(self.fixture / name for name in os.listdir(self.fixture))
 
     def test_valid_export_and_identical_reuse(self):
         out=self.root/'export.bin';report=self.root/'report.json'

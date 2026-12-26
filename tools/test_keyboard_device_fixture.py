@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ class FixtureTests(unittest.TestCase):
             before = path.stat().st_mtime_ns
             checker.export(path)
             self.assertEqual(path.stat().st_mtime_ns, before)
-            self.assertEqual(set(Path(tmp).iterdir()), {path})
+            self.assertEqual(set(os.listdir(tmp)), {path.name})
 
     def test_bound_inputs(self):
         manifest = json.loads((checker.FIXTURE / 'manifest.json').read_bytes())
@@ -52,7 +53,7 @@ class FixtureTests(unittest.TestCase):
                             checker.export(path)
                         if existing: self.assertEqual(path.read_bytes(), b'old-device')
                         else: self.assertFalse(path.exists())
-                        self.assertEqual(set(Path(tmp).iterdir()), {path} if existing else set())
+                        self.assertEqual(set(os.listdir(tmp)), {path.name} if existing else set())
                         controls += 1
         self.assertEqual(controls, 40)
 
@@ -67,7 +68,7 @@ class FixtureTests(unittest.TestCase):
                         checker.export(path)
                     if existing: self.assertEqual(path.read_bytes(), b'old-device')
                     else: self.assertFalse(path.exists())
-                    self.assertEqual(set(Path(tmp).iterdir()), {path} if existing else set())
+                    self.assertEqual(set(os.listdir(tmp)), {path.name} if existing else set())
 
     def test_source_output_aliases(self):
         for path in (checker.FIXTURE / 'manifest.json', checker.ROOT / 'LEZAC.EXE',

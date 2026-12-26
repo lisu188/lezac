@@ -4,6 +4,7 @@ import errno
 import io
 import itertools
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -89,7 +90,7 @@ class FixtureTests(unittest.TestCase):
                 with patch.object(checker, 'read_fixture', return_value=(b'new-cpu', b'new-bios')), self.assertRaises(OSError):
                     checker.export(cpu, bios)
                 self.assertEqual(self.snapshot((cpu, bios)), before)
-                self.assertEqual(set(Path(tmp).iterdir()), {cpu} if existing else set())
+                self.assertEqual(set(os.listdir(tmp)), {cpu.name} if existing else set())
 
     def test_staging_failures(self):
         controls = 0
@@ -137,7 +138,8 @@ class FixtureTests(unittest.TestCase):
                         patch.object(checker.os, 'fsync', sync), self.assertRaises(OSError):
                     checker.export(*paths)
                 self.assertEqual(self.snapshot(paths), before)
-                self.assertEqual(set(Path(tmp).iterdir()), {path for path, present in zip(paths, existing) if present})
+                self.assertEqual(set(os.listdir(tmp)),
+                                 {path.name for path, present in zip(paths, existing) if present})
                 controls += 1
         self.assertEqual(controls, 80)
 
@@ -162,7 +164,8 @@ class FixtureTests(unittest.TestCase):
                             patch.object(checker.tempfile, 'mkstemp', allocate), self.assertRaises(OSError):
                         checker.export(*paths)
                     self.assertEqual(self.snapshot(paths), before)
-                    self.assertEqual(set(Path(tmp).iterdir()), {path for path, present in zip(paths, existing) if present})
+                    self.assertEqual(set(os.listdir(tmp)),
+                                     {path.name for path, present in zip(paths, existing) if present})
                     controls += 1
         self.assertEqual(controls, 8)
 
@@ -191,7 +194,8 @@ class FixtureTests(unittest.TestCase):
                     checker.export(*paths)
                 self.assertEqual(failures, [phase])
                 self.assertEqual(self.snapshot(paths), before)
-                self.assertEqual(set(Path(tmp).iterdir()), {path for path, present in zip(paths, existing) if present})
+                self.assertEqual(set(os.listdir(tmp)),
+                                 {path.name for path, present in zip(paths, existing) if present})
                 controls += 1
         self.assertEqual(controls, 24)
 
@@ -206,7 +210,7 @@ class FixtureTests(unittest.TestCase):
                 for index, (path, wanted) in enumerate(zip(paths, requested)):
                     if wanted: self.assertEqual(path.read_bytes(), b'new-' + path.stem.encode())
                     else: self.assertEqual(self.snapshot((path,))[0], before[index])
-                self.assertEqual(set(Path(tmp).iterdir()), {path for path in paths if path.exists()})
+                self.assertEqual(set(os.listdir(tmp)), {path.name for path in paths if path.exists()})
 
     def test_matching_output_survives_partner_failure(self):
         for matching in (0, 1):
@@ -219,7 +223,7 @@ class FixtureTests(unittest.TestCase):
                         patch.object(checker.tempfile, 'mkstemp', side_effect=OSError(errno.ENOSPC, 'injected')), self.assertRaises(OSError):
                     checker.export(*paths)
                 self.assertEqual(self.snapshot(paths), before)
-                self.assertEqual(set(Path(tmp).iterdir()), set(paths))
+                self.assertEqual(set(os.listdir(tmp)), {path.name for path in paths})
 
     def test_failed_rollback_retains_original_backup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -239,7 +243,7 @@ class FixtureTests(unittest.TestCase):
             backups = list(Path(tmp).glob('*.backup'))
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_bytes(), b'old-bios')
-            self.assertEqual(set(Path(tmp).iterdir()), {cpu, backups[0]})
+            self.assertEqual(set(os.listdir(tmp)), {cpu.name, backups[0].name})
 
     def test_directory_output_is_rejected_before_publication(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -249,7 +253,7 @@ class FixtureTests(unittest.TestCase):
             with patch.object(checker, 'read_fixture', return_value=(b'new-cpu', b'new-bios')), self.assertRaises(ValueError):
                 checker.export(cpu, bios)
             self.assertEqual(self.snapshot((cpu,)), before)
-            self.assertEqual(set(Path(tmp).iterdir()), {cpu, bios})
+            self.assertEqual(set(os.listdir(tmp)), {cpu.name, bios.name})
 
     def test_capture_terminal_asset_failures(self):
         for error in (FileNotFoundError('deleted'), PermissionError('unreadable'), ValueError('changed')):

@@ -1,10 +1,10 @@
 """Authenticate the frozen expiry projection and its producer inputs."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/actor_expiry'
@@ -33,18 +33,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
         manifest['physical_compaction_executed'] is True and manifest['visual_compaction_executed'] is True and
         manifest['motion_after_73e5_executed'] is False and manifest['actor_near_return_executed'] is True,
         'Expiry proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed expiry projection differs')
     size=manifest['projection_bytes'];require(0<size<=192*1024*1024,'Expiry projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(size+1)
-    require(len(decoded)==size and sha(decoded)==manifest['projection_sha256'],'Decoded expiry projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 4513148,
+        'bdd92f0763371c3e49349b005e51b07139096ed8f237f12fea71457d39fbc881')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=path.resolve() and not

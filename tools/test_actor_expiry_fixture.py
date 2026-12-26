@@ -16,7 +16,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(len(checker.INPUTS),len(expected))
 
     def test_rejections_and_retention(self):
-        paths=[*checker.INPUTS,'tests/fixtures/actor_expiry/manifest.json','tests/fixtures/actor_expiry/oracle.bin.gz']
+        paths=[*checker.INPUTS,'tests/fixtures/actor_expiry/manifest.json','tests/fixtures/actor_expiry/oracle.bin.xz']
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             for name in paths:

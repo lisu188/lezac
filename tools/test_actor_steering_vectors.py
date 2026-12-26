@@ -12,7 +12,7 @@ import export_actor_steering_vectors as exporter
 class VectorTests(unittest.TestCase):
     def inputs(self):
         return [*exporter.original.INPUTS,'tools/export_actor_steering_vectors.py',
-            'tests/fixtures/actor_steering/manifest.json','tests/fixtures/actor_steering/oracle.bin.gz']
+            'tests/fixtures/actor_steering/manifest.json','tests/fixtures/actor_steering/oracle.bin.xz']
 
     def copy(self,root):
         for name in self.inputs():

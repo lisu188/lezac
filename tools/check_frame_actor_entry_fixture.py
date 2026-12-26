@@ -1,10 +1,10 @@
 """Authenticate continuous original prefix/link/actor-entry projections."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/frame_actor_entry'
@@ -31,18 +31,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
         manifest['continuous_prefix_cases']==238 and manifest['register_states']==9531751 and
         manifest['ordered_writes']==1293667 and manifest['later_state_injected'] is False and
         manifest['actor_body_executed'] is False,'Frame actor proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed frame actor projection differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(321930742)
-    require(len(decoded)==321930741==manifest['projection_bytes'] and sha(decoded)==manifest['projection_sha256'],
-        'Decoded frame actor projection differs')
-    return decoded
+    require(manifest['projection_bytes'] == 321930741, 'Frame actor projection reserve differs')
+    return read_projection(fixture, manifest, 4204080,
+        'ab71739daf1e3e51f8ba0276e838aa5a8755b9faf69f171c0a544180c8d3dc6e')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=path.resolve() and not

@@ -1,10 +1,10 @@
 """Authenticate unchanged-original finish projections and all producer inputs."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/actor_finish'
@@ -31,18 +31,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
         manifest['domains']==[238,796,2124,2412,566] and manifest['foundation_cases']==3158 and
         manifest['later_state_injected'] is False and manifest['tile_behavior_after_65a2_executed'] is False and
         manifest['motion_integration_73e5_executed'] is True and manifest['actor_near_return_executed'] is True,'Finish proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed finish projection differs')
     size=manifest['projection_bytes'];require(0<size<=2*1024*1024*1024,'Finish projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(size+1)
-    require(len(decoded)==size and sha(decoded)==manifest['projection_sha256'],'Decoded finish projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 13713156,
+        '4fe9c18721408217f07a384a6dd38bf32c7400f1d6ad9857c26c3aa824f56b96')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=path.resolve() and not

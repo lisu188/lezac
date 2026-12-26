@@ -103,8 +103,8 @@ def derive(raw):
 
 def run(root,out,report=None):
     fixture=root/'tests/fixtures/actor_steering'
-    protected=[root/name for name in original.INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz',
-        root/'tools/export_actor_steering_vectors.py']
+    protected = [root / name for name in original.INPUTS] + original.protected_files(fixture) + [
+        root/'tools/export_actor_steering_vectors.py', Path(original.__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=p.resolve() and not

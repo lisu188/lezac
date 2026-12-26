@@ -17,7 +17,7 @@ class FixtureTests(unittest.TestCase):
 
     def test_rejections_and_retention(self):
         paths = [*checker.INPUTS, 'tests/fixtures/actor_update/manifest.json',
-            'tests/fixtures/actor_update/oracle.bin.gz']
+            'tests/fixtures/actor_update/oracle.bin.xz']
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for name in paths:

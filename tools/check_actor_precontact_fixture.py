@@ -1,10 +1,10 @@
 """Authenticate unchanged original actor-precontact projections and inputs."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/actor_precontact'
@@ -30,18 +30,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
     require(manifest['schema']=='lezac-controlled-actor-precontact-v1' and manifest['cases']==3158 and
         manifest['domains']==[238,796,2124] and manifest['later_state_injected'] is False and
         manifest['behavior_after_654e_executed'] is False,'Precontact proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed precontact projection differs')
     size=manifest['projection_bytes'];require(0<size<=512*1024*1024,'Precontact projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(size+1)
-    require(len(decoded)==size and sha(decoded)==manifest['projection_sha256'],'Decoded precontact projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 5680464,
+        '05490a62d0b3ce125ccd7f216104822ca17e6de611caf44db0024a2ee562ef30')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     for candidate in (out,report):
         if candidate:
             require(all(candidate.resolve()!=path.resolve() and not

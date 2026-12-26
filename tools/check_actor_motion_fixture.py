@@ -1,10 +1,10 @@
 """Authenticate the frozen movement projection and every producer input."""
 import argparse
-import gzip
 import hashlib
-import io
 import json
 from pathlib import Path
+
+from frozen_projection import protected_files, read_projection
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/actor_motion'
@@ -36,18 +36,13 @@ def read_fixture(root=ROOT,fixture=FIXTURE):
         manifest['actor_near_return_executed'] is True and manifest['divide_fault_handler_executed'] is False and
         manifest['production_app_comparison'] is False and manifest['full_frame_claim'] is False,
         'Motion proof domain differs')
-    packed=(fixture/'oracle.bin.gz').read_bytes()
-    require(len(packed)==manifest['compressed_bytes'] and sha(packed)==manifest['compressed_sha256'],
-        'Compressed motion projection differs')
     size=manifest['projection_bytes'];require(0<size<=192*1024*1024,'Motion projection reserve differs')
-    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as stream:
-        decoded=stream.read(size+1)
-    require(len(decoded)==size and sha(decoded)==manifest['projection_sha256'],'Decoded motion projection differs')
-    return decoded
+    return read_projection(fixture, manifest, 1163824,
+        '8e01928d748893cd69f4e9ff4a17a294b19095c89be6b93b6be715ce67a48c59')
 
 
 def run(root,fixture,out=None,report=None):
-    protected=[root/name for name in INPUTS]+[fixture/'manifest.json',fixture/'oracle.bin.gz']
+    protected = [root / name for name in INPUTS] + protected_files(fixture) + [Path(__file__).resolve()]
     def aliases(a,b):
         return a.resolve()==b.resolve() or (a.exists() and b.exists() and a.samefile(b))
     for candidate in (out,report):

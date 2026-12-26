@@ -9,9 +9,9 @@ from level1_fidelity import require
 from natural_level2 import cpp_damage, native_damage
 
 
-def launch_marker(marker, descriptors):
+def launch_marker(marker, descriptors, *, expected_frame=91):
     x, y, fx, fy, vx, vy, timer, frame, kind, mode = marker['state']
-    require((kind, mode, frame) == (11, 5, 91), 'launch marker differs')
+    require((kind, mode, frame) == (11, 5, expected_frame), 'launch marker differs')
     # Constructor IDs are one-based; the projected transient sprite is zero-based.
     sprite = frame - 1
     hotspot = 16 - descriptors[sprite][1]
@@ -57,7 +57,7 @@ class CampaignEffects:
         self.placed = {}
         self.samples = Counter()
 
-    def observe(self, row, physical, orders):
+    def observe(self, row, physical, orders, *, marker_frame=91):
         tick, phase, state = row['tick'], row['phase'], row['state']
         where = f'{tick} {phase}'
         clock = self.clock + tick - self.first
@@ -93,9 +93,9 @@ class CampaignEffects:
         require([fields for _, fields in sorted(mixed)] == bombs.native_bombs(ds),
                 f'{where}: bomb or boss debris state differs')
 
-        # Kind 11 includes launch-pad markers as well as expiry particles.
+        # Kind 11 includes launch-pad and portal markers as well as expiry particles.
         effects = list(state['transients'])
-        effects.extend(launch_marker(m, self.descriptors) for m in state['markers'])
+        effects.extend(launch_marker(m, self.descriptors, expected_frame=marker_frame) for m in state['markers'])
         blast.check_transients(dict(transients=effects), ds, self.indices)
         for key in ('bombs', 'markers', 'transients', 'flames', 'debris', 'collapse'):
             self.samples[key] += len(state[key])

@@ -753,6 +753,7 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   collision or whole-game fidelity question.
 - `exact_explosion_sprite_playback` — exact explosion/debris/collapse sprite
   playback semantics around `1000:3a56..4d3b`. The [natural Level 2 blast](natural_explosion_playback.md),
+  [continuous Level 5 exit](natural_level5_storage.md),
   [Level 6 Super effects](natural_level6_flash.md#super-playback) and
   [Level 7 campaign](natural_campaign_clear.md#boss-effect-playback) now bind
   all four inventory types to observed sprite descriptors, typed effects

@@ -1,0 +1,75 @@
+# Continuous Level 5 exit comparison
+
+This is the single-player input in `tests/fixtures/natural_level6_entry/gate.route`,
+from startup through the Level 5 result trigger. It forks from the eastern
+demolition input at 12962. The DOS recording runs continuously after four
+level handoffs, including result reel lengths 42, 34, 58, 42. There is no
+player repositioning or hint from the original in the App replay.
+
+## What is compared
+
+The 3,500 presentations (12271..15770 inclusive) contain 224,000,000 RGB
+pixels. Presentation and post-update each contribute one of 7,000 samples.
+The reference binds both map planes (110 x 62), the player clock, random
+seed, target position, velocity, fractions, health, score, objective counts,
+both inventories and the two HUD completion flags. Ordered monster and
+spawner projections include visible sprite indices. Separately, each sample
+includes 1,612 bytes of physical actor, visual, link and counter storage and
+21,566 bytes of damage storage including bounds. Inactive slots are included.
+The original's unused debris record at DS:4427 stays zero; nothing is masked.
+
+The App retains at most 2,048 ticks per scout run. Both windows start the
+game afresh, with the first input truncated at 13875. At this common tick
+the checker requires the same four checkpoint rows, physical records,
+actor order and RGB bytes. It counts that tick once and keeps one running
+effect history. A mismatch retains both sets of diagnostics.
+
+- The original records 12 bomb placements, 1,146 live bomb observations,
+  7,762 other transient observations and 30 portal-marker observations.
+- Across those same boundaries there are 1,744 flame, 373,195 debris and
+  48,340 collapse observations. These count occupied records, not unique
+  particles.
+- The objective and destruction HUD flags appear at presentations 14913
+  and 15593 respectively. Results wait for collapse retirement at 15770
+  post-update: eight pickups, 657 destroyed cells, six HP and score 73440.
+
+## The portal is not a launch pad
+
+At 15309 post-update a stationary kind-11 behavior-5 marker appears at
+(344,72). Its frames are 74..79 (SPR indices 73..78), starting with
+animation [74,74,79,2,2,1,1]. It first advances at 15310, then every third
+update. The eight-count timer decrements on odd logic ticks. Presentation
+15324 still shows it; that tick's update removes it. Kind and frame alone
+are not unique: the same animation also occurs on other transient records.
+
+REA 6.8.0 with Ghidra 12.1.4 in WSL decoded and byte-checked three
+half-open ranges in the original MZ image. The portal constructor tail
+`1000:5A1C..5A69` sets timer 8 and passes the final frame from DS:006D
+(79) to `1000:06AB..0709`. The launch-pad tail `1000:6932..6964` instead
+pushes 91, sets timer 5 and clears the animation mode. All 79 instructions
+matched the loaded bytes, including the relocation at 06B4. Reversing all
+468 loader relocations reproduced the entire original 52,384-byte file.
+This is a check of the disassembly mapping, not a C++ binary identity claim.
+See also [controlled marker writeback](marker_storage_writeback_2026-10-09.md).
+
+## Recheck
+
+```sh
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^natural_level5_storage_(guard|original)$'
+python3 -S -B tools/audit_level5_storage.py "$PRIVATE_DOS_CAPTURE"
+```
+
+The first command needs the normal App build and original assets, not the
+private recording. The second uses the pinned capture manifest and 14
+compressed 250-tick archives, not C++ output. The private recorder ran
+`python3 -B level5_continuous_dos_20261220.py "$PRIVATE_DOS_CAPTURE" capture`
+in the dedicated WSL checkout with its temporary runtime, Xvfb 640x480,
+dummy SDL audio, null OpenAL, a 320x200 DOSBox window and the relocated
+0600-paragraph observation loader (CS 07AD, DS 124F). The capture manifest
+binds the recorder, loader, DOSBox, route, assets and archive bytes. Restore
+and child termination were confirmed. Neither snapshots nor screenshots
+are shipped with this check.
+
+This is evidence for one input at fixed 40,800 microsecond steps, not
+physical keyboard timing, every write between boundaries, the other forks
+or two-player combinations. It does not close any whole-game evidence item.

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import natural_level5_turnback as turnback
 from natural_route_window import check_hud_completion
@@ -13,6 +14,33 @@ entry = turnback.entry
 
 
 class TurnbackTest(unittest.TestCase):
+    def test_demolition_replay_checks_exactly_the_eastern_flight_window(self):
+        flight = turnback.flight
+        observed = []
+
+        def replay(case, rows, route_sha, *, compare_state, first, hud_completion):
+            self.assertEqual(first, flight.EAST.first)
+            self.assertEqual(first + len(rows) - 1, turnback.demolition.LAST)
+            for tick in range(first, first + len(rows)):
+                for phase in ('present', 'post_update'):
+                    compare_state(dict(tiles_hex='', words_hex=''), dict(tick=tick, phase=phase))
+            return {}
+
+        with mock.patch.object(entry, 'compare_rows', replay), \
+                mock.patch.object(turnback, 'check_descent_state'), \
+                mock.patch.object(turnback, 'check_east_tiles'), \
+                mock.patch.object(turnback.demolition, 'check_planes') as planes, \
+                mock.patch.object(flight, 'Flight') as observer:
+            instance = observer.return_value
+            instance.route = flight.EAST
+            instance.observe.side_effect = lambda state, want: observed.append((want['tick'], want['phase']))
+            instance.report.return_value = {'east_actor_sha256': flight.EAST.actor_sha}
+            result = turnback.compare_case(None, turnback.DEMOLITION)
+        observer.assert_called_once_with(flight.EAST)
+        self.assertEqual(observed, [(t, ph) for t in range(12784, 13073) for ph in ('present', 'post_update')])
+        self.assertEqual(result['east_actor_sha256'], flight.EAST.actor_sha)
+        planes.assert_called_once()
+
     def test_live_hud_flags_have_independent_delayed_edges(self):
         for segment, edge, enabled in ((turnback.FALLEN, 14347, [1,0]), (turnback.EASTERN_EIGHTH, 14935, [1,0]),
                                        (turnback.WEST_THRESHOLD, 15263, [0,1])):

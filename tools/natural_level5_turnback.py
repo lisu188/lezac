@@ -343,7 +343,9 @@ def check_fallen_pickup(before, after):
 
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
-    flyers = flight.Flight(FLIGHT_ROUTES[segment]) if segment in FLIGHT_ROUTES else None
+    # The registered demolition replay includes EAST; its standalone export does not.
+    route = FLIGHT_ROUTES.get(EAST if segment == DEMOLITION else segment)
+    flyers = flight.Flight(route) if route is not None else None
     queue_reference = queues.read_reference(entry.FIXTURE) if segment == FALLEN else None
     eastern = hashlib.sha256() if segment == EASTERN_EIGHTH else None
     before = None
@@ -352,7 +354,7 @@ def compare_case(case, segment=TURNBACK):
     def check(state, want):
         nonlocal before, floor_start
         checker(state, want)
-        if flyers is not None:
+        if flyers is not None and flyers.route.first <= want['tick'] <= flyers.route.last:
             flyers.observe(state, want)
         if eastern is not None:
             eastern.update(queues.eastern_sample(queues.cpp_digest(want['tick'], want['phase'], state), flames.cpp_flames(state)))

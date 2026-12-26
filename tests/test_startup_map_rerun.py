@@ -38,8 +38,18 @@ class RerunTests(unittest.TestCase):
 
     @staticmethod
     def snapshot(directory):
-        return {str(path.relative_to(directory)): hashlib.sha256(path.read_bytes()).hexdigest()
+        # Both snapshots use the same root. MinGW rglob can mix path separators.
+        return {path: hashlib.sha256(path.read_bytes()).hexdigest()
                 for path in directory.rglob('*') if path.is_file()}
+
+    def test_snapshot_distinguishes_files_with_the_same_name(self):
+        self.invoke()
+        first, = self.out.iterdir()
+        before = self.snapshot(first)
+        (first / 'fixed-a' / 'map-intro.bin').write_bytes(b'changed')
+        after = self.snapshot(first)
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual(sum(before[path] != after[path] for path in before), 1)
 
     def test_two_successful_runs_keep_first_evidence_unchanged(self):
         self.invoke()

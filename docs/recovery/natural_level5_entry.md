@@ -156,6 +156,11 @@ spawners. Of 70 steering decisions, 61 take two random words each and
 nine target the player directly. There are six simultaneous pairs, 12
 floor reflections and one same-tick steering override.
 
+The registered `natural_level5_east_original` test runs `--demolition`.
+It checks both phases of ticks 12784 through 13072 against the eastern
+actor digest, then continues the terrain check through 13488. The separate
+demolition export starts at 13072 and cannot establish the earlier motion.
+
 - At 12853, using the presented player at (358,128) yields velocity
   (-258,99). The later position (360,128) would give (-257,102).
 - At 12867, steering produces (-222,165) **before** the left wall changes

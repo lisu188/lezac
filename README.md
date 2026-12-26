@@ -99,6 +99,9 @@ For the original DOSBox comparison workflow, additional test scenarios, and sile
 | [`README_RECONSTRUCTION.md`](README_RECONSTRUCTION.md) | Detailed historical reconstruction notes |
 | [`RECOVERY_STATUS.md`](RECOVERY_STATUS.md) | Detailed ongoing recovery log |
 
+The [April 2026 investigation notes](https://github.com/lisu188/lezac/tree/0585b59a95f8f0b609fcc986a7a86ce1bb4216a2/docs/recovery/subagents)
+are preserved in Git history. Use the current recovery reports and fixtures for validation.
+
 ### How the recovery is validated
 
 The project combines Ghidra-assisted analysis, original DOSBox observations, preserved resource bytes, and C++ regressions. A successful controlled fixture is evidence **only for the states and fields actually compared**. Natural campaign behavior, host input timing, graphics, and sound can require separate validation. See [frame comparison methodology](docs/recovery/frame_comparison.md) for the visual side.

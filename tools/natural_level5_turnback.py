@@ -167,8 +167,11 @@ def hud_completion_oracle(segment):
     return None
 
 
+FLIGHT_ROUTES = {EAST: flight.EAST, WEST: flight.WEST}
+
+
 def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, gate_indices=(), hud_completion=None,
-                     verify_eastern_records=False, verify_west_actors=False):
+                     verify_eastern_records=False, flight_route=None):
     # Player 1's original actor is at DS:1B88: idle byte +2, drop countdown word +14.
     archive = source / 'private-level5-entry.zip'
     with archive.open('rb') as f:
@@ -177,7 +180,7 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
             'turnback DOS snapshot archive differs')
     with zipfile.ZipFile(io.BytesIO(raw)) as snapshots:
         eastern = hashlib.sha256() if verify_eastern_records else None
-        west = hashlib.sha256() if verify_west_actors else None
+        actors = hashlib.sha256() if flight_route is not None else None
         if verify_fallen_queues:
             require(queues.original_reference(snapshots) == queues.read_reference(entry.FIXTURE),
                     'fallen live queue reference differs from original DOS records')
@@ -190,8 +193,8 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
                         'turnback DOS snapshot boundary differs')
                 state['idle_ticks'] = data[0x1B8A]
                 state['drop_ticks'] = int.from_bytes(data[0x1B96:0x1B98], 'little')
-                if west is not None:
-                    flight.original_sample(west, entry.FIRST + row['index'] - 1, phase, data, state)
+                if actors is not None:
+                    flight.original_sample(actors, entry.FIRST + row['index'] - 1, phase, data, state)
                 if eastern is not None:
                     tick = entry.FIRST + row['index'] - 1
                     eastern.update(queues.eastern_sample(queues.original_digest(tick, phase, data), flames.native_flames(data)))
@@ -203,8 +206,8 @@ def add_motion_bytes(source, rows, archive_sha, *, verify_fallen_queues=False, g
                     state['threshold_gate'] = threshold_gate(data)
         if eastern is not None:
             require(eastern.hexdigest() == queues.EASTERN_RECORDS_SHA, 'original eastern live records differ')
-        if west is not None:
-            require(west.hexdigest() == flight.ACTORS_SHA, 'original west actor records differ')
+        if actors is not None:
+            require(actors.hexdigest() == flight_route.actor_sha, f'original {flight_route.name} actor records differ')
 
 
 def export(source, destination, segment=TURNBACK):
@@ -232,7 +235,7 @@ def export(source, destination, segment=TURNBACK):
             gate_indices.update(r['index'] for r in tail)
         add_motion_bytes(source, motion_overlap + tail, segment.ds_sha, verify_fallen_queues=segment == FALLEN,
                          gate_indices=gate_indices, hud_completion=hud_completion_oracle(segment),
-                         verify_eastern_records=segment == EASTERN_EIGHTH, verify_west_actors=segment == WEST)
+                         verify_eastern_records=segment == EASTERN_EIGHTH, flight_route=FLIGHT_ROUTES.get(segment))
     require(rows[:len(overlap)] == overlap, 'turnback DOS overlap differs')
     if segment == DEMOLITION:
         demolition.verify_export(source, rows)
@@ -340,7 +343,9 @@ def check_fallen_pickup(before, after):
 
 def compare_case(case, segment=TURNBACK):
     checker = check_descent_state if segment.ds_sha is not None else entry.check_state
-    west = flight.WestFlight() if segment == WEST else None
+    # The registered demolition replay includes EAST; its standalone export does not.
+    route = FLIGHT_ROUTES.get(EAST if segment == DEMOLITION else segment)
+    flyers = flight.Flight(route) if route is not None else None
     queue_reference = queues.read_reference(entry.FIXTURE) if segment == FALLEN else None
     eastern = hashlib.sha256() if segment == EASTERN_EIGHTH else None
     before = None
@@ -349,8 +354,8 @@ def compare_case(case, segment=TURNBACK):
     def check(state, want):
         nonlocal before, floor_start
         checker(state, want)
-        if west is not None:
-            west.observe(state, want)
+        if flyers is not None and flyers.route.first <= want['tick'] <= flyers.route.last:
+            flyers.observe(state, want)
         if eastern is not None:
             eastern.update(queues.eastern_sample(queues.cpp_digest(want['tick'], want['phase'], state), flames.cpp_flames(state)))
         if queue_reference is not None:
@@ -389,8 +394,8 @@ def compare_case(case, segment=TURNBACK):
                                 first=entry.FIRST + offset, hud_completion=hud_completion_oracle(segment))
     if eastern is not None:
         require(eastern.hexdigest() == queues.EASTERN_RECORDS_SHA, 'C++ eastern live records differ')
-    if west is not None:
-        result.update(west.report())
+    if flyers is not None:
+        result.update(flyers.report())
     return result
 
 

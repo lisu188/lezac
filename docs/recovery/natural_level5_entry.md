@@ -148,9 +148,37 @@ must match the independently captured descent route. Only the 288 new
 original rows are stored in `east.json.gz`. The two routes diverge, so the
 longer descent test is retained independently.
 
+#### Close pursuit
+
+The same 289 frames check 867 live kind-3 updates and 1,734 flyer sprite
+samples. The ordered actor digest also binds the walkers and all three
+spawners. Of 70 steering decisions, 61 take two random words each and
+nine target the player directly. There are six simultaneous pairs, 12
+floor reflections and one same-tick steering override.
+
+The registered `natural_level5_east_original` test runs `--demolition`.
+It checks both phases of ticks 12784 through 13072 against the eastern
+actor digest, then continues the terrain check through 13488. The separate
+demolition export starts at 13072 and cannot establish the earlier motion.
+
+- At 12853, using the presented player at (358,128) yields velocity
+  (-258,99). The later position (360,128) would give (-257,102).
+- At 12867, steering produces (-222,165) **before** the left wall changes
+  it to (111,165). The final position is (420,104).
+- At 12895, the first turn uses words 12118 and 60387. The second targets
+  the player directly, leaving the other six draws outside the flyer check.
+
+Isolated execution of the original 1000:705B..741E (exclusive end) from
+the recorded actors, seed and matching tile planes reproduced all 867
+positions, velocities and fractional carries. No near turn advanced the
+seed. The independent integer norm is a check of these observed vectors,
+not a replacement for the [native Real48 path](native_flyer_motion.md).
+The exporter verifies the digest from the private DOS snapshots, while
+the registered replay needs only the checked-in reference and game assets.
+
 ```sh
 python3 -B tools/natural_level5_turnback.py export "$DOS_CAPTURE" "$NEW_FIXTURE" --east
-ctest --test-dir build --output-on-failure -R '^natural_level5_(east_original|turnback_fixture)$'
+ctest --test-dir build --output-on-failure -R '^(level5_flyer_motion|natural_level5_(east_original|turnback_fixture))$'
 ```
 
 ### Demolition after the eastern pickup

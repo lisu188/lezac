@@ -930,6 +930,11 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   checks 2,720 kind-3 updates, 213 far retargets (17 simultaneous pairs),
   16 floor reflections and one replacement against 936 recorded frames.
   These include 721 frames shared with the lower pickup route.
+  The [eastern fork](natural_level5_entry.md#close-pursuit) and
+  [exit replay](natural_level6_entry.md) check another 867 and 2,754
+  kind-3 steps respectively, including 11 close pursuits, one reflected
+  immediately by a wall. These are additional checks of existing routes,
+  not two-player coverage or proof for arbitrary target vectors.
 
 ## Guardrails
 

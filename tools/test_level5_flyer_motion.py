@@ -1,4 +1,4 @@
-"""Small controls for the west-route DOS projection and motion prediction."""
+"""Small controls for Level 5 DOS projections and motion prediction."""
 import hashlib
 import unittest
 
@@ -13,10 +13,11 @@ def actor(position, motion, ai, cursor=50, counter=1, hp=3):
                 animation=[cursor, 49, 51, counter, 2, 1, 1], ai=ai, hp=hp)
 
 
-class WestFlightTest(unittest.TestCase):
+class FlightTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rows = west.reference(west.WEST)
+        cls.east = west.reference(west.EAST)
 
     def inputs(self, tick, count):
         sample = self.rows[tick - west.entry.FIRST]
@@ -54,14 +55,51 @@ class WestFlightTest(unittest.TestCase):
         expected = [[120, 200, 146, 125], [-233, 247, 53, 199]]
         self.assertEqual([flight.predict(m, plane, frame, words)[0]['motion'] for m in (a, b)], expected)
         self.assertEqual(words, [])
-        with self.assertRaisesRegex(EvidenceError, 'short west steering'):
+        with self.assertRaisesRegex(EvidenceError, 'short Level 5 steering'):
             flight.predict(b, plane, frame, words)
         with self.assertRaisesRegex(EvidenceError, 'ambiguous'):
             flight.index_flyers([a, b, a])
 
+    def test_pursuit_uses_the_presented_position_and_strict_radius(self):
+        row = self.east[12853 - west.entry.FIRST]
+        old = actor((433, 99), [64, -60, 104, 11], [14, 277, 108], 51, 0, 4)
+        plane = bytes(110 * 62)
+        self.assertEqual(row['present']['rng'], row['post_update']['rng'])
+        new, _, stats = flight.predict(old, plane, row['present'], [])
+        self.assertEqual((stats['homing'], new['motion']), (1, [-258, 99, 102, 110]))
+        later, _, _ = flight.predict(old, plane, row['post_update'], [])
+        self.assertEqual(later['motion'][:2], [-257, 102])
+        # A synthetic target on the radius must use the far branch.
+        boundary = dict(row['present'], xy=[354, 128])
+        with self.assertRaisesRegex(EvidenceError, 'short Level 5 steering'):
+            flight.predict(old, plane, boundary, [])
+
+    def test_wall_reflects_the_new_pursuit_velocity(self):
+        row = self.east[12867 - west.entry.FIRST]
+        old = actor((419, 103), [-258, -49, 76, 225], [14, 277, 108], 49, 2, 4)
+        plane = bytearray(110 * 62)
+        open_step, _, _ = flight.predict(old, plane, row['present'], [])
+        self.assertEqual(open_step['motion'][:2], [-222, 165])
+        plane[12 * 110 + 51] = 4
+        turned, (edges, _), _ = flight.predict(old, plane, row['present'], [])
+        self.assertEqual(edges, [0, 0, 1, 0])
+        self.assertEqual(turned['motion'], [111, 165, 187, 134])
+        self.assertEqual(turned['position'], [420, 104, 0])
+
+    def test_far_then_near_leaves_later_draws_untouched(self):
+        row = self.east[12895 - west.entry.FIRST]
+        far = actor((236, 38), [105, -254, 52, 11], [11, 457, 86], 49, 2, 4)
+        far['identity'][2] = 2
+        near = actor((429, 99), [58, -135, 138, 78], [14, 277, 108], 50, 0, 4)
+        words = prefix(row['present']['rng'], row['post_update']['rng'], 8)
+        plane = bytes(110 * 62)
+        self.assertEqual(flight.predict(far, plane, row['present'], words)[0]['motion'], [-221, -394, 87, 129])
+        self.assertEqual(flight.predict(near, plane, row['present'], words)[0]['motion'], [249, 120, 131, 198])
+        self.assertEqual(words, [31791, 44159, 35706, 10761, 63483, 46450])
+
     def test_replacement_is_born_before_animation(self):
         row = self.rows[13454 - west.entry.FIRST]
-        raw = flight.WestFlight().raw[1]
+        raw = flight.Flight(flight.WEST).raw[1]
         new = spawn(raw, row['present'], row['post_update'], slot=1)
         self.assertEqual(new['identity'], [3, 4, 1, 1])
         self.assertEqual(new['ai'], [15, 416, 100])
@@ -74,7 +112,8 @@ class WestFlightTest(unittest.TestCase):
 
     def test_reference_binds_order_sprite_and_source(self):
         ds = bytearray(65536)
-        ds[0x79a6], ds[0x208d] = 3, 2
+        ds[0x79a6], ds[0x208d], ds[0x79b7] = 3, 2, 5
+        ds[0x78c2:0x78c4] = (12961 - 2423).to_bytes(2, 'little')
         for n in range(2):
             pos = 0x1bd4 + 38 * n
             ds[pos:pos + 2] = bytes([3, 2 + n])
@@ -84,10 +123,15 @@ class WestFlightTest(unittest.TestCase):
 
         def original(data):
             digest = hashlib.sha256()
-            flight.original_sample(digest, 12961, 'present', data, dict(xy=[0, 0], rng=0))
+            flight.original_sample(digest, 12961, 'present', data, dict(xy=[0, 0], rng=0, frame=12961 - 2423))
             return digest.digest()
 
         baseline = original(ds)
+        for offset in (0x78c2, 0x79b7):
+            changed = ds.copy()
+            changed[offset] ^= 1
+            with self.assertRaisesRegex(EvidenceError, 'boundary differs'):
+                original(changed)
         for offset in (0x74c6 + 30 + 9, 0x74c6 + 30 + 10, 0x74c6 + 30 + 27, 0x1bd4 + 6, 0x1bd4 + 36):
             changed = ds.copy()
             changed[offset] ^= 1
@@ -99,15 +143,16 @@ class WestFlightTest(unittest.TestCase):
         changed[0x1bd4:0x1bd4 + 76] = ds[0x1bd4 + 38:0x1bd4 + 76] + ds[0x1bd4:0x1bd4 + 38]
         self.assertNotEqual(baseline, original(changed))
         ds[0xc322 + 4*52] = 1
-        with self.assertRaisesRegex(EvidenceError, 'ambiguous west sprite'):
+        with self.assertRaisesRegex(EvidenceError, 'ambiguous Level 5 sprite'):
             original(ds)
 
     def test_incomplete_stream_cannot_pass(self):
-        probe = flight.WestFlight()
-        with self.assertRaisesRegex(EvidenceError, 'out of order'):
-            probe.observe({}, dict(tick=flight.FIRST, phase='post_update'))
-        with self.assertRaisesRegex(EvidenceError, 'incomplete'):
-            probe.report()
+        for route in (flight.WEST, flight.EAST, flight.GATE):
+            probe = flight.Flight(route)
+            with self.assertRaisesRegex(EvidenceError, 'out of order'):
+                probe.observe({}, dict(tick=route.first, phase='post_update'))
+            with self.assertRaisesRegex(EvidenceError, 'incomplete'):
+                probe.report()
 
 
 if __name__ == '__main__':

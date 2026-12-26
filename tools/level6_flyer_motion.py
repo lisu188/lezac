@@ -31,10 +31,10 @@ def frame_draws(before, after):
 
 
 def homing(dx, dy, speed):
-    # An independent check for these 13 observed vectors only. An integer
+    # An independent check for the observed Level 5 and 6 vectors only. An integer
     # norm is NOT equivalent to Pascal Real48 rounding for arbitrary inputs.
     square = dx*dx + dy*dy
-    require(square > 0, 'unexpected coincident Level 6 target')
+    require(square > 0, 'unexpected coincident flyer target')
 
     def axis(value):
         magnitude = math.isqrt((value*speed)**2 // square)

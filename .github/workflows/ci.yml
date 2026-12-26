@@ -17,15 +17,17 @@ jobs:
   linux:
     name: Linux build and full test suite
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
       - name: Frozen render cold-checkout regression
         run: python3 -S -B tools/test_frozen_render_checkout.py --out build/frozen-render-checkout
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config libsdl2-dev python3 python3-pil xvfb xdotool x11-xserver-utils dosbox
+          # Only the signed Ubuntu archive supplies these dependencies.
+          ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${ubuntu[@]}" update
+          sudo apt-get "${ubuntu[@]}" install -y cmake ninja-build pkg-config libsdl2-dev python3 python3-pil xvfb xdotool x11-xserver-utils dosbox
       - name: Historical review repair regressions
         env:
           SDL_AUDIODRIVER: dummy
@@ -733,7 +735,7 @@ jobs:
   windows:
     name: Windows build and full test suite
     runs-on: windows-2025
-    timeout-minutes: 240
+    timeout-minutes: 360
     defaults:
       run:
         shell: msys2 {0}

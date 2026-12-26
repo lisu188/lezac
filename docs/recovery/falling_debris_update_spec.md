@@ -432,8 +432,7 @@ Corrected here:
   RNG sites), the collapse branch of the seeder, horizontal friction,
   multi-bounce trajectories.
 - **Since exercised** by the deeper level-2 captures
-  (`tools/capture_original_debris_shatter_procmem.py`,
-  `tools/capture_original_natural_forward_debris_procmem.py`, ~3900 ticks
+  ([shared capture script](../../tools/capture_original_natural_forward_debris_procmem.py), ~3900 ticks
   each, bombing the sites with the deepest free fall):
   - the LANDING-shatter path and the `0x76→0x77→0x78→terminal` playback, at
     ONE GLYPH PER TICK, with the non-fragile `0xFF` terminal

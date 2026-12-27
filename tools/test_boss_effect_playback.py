@@ -8,6 +8,7 @@ import unittest
 import campaign_effect_playback as effects
 import natural_explosion_playback as blast
 import level6_flyer_motion as flyers
+import natural_campaign_clear as campaign
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
 
@@ -41,6 +42,25 @@ class BossEffectTests(unittest.TestCase):
         ds[0xc232:0xc236] = self.descriptors[58]
         with self.assertRaisesRegex(EvidenceError, 'sprite'):
             check('present', 3)
+
+    def test_live_boss_counters(self):
+        # The third damaging update borrows from the reserve: (3, 1) -> (254, 0).
+        tick = 22266
+        raw = bytearray(1612)
+        head = dict(order=1, identity=[30, 6, 0, 0], health=[254, 1, 0, 0, 0, 0, 47])
+        raw[76], raw[76 + 21], raw[76 + 36] = 30, 6, 254
+        timer = 250 - ((campaign.DOS_CLOCK + tick - campaign.FIRST) & 1)
+        segments = []
+        for slot in range(3, 9):
+            at = slot * 38
+            raw[at], raw[at + 21], raw[at + 2] = 31, 5, timer
+            segments.append(dict(identity=[31, 5], health=[255, 1, timer]))
+        row = dict(tick=tick, phase='post_update', state=dict(monsters=[head, *segments]))
+        campaign.check_live_segments(row, raw)
+        for hp, reserve in ((10, 0), (254, 1), (10, 1), (254, False), (254.0, 0)):
+            with self.subTest(hp=hp, reserve=reserve), self.assertRaisesRegex(EvidenceError, 'boss counters'):
+                head['health'][0], head['health'][2] = hp, reserve
+                campaign.check_live_segments(row, raw)
 
     def test_converted_segment(self):
         ds = bytearray(65536)

@@ -99,6 +99,19 @@ including the fatal hit. The SHA-256 of the resulting 492 bytes is
 `a23b1b5b62b80e8055a41d05b28a74c262714b1d39d0a8f585db199ba00aff4c`.
 The previous build passed the four boundary checks but failed this one.
 
+### Live head counters
+
+The original head stores its low health byte at actor offset 36 and a
+reserve at offset 2. Compare these with the live head's trace entries
+`health[0]` and `health[2]` at 1,428 presentations and 1,427 nonfatal
+post-update boundaries. At tick 22,264 the low byte goes from 10 to 8;
+at 22,266 the pair changes from (3, 1) to (254, 0). The generic monster
+fields retained their initial (10, 1) at both transitions. The previous
+trace disagreed at 2,566 of the 2,855 boundaries even though the physical
+records and gameplay frames matched DOS. Only the diagnostic projection
+changes. On the fatal update the head becomes kind 14, so offset 2 and
+`health[2]` are again the ordinary timer (60), not the reserve.
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

@@ -24463,6 +24463,12 @@ private:
         auto animation = [](const ActorAnimation& a) {
             return numbers({a.current, a.first, a.last, a.counter, a.delay, a.mode, a.step});
         };
+        auto monsterHealth = [](const ActiveMonster& m) {
+            // The live head owns bytes +36 and +2 separately. After conversion +2 is a debris timer.
+            const bool head = m.kind == 0x1e;
+            return numbers({head ? m.bossHpByte : m.hp, m.alive, head ? m.bossLives : m.stateTimer,
+                            m.motionTimer, m.deathCredited, m.deathRewardPending, m.corpseSprite});
+        };
         auto player = [&](const Player& p, int index) {
             const bool second = index == 2;
             const auto& inventory = second ? bombInventory2_ : bombInventory_;
@@ -24514,7 +24520,7 @@ private:
             // The fourth trace slot was the transient facing request, consumed before this boundary.
             {"ai", numbers({m.ai0, m.ai1, m.ai2, 0})},
             {"animation", numbers({m.animCursor, m.animFrame, m.animStart, m.animEnd, m.animDelay, m.animMode, m.animStep, m.animTick})},
-            {"health", numbers({m.hp, m.alive, m.stateTimer, m.motionTimer, m.deathCredited, m.deathRewardPending, m.corpseSprite})},
+            {"health", monsterHealth(m)},
             {"edges", numbers({m.edges.top, m.edges.bottom, m.edges.left, m.edges.right})}}));
         for (const auto& r : bonusDrops_) rewards.push_back(trace::object({
             {"order", std::to_string(r.actorOrder)}, {"x", std::to_string(r.x)}, {"y", std::to_string(r.y)},

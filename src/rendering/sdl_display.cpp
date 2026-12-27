@@ -1,7 +1,7 @@
 #include "rendering/sdl_display.hpp"
 #include "rendering/canvas.hpp"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -15,26 +15,28 @@ SdlDisplay::~SdlDisplay() = default;
 
 void SdlDisplay::initialize() {
     std::unique_ptr<SDL_Window, WindowDeleter> window(SDL_CreateWindow(
-        "Larax & Zaco C++ reconstruction", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        kScreenW * 3, kScreenH * 3, SDL_WINDOW_SHOWN));
+        "Larax & Zaco C++ reconstruction", kScreenW * 3, kScreenH * 3, 0));
     if (!window) throw std::runtime_error(SDL_GetError());
     std::unique_ptr<SDL_Renderer, RendererDeleter> renderer(
-        SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_ACCELERATED));
+        SDL_CreateRenderer(window.get(), nullptr));
     if (!renderer) {
-        std::string acceleratedError = SDL_GetError();
+        const std::string defaultError = SDL_GetError();
         SDL_ClearError();
-        renderer.reset(SDL_CreateRenderer(window.get(), -1, SDL_RENDERER_SOFTWARE));
+        renderer.reset(SDL_CreateRenderer(window.get(), SDL_SOFTWARE_RENDERER));
         if (!renderer) {
             throw std::runtime_error(std::string(SDL_GetError()) +
-                                     " (accelerated renderer failed: " + acceleratedError + ")");
+                                     " (default renderer failed: " + defaultError + ")");
         }
     }
-    if (SDL_RenderSetLogicalSize(renderer.get(), kScreenW, kScreenH) != 0) {
+    if (!SDL_SetRenderLogicalPresentation(renderer.get(), kScreenW, kScreenH, SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
         throw std::runtime_error(SDL_GetError());
     }
     std::unique_ptr<SDL_Texture, TextureDeleter> texture(SDL_CreateTexture(
         renderer.get(), SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kScreenW, kScreenH));
-    if (!texture) throw std::runtime_error(SDL_GetError());
+    if (!texture || !SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST) ||
+        !SDL_SetTextureBlendMode(texture.get(), SDL_BLENDMODE_NONE)) {
+        throw std::runtime_error(SDL_GetError());
+    }
 
     // Replace a complete display, releasing old children before their SDL parents.
     texture_ = std::move(texture);
@@ -43,17 +45,12 @@ void SdlDisplay::initialize() {
 }
 
 void SdlDisplay::present(const Canvas& canvas) {
-    if (SDL_UpdateTexture(texture_.get(), nullptr, canvas.pixels().data(),
-                          kScreenW * sizeof(uint32_t)) != 0) {
+    if (!SDL_UpdateTexture(texture_.get(), nullptr, canvas.pixels().data(), kScreenW * sizeof(uint32_t)) ||
+        !SDL_RenderClear(renderer_.get()) ||
+        !SDL_RenderTexture(renderer_.get(), texture_.get(), nullptr, nullptr) ||
+        !SDL_RenderPresent(renderer_.get())) {
         throw std::runtime_error(SDL_GetError());
     }
-    if (SDL_RenderClear(renderer_.get()) != 0) {
-        throw std::runtime_error(SDL_GetError());
-    }
-    if (SDL_RenderCopy(renderer_.get(), texture_.get(), nullptr, nullptr) != 0) {
-        throw std::runtime_error(SDL_GetError());
-    }
-    SDL_RenderPresent(renderer_.get());
 }
 
 }

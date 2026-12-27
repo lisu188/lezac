@@ -71,9 +71,13 @@ def check(app, engine, audio):
             "soundInterruptWork_.dispatchedInstructions += interrupts * uint64_t{24};")
     if "clearSoundLatch(" in body(engine, "renderClockedSamples"):
         raise RuntimeError("clock renderer clears the latch")
-    require(audio, "open", "SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0)")
+    require(audio, "open", "SDL_AudioSpec format{SDL_AUDIO_S16, 1, kAudioSampleRate}",
+            "SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, nullptr, nullptr)",
+            "SDL_ResumeAudioStreamDevice(stream_.get())")
+    require(audio, "queueAudio", "SDL_PutAudioStreamData(stream_.get(), data, static_cast<int>(bytes))")
+    require(audio, "queuedBytes", "SDL_GetAudioStreamQueued(stream_.get())")
     require(audio, "playClockedSamples", "discardClockedSamples();", "maximumBytes")
-    require(audio, "discardClockedSamples", "SDL_ClearQueuedAudio(audioDevice_)", "clockedPrimed_ = false;")
+    require(audio, "discardClockedSamples", "SDL_ClearAudioStream(stream_.get())", "clockedPrimed_ = false;")
 
 
 def main():
@@ -104,6 +108,10 @@ def main():
         (app.replace("replayTime_ + std::chrono::milliseconds{replayPresentationOffset_}", "replayTime_"), engine, audio),
         (app.replace("std::chrono::steady_clock::now()", "std::chrono::system_clock::now()"), engine, audio),
         (app.replace("soundTimeline_.advanceTo(services_.soundTime())", "0"), engine, audio),
+        (app, engine, audio.replace("SDL_ResumeAudioStreamDevice(stream_.get())", "true")),
+        (app, engine, audio.replace("SDL_PutAudioStreamData(stream_.get(), data, static_cast<int>(bytes))", "true")),
+        (app, engine, audio.replace("SDL_GetAudioStreamQueued(stream_.get())", "0")),
+        (app, engine, audio.replace("SDL_ClearAudioStream(stream_.get())", "true")),
     ]
     rejected = 0
     for index, changed in enumerate(mutations):
@@ -114,7 +122,7 @@ def main():
             rejected += 1
     if rejected != len(mutations):
         raise RuntimeError(f"routing mutations accepted: {len(mutations) - rejected}")
-    print("clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=19 native_timing_claim=0")
+    print(f"clocked_sound_routing=ok live_paths=2 request_paths=4 mutations={rejected} native_timing_claim=0")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Larax & Zaco C++ Reconstruction
 
-This directory now contains a C++17/SDL2 source reconstruction of
+This directory now contains a C++23/SDL3 source reconstruction of
 `LEZAC.EXE`, the DOS shareware game released as "Larax & Zaco" 1.0 in 1996.
 
 This is not a mechanical C decompiler output. The original is a 16-bit
@@ -843,8 +843,11 @@ downscaled automatically before metrics are computed.
 For exact oracle work, compare semantic checkpoints rather than elapsed frame
 numbers.
 
+### Native Windows validation
+
 On Windows, the native validation helper configures the local Visual Studio
-Build Tools plus the vcpkg SDL2 package and removes duplicate `PATH`/`Path`
+Build Tools plus the vcpkg SDL3 package (`vcpkg install sdl3:x64-windows`)
+and removes duplicate `PATH`/`Path`
 environment entries before invoking MSBuild:
 
 ```powershell
@@ -852,10 +855,12 @@ powershell -ExecutionPolicy Bypass -File tools/run_native_windows_validation.ps1
   -BuildDir build-win-codex-vs3 -Configuration Debug
 ```
 
-The helper copies the validated vcpkg `SDL2.dll` next to the generated
-`lezac_cpp.exe` after the build and prints `runnable_exe=...`; launch that path
-directly on Windows to avoid missing-runtime-DLL dialogs.
-The CMake install target now stages the executable, `SDL2.dll` on Windows, and
+Use `-VcpkgRoot` to change the default `C:\vcpkg` root, or pass
+`-Sdl3Dir C:\SDK\SDL3-3.4.22\cmake` for the official Visual C++ SDK.
+The helper verifies the copied DLL against the selected CMake target,
+prints `runnable_exe=...`, and builds the test binaries before running CTest.
+Use `-SkipTests` for an application-only build.
+The CMake install target stages the executable, the SDL3 runtime on Windows and Linux, and
 all original/JSON assets into one runnable directory:
 
 ```sh

@@ -22,7 +22,7 @@ def main():
     require(bool(os.environ.get("DISPLAY")), "private Xvfb display required")
     from PIL import Image, ImageGrab
     _, expected = load_fixture()
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_RENDER_DRIVER="software")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software")
     output = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="lezac-main-menu-live-"))
     output.mkdir(parents=True, exist_ok=True)
     captures = []

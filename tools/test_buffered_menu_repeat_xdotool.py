@@ -30,7 +30,7 @@ def prepare_output(requested):
 def observe(exe, output, choice, held, expected):
     from PIL import Image, ImageGrab
     output.mkdir(parents=True, exist_ok=False)
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_RENDER_DRIVER="software")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software")
     result = dict(status="capturing", exe_sha256=sha(exe.read_bytes()), harness_sha256=sha(Path(__file__).read_bytes()),
                   intro_detector_sha256=sha(Path(__file__).with_name("intro_frame.py").read_bytes()),
                   audio="dummy", gameplay_seeded=False, startup_timing_gated=False, physical_keys=True,

@@ -32,7 +32,7 @@ def acquire_window(pid, xdo):
 def observe(exe, output, scenario, expected):
     from PIL import Image, ImageGrab
     output.mkdir()
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_RENDER_DRIVER="software")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software")
     result = dict(status="capturing", scenario=scenario, audio="dummy", normal_entry_point=True,
                   gameplay_seeded=False, startup_timing_gated=False, physical_keys=True,
                   manual_input=False, whole_game_parity=False, exe_sha256=sha(exe.read_bytes()),

@@ -44,7 +44,7 @@ def check(app, cmake):
     )
     if final_service not in live or live.index(final_service) < live.index('runInteractive('):
         raise RuntimeError('missing bracketed final service')
-    if 'SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);' not in raw:
+    if 'sdl_.useDummyAudio();' not in live or live.index('sdl_.useDummyAudio();') > live.index('runInteractive('):
         raise RuntimeError('audible diagnostic')
     if '12000' in live or '18000' in live or 'state.interrupts <' in live:
         raise RuntimeError('fixed wall-clock window restored')
@@ -78,7 +78,7 @@ def main():
         (app.replace('serviced < beforeFinalService',
                      'false', 1), cmake),
         (app.replace('SDL_Delay(850);', 'SDL_Delay(1);', 1), cmake),
-        (app.replace('SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);', ';'), cmake),
+        (app.replace('sdl_.useDummyAudio();', ';'), cmake),
         (app, cmake.replace('NAME clocked_sound_live_${clock_state}_stalled',
                             'NAME disabled_live_${clock_state}_stalled', 1)),
         (app, cmake.replace('"${CMAKE_CURRENT_BINARY_DIR}/clocked-sound-checks" --stall-at-deadline',

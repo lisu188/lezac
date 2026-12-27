@@ -126,7 +126,7 @@ def main():
     start_after = int(next(row["after_seq"] for tag, row in original_records if tag == "event"))
     first_press_after_frame = first_frame + start_after - 1
     args.out.mkdir(parents=True, exist_ok=False)
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11")
     identity = dict(exe_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest(),
                     observer_source_sha256=hashlib.sha256((ROOT / "src/app/app.cpp").read_bytes()).hexdigest(),
                     harness_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     if not os.environ.get("DISPLAY"):
         parser.error("run under xvfb-run -a")
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11")
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lezac-key-live-") as directory:

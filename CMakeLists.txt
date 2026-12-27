@@ -6,8 +6,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED sdl2)
+find_package(SDL3 3.2 CONFIG REQUIRED COMPONENTS SDL3-shared)
 
 add_library(lezac_core STATIC
     src/core/progress.cpp
@@ -42,10 +41,8 @@ add_library(lezac_sound STATIC
     src/sound/sound_interrupt_runtime.cpp
     src/sound/sdl_audio_output.cpp
 )
-target_include_directories(lezac_sound PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${SDL2_INCLUDE_DIRS})
-target_link_directories(lezac_sound PRIVATE ${SDL2_LIBRARY_DIRS})
-target_link_libraries(lezac_sound PUBLIC lezac_resources ${SDL2_LIBRARIES})
-target_compile_options(lezac_sound PRIVATE ${SDL2_CFLAGS_OTHER})
+target_include_directories(lezac_sound PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(lezac_sound PUBLIC lezac_resources SDL3::SDL3-shared)
 
 add_library(lezac_sound_diagnostics STATIC
     src/diagnostics/sound/sound_synthesis_diagnostics.cpp
@@ -65,10 +62,8 @@ add_library(lezac_rendering STATIC
     src/rendering/text_renderer.cpp
     src/rendering/sdl_display.cpp
 )
-target_include_directories(lezac_rendering PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src PRIVATE ${SDL2_INCLUDE_DIRS})
-target_link_libraries(lezac_rendering PUBLIC lezac_resources PRIVATE ${SDL2_LIBRARIES})
-target_link_directories(lezac_rendering PUBLIC ${SDL2_LIBRARY_DIRS})
-target_compile_options(lezac_rendering PRIVATE ${SDL2_CFLAGS_OTHER})
+target_include_directories(lezac_rendering PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(lezac_rendering PUBLIC lezac_resources PRIVATE SDL3::SDL3-shared)
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/LEZAC.EXE")
 include(tools/extract_information.cmake)
@@ -85,58 +80,28 @@ target_include_directories(lezac_app_loop PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
 target_compile_features(lezac_app_loop PUBLIC cxx_std_23)
 
 add_library(lezac_gameplay STATIC src/gameplay/gameplay_operations.cpp)
-target_include_directories(lezac_gameplay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${SDL2_INCLUDE_DIRS})
+target_include_directories(lezac_gameplay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_gameplay PUBLIC lezac_core lezac_resources lezac_sound lezac_rendering lezac_ui)
 
 add_library(lezac_application OBJECT src/app/app.cpp src/app/sdl_runtime.cpp src/app/input_mapper.cpp
     src/diagnostics/frame_inspector.cpp)
 target_compile_definitions(lezac_application PRIVATE SDL_MAIN_HANDLED)
-target_include_directories(lezac_application PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${SDL2_INCLUDE_DIRS})
-target_compile_options(lezac_application PRIVATE ${SDL2_CFLAGS_OTHER})
+target_include_directories(lezac_application PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(lezac_application PRIVATE SDL3::SDL3-shared)
 add_executable(lezac_cpp src/main.cpp $<TARGET_OBJECTS:lezac_application>)
-target_compile_definitions(lezac_cpp PRIVATE SDL_MAIN_HANDLED)
-target_include_directories(lezac_cpp PRIVATE ${SDL2_INCLUDE_DIRS})
-target_link_directories(lezac_cpp PRIVATE ${SDL2_LIBRARY_DIRS})
-target_link_libraries(lezac_cpp PRIVATE lezac_gameplay lezac_core lezac_resources lezac_resource_diagnostics lezac_sound lezac_sound_diagnostics lezac_rendering lezac_ui lezac_ui_diagnostics lezac_app_loop ${SDL2_LIBRARIES})
-target_compile_options(lezac_cpp PRIVATE ${SDL2_CFLAGS_OTHER})
+target_link_libraries(lezac_cpp PRIVATE lezac_gameplay lezac_core lezac_resources lezac_resource_diagnostics lezac_sound lezac_sound_diagnostics lezac_rendering lezac_ui lezac_ui_diagnostics lezac_app_loop SDL3::SDL3-shared)
 
 if(WIN32)
-    set(LEZAC_SDL2_RUNTIME_HINTS)
-    if(SDL2_PREFIX)
-        list(APPEND LEZAC_SDL2_RUNTIME_HINTS "${SDL2_PREFIX}/bin")
-    endif()
-    foreach(sdl2_library_dir IN LISTS SDL2_LIBRARY_DIRS)
-        list(APPEND LEZAC_SDL2_RUNTIME_HINTS "${sdl2_library_dir}/../bin")
-    endforeach()
-    foreach(sdl2_include_dir IN LISTS SDL2_INCLUDE_DIRS)
-        list(APPEND LEZAC_SDL2_RUNTIME_HINTS "${sdl2_include_dir}/../bin")
-        list(APPEND LEZAC_SDL2_RUNTIME_HINTS "${sdl2_include_dir}/../../bin")
-    endforeach()
-    if(DEFINED ENV{VCPKG_ROOT})
-        if(VCPKG_TARGET_TRIPLET)
-            list(APPEND LEZAC_SDL2_RUNTIME_HINTS
-                "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}/bin"
-                "$ENV{VCPKG_ROOT}/packages/sdl2_${VCPKG_TARGET_TRIPLET}/bin")
-        endif()
-    endif()
-    if(DEFINED ENV{PATH})
-        file(TO_CMAKE_PATH "$ENV{PATH}" LEZAC_ENV_PATH)
-        list(APPEND LEZAC_SDL2_RUNTIME_HINTS ${LEZAC_ENV_PATH})
-    endif()
-    find_file(LEZAC_SDL2_RUNTIME_DLL NAMES SDL2.dll HINTS ${LEZAC_SDL2_RUNTIME_HINTS})
-    if(LEZAC_SDL2_RUNTIME_DLL)
-        include(tools/windows_sdl_companion.cmake)
-        lezac_windows_sdl_companion(LEZAC_SDL3_RUNTIME_DLL "${LEZAC_SDL2_RUNTIME_DLL}")
-        add_custom_command(
-            TARGET lezac_cpp POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    ${LEZAC_SDL2_RUNTIME_DLL} ${LEZAC_SDL3_RUNTIME_DLL}
-                    $<TARGET_FILE_DIR:lezac_cpp>
-            VERBATIM
-        )
-    else()
-        message(WARNING "SDL2.dll was not found; lezac_cpp.exe may need SDL2.dll on PATH")
-    endif()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdl3-runtime-$<CONFIG>.txt"
+         CONTENT "$<TARGET_FILE:SDL3::SDL3-shared>")
+    add_custom_command(TARGET lezac_cpp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:lezac_cpp>"
+        VERBATIM)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_target_properties(lezac_cpp PROPERTIES
+        BUILD_RPATH "$<TARGET_FILE_DIR:SDL3::SDL3-shared>"
+        INSTALL_RPATH "$ORIGIN")
 endif()
 
 set(LEZAC_JSON_RESOURCES
@@ -193,7 +158,7 @@ endforeach()
 foreach(resource IN LISTS LEZAC_ORIGINAL_RESOURCES)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/${resource} DESTINATION .)
 endforeach()
-if(WIN32 AND (MINGW OR LEZAC_SDL3_RUNTIME_DLL))
+if(WIN32 AND MINGW)
     get_filename_component(LEZAC_RUNTIME_COMPILER_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
     if(CMAKE_OBJDUMP AND EXISTS "${CMAKE_OBJDUMP}")
         set(LEZAC_PE_TOOL objdump)
@@ -206,8 +171,20 @@ if(WIN32 AND (MINGW OR LEZAC_SDL3_RUNTIME_DLL))
     endif()
     configure_file(tools/install_windows_runtime.cmake.in install_windows_runtime.cmake @ONLY)
     install(CODE "set(LEZAC_RUNTIME_EXECUTABLE \"$<TARGET_FILE:lezac_cpp>\")\ninclude(\"${CMAKE_CURRENT_BINARY_DIR}/install_windows_runtime.cmake\")")
-elseif(WIN32 AND LEZAC_SDL2_RUNTIME_DLL)
-    install(FILES ${LEZAC_SDL2_RUNTIME_DLL} DESTINATION .)
+elseif(WIN32)
+    install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION .)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The imported library may itself be a symlink. Ship the real bytes, under
+    # the SONAME that the loader requests after the package is relocated.
+    install(CODE [[
+        file(REAL_PATH "$<TARGET_FILE:SDL3::SDL3-shared>" sdl3_library)
+        set(SDL3_RUNTIME_NAME "$<TARGET_SONAME_FILE_NAME:SDL3::SDL3-shared>")
+        file(INSTALL DESTINATION "${CMAKE_INSTALL_PREFIX}/." TYPE FILE
+             FILES "${sdl3_library}" RENAME "${SDL3_RUNTIME_NAME}")
+    ]])
+endif()
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(CODE "set(SDL3_RUNTIME \"$<TARGET_FILE:SDL3::SDL3-shared>\")\ninclude(\"${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sdl3_runtime.cmake\")")
 endif()
 
 include(CTest)
@@ -227,7 +204,6 @@ if(BUILD_TESTING)
         add_dependencies(${target} lezac_cpp)
     endfunction()
     add_executable(lezac_gameplay_api_test tests/gameplay_api_test.cpp)
-    target_compile_definitions(lezac_gameplay_api_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_gameplay_api_test PRIVATE lezac_gameplay)
     add_test(NAME gameplay_owned_fixture_api COMMAND lezac_gameplay_api_test)
     add_test(NAME actor_contact_step_original COMMAND lezac_gameplay_api_test --actor-contact-step)
@@ -591,8 +567,8 @@ if(BUILD_TESTING)
     add_test(NAME cpp23_standard_contract COMMAND lezac_cpp23_contract_test)
     add_executable(lezac_sdl_display_ownership_test
         tests/rendering/sdl_display_ownership_test.cpp src/rendering/sdl_display.cpp)
-    target_include_directories(lezac_sdl_display_ownership_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/rendering/sdl_stub ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_include_directories(lezac_sdl_display_ownership_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(lezac_sdl_display_ownership_test PRIVATE SDL3::Headers)
     add_test(NAME sdl_display_ownership COMMAND lezac_sdl_display_ownership_test)
     set_tests_properties(cpp23_standard_contract sdl_display_ownership PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy")
@@ -696,6 +672,14 @@ if(BUILD_TESTING)
         COMMAND lezac_clocked_sound_test ${CMAKE_CURRENT_SOURCE_DIR}/PROEFS.SON)
     set_tests_properties(clocked_sound PROPERTIES PASS_REGULAR_EXPRESSION
         "clocked_sound=ok boundaries=1000 trajectories=16 terminal_order=1 priority_lifetime=1 ignored_commands=2 replacement_phase=1 period_zero=1 catchup_states=136 active_tail=1 long_stalls=2 sustained_tone=1 skipped_pcm_claim=0 native_timing_claim=0")
+    add_executable(lezac_sdl3_runtime_test tests/app/sdl3_runtime_test.cpp src/app/sdl_runtime.cpp)
+    target_compile_definitions(lezac_sdl3_runtime_test PRIVATE SDL_MAIN_HANDLED)
+    target_link_libraries(lezac_sdl3_runtime_test PRIVATE lezac_sound)
+    add_test(NAME sdl3_runtime_silent COMMAND lezac_sdl3_runtime_test)
+    set_tests_properties(sdl3_runtime_silent PROPERTIES
+        ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=invalid-audio;SDL_VIDEO_DRIVER=invalid-video"
+        PASS_REGULAR_EXPRESSION "sdl3_runtime=ok audio=dummy video=dummy stream_opens=3")
+
     add_test(NAME clocked_sound_app COMMAND lezac_cpp --debug-clocked-sound
         "${CMAKE_CURRENT_BINARY_DIR}/clocked-sound-checks")
     set_tests_properties(clocked_sound_app PROPERTIES
@@ -738,9 +722,7 @@ if(BUILD_TESTING)
         "sound_interrupt=ok phase_cases=16777216 bank_cases=8320 direct_cases=149445 inactive_cases=65536 priority_cases=65536 trajectories=14 observed_seed_ticks=8")
 
     add_executable(lezac_main_menu_test tests/ui/main_menu_test.cpp src/app/input_mapper.cpp)
-    target_compile_definitions(lezac_main_menu_test PRIVATE SDL_MAIN_HANDLED)
-    target_include_directories(lezac_main_menu_test PRIVATE ${SDL2_INCLUDE_DIRS})
-    target_link_libraries(lezac_main_menu_test PRIVATE lezac_ui lezac_rendering)
+    target_link_libraries(lezac_main_menu_test PRIVATE lezac_ui lezac_rendering SDL3::Headers)
     add_test(NAME main_menu_models COMMAND lezac_main_menu_test)
     set_tests_properties(main_menu_models PROPERTIES PASS_REGULAR_EXPRESSION "main_menu=ok cells=9 first_y=77 trail=5 languages=2 timing=1 consumed_keys=1 rollover=1 buffered_keys=1 ignored_choices=33 readiness_modes=3 consumed_enter=1 fresh_choices=2 accepted_choices=7 character_translation=1 case_cancel=1 keypad_locks=1 legacy_aliases=3 physical_controls_unchanged=1 control_noncharacters=15 enhanced_function_keys=2 alt_decimal_cases=512 alt_release=1 alt_overlap=1 keypad_alt_filtered=6 keypad_control_filtered=5 alt_decimal_zero=1 control_keypad_enter=1")
     add_executable(lezac_ui_components_test tests/ui/ui_components_test.cpp)
@@ -1012,8 +994,8 @@ if(BUILD_TESTING)
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)
-        add_test(NAME windows_sdl_companion_policy COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_windows_sdl_companion.py ${CMAKE_COMMAND})
+        add_test(NAME sdl3_runtime_policy COMMAND ${Python3_EXECUTABLE} -S -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_sdl3_runtime.py ${CMAKE_COMMAND})
         add_test(NAME gameplay_ownership_guards COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_gameplay_ownership.py)
         add_test(NAME frame_post_render_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
@@ -2551,7 +2533,7 @@ if(BUILD_TESTING)
         add_test(NAME clocked_sound_routing
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing PROPERTIES PASS_REGULAR_EXPRESSION
-            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=19 native_timing_claim=0")
+            "clocked_sound_routing=ok live_paths=2 request_paths=4 mutations=23 native_timing_claim=0")
         add_test(NAME clocked_sound_routing_mutations
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clocked_sound_routing.py)
         set_tests_properties(clocked_sound_routing_mutations PROPERTIES
@@ -2655,7 +2637,7 @@ if(BUILD_TESTING)
     set_tests_properties(install_layout_smoke PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         PASS_REGULAR_EXPRESSION
-            "^install_layout=ok resources=20 sdl2_runtime=[01] validate=1")
+            "^install_layout=ok resources=20 sdl3_runtime=[01] validate=1")
 
     add_test(NAME windows_runtime_policy
         COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_windows_runtime_policy.cmake)
@@ -2867,9 +2849,8 @@ if(BUILD_TESTING)
             "gameplay_palette_presentation=ok frames=80 pre_actor_frame_retained=1 indexed_pixels=[0-9]+ rgb_pixels=[0-9]+ recolored_world=[0-9]+ recolored_hud=[0-9]+ actual_tick_and_present=1 seeded_scene=1 natural_route=0 whole_game_parity=0")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND)
         add_library(lezac_sdl_present_observer SHARED tests/rendering/sdl_present_observer.cpp)
-        target_include_directories(lezac_sdl_present_observer PRIVATE ${SDL2_INCLUDE_DIRS})
-        target_link_libraries(lezac_sdl_present_observer PRIVATE ${SDL2_LIBRARIES} ${CMAKE_DL_LIBS})
-        target_link_directories(lezac_sdl_present_observer PRIVATE ${SDL2_LIBRARY_DIRS})
+        target_link_libraries(lezac_sdl_present_observer PRIVATE SDL3::SDL3-shared ${CMAKE_DL_LIBS})
+        set_property(TARGET lezac_sdl_present_observer APPEND PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:SDL3::SDL3-shared>")
         add_test(NAME gameplay_palette_sdl_submission
             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_gameplay_palette_present.py
                 --exe $<TARGET_FILE:lezac_cpp> --observer $<TARGET_FILE:lezac_sdl_present_observer>)
@@ -3713,7 +3694,6 @@ if(BUILD_TESTING)
         set_tests_properties(startup_held_fire_capture_guard PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
         add_executable(lezac_startup_held_replay tests/gameplay/startup_held_replay.cpp)
-        target_compile_definitions(lezac_startup_held_replay PRIVATE SDL_MAIN_HANDLED)
         target_link_libraries(lezac_startup_held_replay PRIVATE lezac_gameplay)
         add_test(NAME startup_held_replay_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_startup_held_replay.py

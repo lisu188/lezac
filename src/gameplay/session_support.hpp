@@ -19,7 +19,6 @@
 #include "gameplay/player_start.hpp"
 #include "ui/models.hpp"
 #include "rendering/presentation_state.hpp"
-#include <SDL.h>
 #include "app/sdl_runtime.hpp"
 #include "app/startup_clock.hpp"
 #include "app/governed_loop.hpp"

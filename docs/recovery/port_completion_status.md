@@ -31,7 +31,7 @@ stale-slot inheritance, mixed actor pools, natural campaign completion,
 rendered parity or sound timing. Hosted compiled comparison remains a separate
 delivery gate; source/oracle checks alone do not prove C++ parity.
 
-The C++17/SDL2 reconstruction of `LEZAC.EXE` is not yet functionally complete.
+The C++23/SDL3 reconstruction of `LEZAC.EXE` is not yet functionally complete.
 The [2026-10-08 PC speaker pitch correction](sound_pitch_2026-10-08.md) fixes
 frequency/reload inversion, low-frequency silence and pitch clamping. Its
 exhaustive compiled conversion and PCM checks are bounded opcode-model

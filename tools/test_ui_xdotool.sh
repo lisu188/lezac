@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export SDL_AUDIODRIVER=dummy
+export SDL_VIDEODRIVER=x11 SDL_VIDEO_DRIVER=x11
 
 if [[ $# -ne 1 ]]; then
     echo "usage: $0 /path/to/lezac_cpp" >&2

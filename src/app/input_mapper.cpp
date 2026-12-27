@@ -14,7 +14,7 @@ bool InputMapper::isBufferedMenuKey(SDL_Keycode key, uint16_t modifiers) {
             return false;
         default: break;
     }
-    if (modifiers & (KMOD_ALT | KMOD_CTRL)) {
+    if (modifiers & (SDL_KMOD_ALT | SDL_KMOD_CTRL)) {
         switch (key) {
             case SDLK_KP_MINUS: case SDLK_KP_PLUS: case SDLK_KP_PERIOD:
             case SDLK_KP_MULTIPLY: case SDLK_KP_DIVIDE:
@@ -22,15 +22,15 @@ bool InputMapper::isBufferedMenuKey(SDL_Keycode key, uint16_t modifiers) {
             default: break;
         }
     }
-    if (modifiers & KMOD_ALT) {
+    if (modifiers & SDL_KMOD_ALT) {
         if (key == SDLK_TAB || key == SDLK_RETURN || key == SDLK_KP_ENTER ||
             (key >= SDLK_KP_1 && key <= SDLK_KP_0)) return false;
-    } else if (modifiers & KMOD_CTRL) {
+    } else if (modifiers & SDL_KMOD_CTRL) {
         switch (key) {
             case SDLK_1: case SDLK_3: case SDLK_4: case SDLK_5:
             case SDLK_7: case SDLK_8: case SDLK_9: case SDLK_0:
-            case SDLK_EQUALS: case SDLK_SEMICOLON: case SDLK_QUOTE:
-            case SDLK_BACKQUOTE: case SDLK_COMMA: case SDLK_PERIOD: case SDLK_SLASH:
+            case SDLK_EQUALS: case SDLK_SEMICOLON: case SDLK_APOSTROPHE:
+            case SDLK_GRAVE: case SDLK_COMMA: case SDLK_PERIOD: case SDLK_SLASH:
                 return false;
             default: break;
         }
@@ -45,8 +45,8 @@ std::optional<ui::Key> InputMapper::bufferedMenuKeyDown(SDL_Keycode code, uint16
         return std::nullopt;
     }
     if (altStateObserved_)
-        modifiers = static_cast<uint16_t>((modifiers & ~KMOD_ALT) | (altHeld_ ? KMOD_LALT : 0));
-    if ((modifiers & KMOD_ALT) &&
+        modifiers = static_cast<uint16_t>((modifiers & ~SDL_KMOD_ALT) | (altHeld_ ? SDL_KMOD_LALT : 0));
+    if ((modifiers & SDL_KMOD_ALT) &&
         ((code >= SDLK_KP_1 && code <= SDLK_KP_0) || code == SDLK_KP_PERIOD)) {
         // The observed BIOS also treats keypad decimal as an Alt zero digit.
         const int digit = code == SDLK_KP_0 || code == SDLK_KP_PERIOD ? 0 : code - SDLK_KP_1 + 1;
@@ -67,7 +67,7 @@ std::optional<ui::Key> InputMapper::bufferedMenuKeyUp(SDL_Keycode code) {
     return static_cast<ui::Key>(character);
 }
 ui::Key InputMapper::key(SDL_Keycode key) {
-    if (key >= SDLK_a && key <= SDLK_z) return static_cast<ui::Key>(static_cast<int>(ui::Key::A) + key - SDLK_a);
+    if (key >= SDLK_A && key <= SDLK_Z) return static_cast<ui::Key>(static_cast<int>(ui::Key::A) + key - SDLK_A);
     switch (key) {
         case SDLK_BACKSPACE: return ui::Key::Backspace;
         case SDLK_RETURN: return ui::Key::Return;
@@ -87,9 +87,9 @@ ui::Key InputMapper::key(SDL_Keycode key) {
 }
 
 ui::Key InputMapper::mainMenuKey(SDL_Keycode code, uint16_t modifiers) {
-    const bool shift = (modifiers & KMOD_SHIFT) != 0;
-    const bool caps = (modifiers & KMOD_CAPS) != 0;
-    if (modifiers & KMOD_ALT) {
+    const bool shift = (modifiers & SDL_KMOD_SHIFT) != 0;
+    const bool caps = (modifiers & SDL_KMOD_CAPS) != 0;
+    if (modifiers & SDL_KMOD_ALT) {
         // CRT.ReadKey exposes the second extended byte as a menu character.
         switch (code) {
             case SDLK_F2: return ui::Key::I; // BIOS scan 0x69.
@@ -98,12 +98,12 @@ ui::Key InputMapper::mainMenuKey(SDL_Keycode code, uint16_t modifiers) {
             default: return ui::Key::Unknown;
         }
     }
-    if (modifiers & KMOD_CTRL)
+    if (modifiers & SDL_KMOD_CTRL)
         return code == SDLK_ESCAPE ? ui::Key::Escape : ui::Key::Unknown;
-    if (code >= SDLK_a && code <= SDLK_z && shift != caps) return ui::Key::Unknown;
+    if (code >= SDLK_A && code <= SDLK_Z && shift != caps) return ui::Key::Unknown;
     if ((code == SDLK_1 || code == SDLK_2) && shift) return ui::Key::Unknown;
     if (code == SDLK_KP_1 || code == SDLK_KP_2) {
-        const bool num = (modifiers & KMOD_NUM) != 0;
+        const bool num = (modifiers & SDL_KMOD_NUM) != 0;
         // Original physical-key captures select a digit with either flag set.
         if (!num && !shift) return ui::Key::Unknown;
         return code == SDLK_KP_1 ? ui::Key::One : ui::Key::Two;
@@ -111,7 +111,7 @@ ui::Key InputMapper::mainMenuKey(SDL_Keycode code, uint16_t modifiers) {
     return key(code);
 }
 
-void InputMapper::clearHeldGameplayKeys(const uint8_t* keys) {
+void InputMapper::clearHeldGameplayKeys(const bool* keys) {
     // 1000:2B4E..2B80 clears the game's banks, not the physical keyboard.
     clearedAtLevelStart_.reset();
     for (const auto code : {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_M, SDL_SCANCODE_C,
@@ -121,11 +121,11 @@ void InputMapper::clearHeldGameplayKeys(const uint8_t* keys) {
 
 void InputMapper::observeKeyMake(SDL_Scancode code) {
     // Typematic makes can also repopulate a cleared bank.
-    if (code > SDL_SCANCODE_UNKNOWN && code < SDL_NUM_SCANCODES)
+    if (code > SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT)
         clearedAtLevelStart_.reset(code);
 }
 
-gameplay::FrameControls InputMapper::controlsFromKeyboard(const uint8_t* keys, int playerCount) const {
+gameplay::FrameControls InputMapper::controlsFromKeyboard(const bool* keys, int playerCount) const {
     const auto held = [&](SDL_Scancode code) { return keys[code] && !clearedAtLevelStart_[code]; };
     gameplay::FrameControls controls;
     controls.hasPhysicalDownBanks = true;

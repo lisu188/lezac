@@ -1,6 +1,8 @@
+#include "diagnostics/frame_inspector.hpp"
 #include "rendering/canvas.hpp"
 #include "rendering/color.hpp"
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 using namespace lezac;
@@ -43,6 +45,19 @@ int main() {
                 "direct RGB overwrite kept old palette ownership");
         canvas.clear(0xff112233u);
         require(!canvas.resolvePalette(palette), "cleared canvas retained indexed ownership");
+
+        const diagnostics::FrameInspector inspect(canvas);
+        const auto cleared = canvas.pixels();
+        constexpr int max = std::numeric_limits<int>::max();
+        canvas.pixel(319, 199, 1);
+        require(inspect.regionHasVariation(318, 198, max, max), "oversized rectangle missed last pixel");
+        require(!inspect.regionHasVariation(319, 199, 2, 2), "clipped one-pixel region varied");
+        require(inspect.regionChanged(cleared, 319, 199, 1, 1), "last pixel comparison failed");
+        require(!inspect.regionChanged(cleared, 0, 0, 319, 200), "pixel outside rectangle included");
+        require(!inspect.regionChanged({}, 0, 0, 320, 200), "mismatched frame compared");
+        require(inspect.countColorInRegion(-2, -3, 5, 6, 0xff112233u) == 9, "top-left clipping");
+        require(inspect.countColorInRegion(5, 5, -2, 3, 0xff112233u) == 0, "negative width");
+        require(!inspect.regionHasVariation(0, 200, 320, 1), "offscreen row varied");
         std::cout << "canvas_palette=ok indices=256 pixels=64000 rgb_preserved=1 ownership_preserved=1 clip_preserved=1 idempotent=1\n";
         return 0;
     } catch (const std::exception& error) {

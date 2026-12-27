@@ -2,59 +2,50 @@
 
 #include <fstream>
 #include <iterator>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 
 namespace lezac::resources {
+namespace {
+
+template <typename Result>
+Result readResource(const std::string& path, std::ios::openmode mode) {
+    std::ifstream in(path, mode);
+    if (!in && path.find_first_of("/\\") == std::string::npos) {
+        in.clear();
+        in.open("src/" + path, mode);
+    }
+    if (!in) throw std::runtime_error("cannot open " + path);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+template <typename T>
+std::vector<T> parseHexList(const std::string& hexList) {
+    std::istringstream input(hexList);
+    std::vector<T> out;
+    for (const auto& token : std::views::istream<std::string>(input)) {
+        out.push_back(static_cast<T>(std::stoi(token, nullptr, 16)));
+    }
+    return out;
+}
+
+}  // namespace
 
 std::vector<uint8_t> readFile(const std::string& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in && path.find('/') == std::string::npos &&
-        path.find('\\') == std::string::npos) {
-        in.clear();
-        in.open("src/" + path, std::ios::binary);
-    }
-    if (!in) {
-        throw std::runtime_error("cannot open " + path);
-    }
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(in),
-                                std::istreambuf_iterator<char>());
+    return readResource<std::vector<uint8_t>>(path, std::ios::binary);
 }
 
 std::string readTextFile(const std::string& path) {
-    std::ifstream in(path);
-    if (!in && path.find('/') == std::string::npos &&
-        path.find('\\') == std::string::npos) {
-        in.clear();
-        in.open("src/" + path);
-    }
-    if (!in) {
-        throw std::runtime_error("cannot open " + path);
-    }
-    return std::string(std::istreambuf_iterator<char>(in),
-                       std::istreambuf_iterator<char>());
+    return readResource<std::string>(path, std::ios::in);
 }
 
 std::vector<uint8_t> parseHexByteList(const std::string& hexList) {
-    std::vector<uint8_t> out;
-    std::istringstream iss(hexList);
-    std::string token;
-    while (iss >> token) {
-        int value = std::stoi(token, nullptr, 16);
-        out.push_back(static_cast<uint8_t>(value));
-    }
-    return out;
+    return parseHexList<uint8_t>(hexList);
 }
 
 std::vector<uint16_t> parseHexWordList(const std::string& hexList) {
-    std::vector<uint16_t> out;
-    std::istringstream iss(hexList);
-    std::string token;
-    while (iss >> token) {
-        int value = std::stoi(token, nullptr, 16);
-        out.push_back(static_cast<uint16_t>(value));
-    }
-    return out;
+    return parseHexList<uint16_t>(hexList);
 }
 
 }

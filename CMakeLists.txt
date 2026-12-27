@@ -2,7 +2,16 @@ cmake_minimum_required(VERSION 3.20)
 
 project(lezac_cpp LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 23)
+# Prefer the newest mode the toolchain advertises, retaining the GCC 13 CI baseline.
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+        set(CMAKE_CXX_STANDARD 26)
+    else()
+        set(CMAKE_CXX_STANDARD 23)
+    endif()
+elseif(CMAKE_CXX_STANDARD LESS 23)
+    message(FATAL_ERROR "LEZAC requires C++23 or newer")
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -33,7 +42,10 @@ add_library(lezac_resources STATIC
 target_include_directories(lezac_resources PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_resources PUBLIC lezac_core)
 
-add_library(lezac_resource_diagnostics STATIC src/diagnostics/level_words.cpp)
+add_library(lezac_resource_diagnostics STATIC
+    src/diagnostics/level_words.cpp
+    src/diagnostics/runtime_oracles.cpp
+)
 target_link_libraries(lezac_resource_diagnostics PUBLIC lezac_resources)
 
 add_library(lezac_sound STATIC
@@ -86,6 +98,9 @@ target_link_libraries(lezac_gameplay PUBLIC lezac_core lezac_resources lezac_sou
 add_library(lezac_application OBJECT src/app/app.cpp src/app/sdl_runtime.cpp src/app/input_mapper.cpp
     src/diagnostics/frame_inspector.cpp)
 target_compile_definitions(lezac_application PRIVATE SDL_MAIN_HANDLED)
+target_compile_options(lezac_application PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=return-type>
+    $<$<CXX_COMPILER_ID:MSVC>:/we4715>)
 target_include_directories(lezac_application PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_application PRIVATE SDL3::SDL3-shared)
 add_executable(lezac_cpp src/main.cpp $<TARGET_OBJECTS:lezac_application>)
@@ -535,7 +550,7 @@ if(BUILD_TESTING)
     set_tests_properties(pattern_fill_unit PROPERTIES
         TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "^pattern_fill=ok patterns=6400 compared_pixels=409600000 budgets=9 original_cursor_cases=3 semantic_stages=3 invalid_inputs=6 timing_claim=0")
-    add_executable(lezac_canvas_palette_test tests/rendering/canvas_palette_test.cpp)
+    add_executable(lezac_canvas_palette_test tests/rendering/canvas_palette_test.cpp src/diagnostics/frame_inspector.cpp)
     target_link_libraries(lezac_canvas_palette_test PRIVATE lezac_rendering)
     add_test(NAME canvas_palette_unit COMMAND lezac_canvas_palette_test)
     set_tests_properties(canvas_palette_unit PROPERTIES
@@ -3919,7 +3934,7 @@ if(BUILD_TESTING)
         add_test(NAME explosion_lane_result_layout_expectations
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_explosion_lane_result_layout.py
-                    ${CMAKE_CURRENT_SOURCE_DIR})
+                    ${CMAKE_CURRENT_SOURCE_DIR} --exe $<TARGET_FILE:lezac_cpp>)
         set_tests_properties(explosion_lane_result_layout_expectations PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION

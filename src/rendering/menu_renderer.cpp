@@ -3,6 +3,8 @@
 #include "resources/palette.hpp"
 #include "ui/level_flow.hpp"
 #include <algorithm>
+#include <ranges>
+#include <span>
 #include <string>
 
 namespace lezac::rendering {
@@ -11,42 +13,37 @@ using namespace resources;
 using namespace ui;
 
 namespace {
-class MenuPainter {
-public:
-    MenuPainter(Canvas& canvas, TextRenderer& text, const AssetCatalog& assets,
-                const PresentationState& presentation, const GameRenderer& renderer,
-                const MenuView& menu)
-        : canvas_(canvas), text_(text), assets_(assets), presentation_(presentation),
-          renderer_(renderer), menu_(menu) {}
-    void drawBackground(int camX, int camY) {
+struct MenuPainter {
+    Canvas& canvas_;
+    TextRenderer& text_;
+    const AssetCatalog& assets_;
+    const MenuView& menu_;
+
+    void drawBackground() {
         // The SFONLEF.ZBG title image backing the menu. The in-game
         // showBackground_ toggle only affects the gameplay sky (drawGradientSky),
         // so the menu title is always drawn.
         Palette palette = assets_.backgroundPalette();
         if (menu_.page == MenuPage::Main && menu_.mainMenuFade < 63) {
-            for (size_t i = 0; i < palette.size(); ++i) {
+            const auto fade = [&](uint8_t value) {
+                return vga6To8(static_cast<uint8_t>((value >> 2) * menu_.mainMenuFade / 63));
+            };
+            for (auto [i, color] : std::views::enumerate(palette)) {
                 if (i == 10) continue;
-                auto fade = [&](uint8_t value) {
-                    return vga6To8(static_cast<uint8_t>((value >> 2) * menu_.mainMenuFade / 63));
-                };
-                palette[i] = {fade(palette[i].r), fade(palette[i].g), fade(palette[i].b)};
+                color = {fade(color.r), fade(color.g), fade(color.b)};
             }
         }
+        const auto& background = assets_.background();
         for (int y = 0; y < kScreenH; ++y) {
+            const auto row = static_cast<size_t>(y % background.height) * background.width;
             for (int x = 0; x < kScreenW; ++x) {
-                int bx = (x + camX / 4) % assets_.background().width;
-                int by = (y + camY / 4) % assets_.background().height;
-                if (bx < 0) bx += assets_.background().width;
-                if (by < 0) by += assets_.background().height;
-                canvas_.pixel(x, y,
-                      argb(palette,
-                           assets_.background().pixels[static_cast<size_t>(by) * assets_.background().width + bx]));
+                canvas_.pixel(x, y, argb(palette, background.pixels[row + x % background.width]));
             }
         }
     }
 
     void drawMenu() {
-        drawBackground(0, 0);
+        drawBackground();
         if (menu_.page == MenuPage::Main) {
             // The original main menu is the SFONLEF.ZBG title screen with the
             // menu options drawn directly over the art (Italian by default; L
@@ -64,14 +61,13 @@ public:
                 const size_t iteration = std::min(remaining, lineSteps);
                 const int x = kScreenW / 2 - static_cast<int>(line.size()) * kMainMenuCellAdvance / 2;
                 for (size_t j = 0; j < line.size() && j + 2 <= iteration; ++j) {
-                    const int glyphIndex = text_.fontGlyphIndex(line[j], false);
-                    if (glyphIndex < 0 || glyphIndex >= static_cast<int>(assets_.fontSprites().sprites.size())) continue;
-                    const Sprite& glyph = assets_.fontSprites().sprites[static_cast<size_t>(glyphIndex)];
+                    const auto* glyph = findSprite(assets_.fontSprites(), text_.fontGlyphIndex(line[j], false));
+                    if (!glyph) continue;
                     const int px = x + static_cast<int>(j) * kMainMenuCellAdvance;
                     const int y = kMainMenuTextY + static_cast<int>(i) * kMainMenuLinePitch;
                     const auto color = static_cast<uint8_t>(std::min<size_t>(10, 6 + iteration - j - 2));
-                    text_.drawFontSprite(px - 1, y - 1, glyph, argb(assets_.backgroundPalette(), 6), false);
-                    text_.drawFontSprite(px, y, glyph, argb(assets_.backgroundPalette(), color), false);
+                    text_.drawFontSprite(px - 1, y - 1, *glyph, argb(assets_.backgroundPalette(), 6), false);
+                    text_.drawFontSprite(px, y, *glyph, argb(assets_.backgroundPalette(), color), false);
                 }
                 remaining -= iteration;
             }
@@ -79,59 +75,25 @@ public:
         }
         canvas_.rect(0, 0, 320, 200, 0x99000000u);
         text_.text(84, 26, "LARAX & ZACO", 0xffffe060u, true, 0xff301800u);
-        switch (menu_.page) {
-            case MenuPage::Main:
-                drawMainMenu();
-                break;
-            case MenuPage::Info:
-                drawInfoMenu();
-                break;
-            case MenuPage::Instructions:
-                drawInstructionsMenu();
-                break;
-            case MenuPage::Records:
-                break;
-            case MenuPage::NameEntry:
-                break;
-            case MenuPage::GameOver:
-            case MenuPage::CompletedGame:
-                break;
-        }
+        if (menu_.page == MenuPage::Info) drawInfoMenu();
+        else if (menu_.page == MenuPage::Instructions) drawInstructionsMenu();
     }
 
-    void drawMainMenu() {
-        text_.text(61, 43, "GHIDRA CPP RECONSTRUCTION", 0xffffffffu, false, 0xff101010u);
-        text_.text(34, 67, "PRESS 1 FOR ONE PLAYER GAME.", 0xffffe060u, false, 0xff101010u);
-        text_.text(34, 79, "PRESS 2 FOR TWO PLAYERS GAME.", 0xffffe060u, false, 0xff101010u);
-        text_.text(34, 91, "I: INFOS. Z: INSTRUCTIONS.", 0xffffffffu, false, 0xff101010u);
-        text_.text(34, 103, "R: SHOW RECORDS. ESC EXITS.", 0xffffffffu, false, 0xff101010u);
-        text_.text(34, 115, "S: BACKGROUND.", 0xffffffffu, false, 0xff101010u);
-
-        text_.text(88, 139, "BEST SCORES", 0xff90ffb0u, false, 0xff101010u);
-        int y = 154;
-        for (size_t i = 0; i < menu_.records.size() && i < 4; ++i) {
-            drawRecordLine(i, y);
-            y += 10;
-        }
+    void drawCentered(int y, const std::string& line, uint32_t color) {
+        const int x = (kScreenW - static_cast<int>(line.size()) * 8) / 2;
+        text_.text(std::max(0, x), y, line, color, false, 0xff101010u);
     }
 
-    void drawCenteredMenuLines(const char* title, const char* const* lines,
-                               int count) {
-        const int tx = (kScreenW - static_cast<int>(std::string(title).size()) * 8) / 2;
-        text_.text(std::max(0, tx), 40, title, 0xff90ffb0u, false, 0xff101010u);
-        for (int i = 0; i < count; ++i) {
-            const std::string line = lines[i];
-            const int x = (kScreenW - static_cast<int>(line.size()) * 8) / 2;
-            text_.text(std::max(0, x), 60 + i * 11, line, 0xffffffffu, false, 0xff101010u);
-        }
-        const char* back = menu_.italian ? "ESC PER TORNARE" : "ESC: BACK";
-        const int bx = (kScreenW - static_cast<int>(std::string(back).size()) * 8) / 2;
-        text_.text(std::max(0, bx), 184, back, 0xff90ffb0u, false, 0xff101010u);
+    void drawCenteredMenuLines(const char* title, std::span<const char* const> lines) {
+        drawCentered(40, title, 0xff90ffb0u);
+        for (const auto [i, line] : std::views::enumerate(lines))
+            drawCentered(60 + static_cast<int>(i) * 11, line, 0xffffffffu);
+        drawCentered(184, menu_.italian ? "ESC PER TORNARE" : "ESC: BACK", 0xff90ffb0u);
     }
 
     void drawInfoMenu() {
         // Recovered from LEZAC.EXE: Italian at 1000:b000, English at 1000:bcab.
-        static const char* kIta[8] = {
+        static constexpr const char* kIta[] = {
             "PER PROCEDERE NEL GIOCO DOVETE",
             "RACCOGLIERE BONUS E SOPRATTUTTO",
             "FAR SALTARE IN ARIA OGNI COSA",
@@ -140,7 +102,7 @@ public:
             "RACCOGLIERE E LA PERCENTUALE DELLE",
             "COSTRUZIONI DA DISTRUGGERE PER",
             "COMPLETARE IL QUADRO"};
-        static const char* kEng[7] = {
+        static constexpr const char* kEng[] = {
             "YOU MUST COLLECT BONUSES AND",
             "DESTROY BUILDINGS TO PROCEED",
             "THE CENTRAL WINDOW WILL TELL",
@@ -148,11 +110,8 @@ public:
             "COLLECT AND THE PERCENTAGE",
             "OF BUILDINGS YOU MUST DESTROY",
             "TO COMPLETE THE LEVEL"};
-        if (menu_.italian) {
-            drawCenteredMenuLines("INFORMAZIONI", kIta, 8);
-        } else {
-            drawCenteredMenuLines("INFOS", kEng, 7);
-        }
+        if (menu_.italian) drawCenteredMenuLines("INFORMAZIONI", kIta);
+        else drawCenteredMenuLines("INFOS", kEng);
     }
 
     void drawInstructionsMenu() {
@@ -162,53 +121,36 @@ public:
         const char* title = menu_.italian ? "ISTRUZIONI" : "INSTRUCTIONS";
         const char* colHdr = menu_.italian ? "GIOC:1      GIOC:2"
                                            : "PLAYER1     PLAYER2";
-        static const KeyRow kIta[5] = {
+        static constexpr KeyRow kIta[] = {
             {"SINISTRA", "Z", "FRECCE"}, {"DESTRA", "X", "="},
             {"SCENDI", "C", "="}, {"SALTA", "M", "="}, {"FUOCO", "N", "0"}};
-        static const KeyRow kEng[5] = {
+        static constexpr KeyRow kEng[] = {
             {"LEFT", "Z", "ARROWS"}, {"RIGHT", "X", "="},
             {"DOWN", "C", "="}, {"JUMP", "M", "="}, {"FIRE", "N", "0"}};
-        static const char* kItaNotes[4] = {
+        static constexpr const char* kItaNotes[] = {
             "ESC ABBANDONA LA PARTITA",
             "PREMI SINISTRA E DESTRA INSIEME",
             "PER CAMBIARE BOMBA",
             "S ATTIVA O DISATTIVA LO SFONDO"};
-        static const char* kEngNotes[4] = {
+        static constexpr const char* kEngNotes[] = {
             "ESC QUITS GAME",
             "PRESS LEFT AND RIGHT TOGETHER",
             "TO CHANGE YOUR WEAPON",
             "S TOGGLES BACKGROUND"};
-        const KeyRow* rows = menu_.italian ? kIta : kEng;
-        const char* const* notes = menu_.italian ? kItaNotes : kEngNotes;
+        const auto& rows = menu_.italian ? kIta : kEng;
+        const auto& notes = menu_.italian ? kItaNotes : kEngNotes;
 
-        const int tx = (kScreenW - static_cast<int>(std::string(title).size()) * 8) / 2;
-        text_.text(std::max(0, tx), 34, title, 0xff90ffb0u, false, 0xff101010u);
+        drawCentered(34, title, 0xff90ffb0u);
         text_.text(120, 52, colHdr, 0xffffe060u, false, 0xff101010u);
-        for (int i = 0; i < 5; ++i) {
-            text_.text(32, 66 + i * 11, rows[i].action, 0xffffffffu, false, 0xff101010u);
-            text_.text(140, 66 + i * 11, rows[i].p1, 0xffffffffu, false, 0xff101010u);
-            text_.text(220, 66 + i * 11, rows[i].p2, 0xffffffffu, false, 0xff101010u);
+        for (const auto [i, row] : std::views::enumerate(rows)) {
+            const int y = 66 + static_cast<int>(i) * 11;
+            text_.text(32, y, row.action, 0xffffffffu, false, 0xff101010u);
+            text_.text(140, y, row.p1, 0xffffffffu, false, 0xff101010u);
+            text_.text(220, y, row.p2, 0xffffffffu, false, 0xff101010u);
         }
-        for (int i = 0; i < 4; ++i) {
-            const std::string line = notes[i];
-            const int x = (kScreenW - static_cast<int>(line.size()) * 8) / 2;
-            text_.text(std::max(0, x), 128 + i * 11, line, 0xffd8f0ffu, false, 0xff101010u);
-        }
+        for (const auto [i, note] : std::views::enumerate(notes))
+            drawCentered(128 + static_cast<int>(i) * 11, note, 0xffd8f0ffu);
     }
-
-    void drawRecordLine(size_t i, int y) {
-        text_.text(52, y, std::to_string(i + 1) + " L" +
-                        std::to_string(menu_.records[i].level) + " " + menu_.records[i].name,
-             0xffffffffu, false, 0xff101010u);
-        text_.text(178, y, std::to_string(menu_.records[i].score), 0xffffffffu, false, 0xff101010u);
-    }
-private:
-    Canvas& canvas_;
-    TextRenderer& text_;
-    const AssetCatalog& assets_;
-    const PresentationState& presentation_;
-    const GameRenderer& renderer_;
-    const MenuView& menu_;
 };
 }
 
@@ -250,17 +192,17 @@ void GameRenderer::drawMenu(const MenuView& menu) {
             canvas_.rect(123, 59, 74, 11, argb(presentation_.palette(), 8));
             const std::string name = encodeRecordName(menu.pendingName);
             for (size_t slot = 0; slot < name.size(); ++slot) {
-                const int index = text_.fontGlyphIndex(name[slot] == ':' ? '.' : name[slot], false);
-                if (index < 0 || index >= static_cast<int>(assets_.fontSprites().sprites.size())) continue;
-                const Sprite& glyph = assets_.fontSprites().sprites[static_cast<size_t>(index)];
-                const int x = kNameEntryLabelX + static_cast<int>(slot) * kNameEntrySlotAdvance;
-                text_.drawFontSprite(x + 1, kNameEntrySlotY + 1, glyph, argb(presentation_.palette(), 55), false);
-                text_.drawFontSprite(x, kNameEntrySlotY, glyph, argb(presentation_.palette(), 77), false);
+                const char ch = name[slot] == ':' ? '.' : name[slot];
+                const auto* glyph = findSprite(assets_.fontSprites(), text_.fontGlyphIndex(ch, false));
+                if (!glyph) continue;
+                const int x = nameEntrySlotX(static_cast<int>(slot));
+                text_.drawFontSprite(x + 1, kNameEntrySlotY + 1, *glyph, argb(presentation_.palette(), 55), false);
+                text_.drawFontSprite(x, kNameEntrySlotY, *glyph, argb(presentation_.palette(), 77), false);
             }
         }
         return;
     }
-    MenuPainter(canvas_, text_, assets_, presentation_, *this, menu).drawMenu();
+    MenuPainter{canvas_, text_, assets_, menu}.drawMenu();
 }
 
 void GameRenderer::drawLevelIntro(const LevelIntroPattern& pattern, const TypingLine& caption, size_t steps) {
@@ -292,16 +234,12 @@ void GameRenderer::drawTypedLine(const TypingLine& line, size_t steps) {
                 paddedIndex >= kTypingColorSpan + line.text.size()) continue;
             const size_t i = paddedIndex - kTypingColorSpan;
             const int x = startX + static_cast<int>(i) * line.cell;
-            const int glyphIndex = text_.fontGlyphIndex(line.text[i], large);
-            if (glyphIndex < 0 ||
-                glyphIndex >= static_cast<int>(assets_.fontSprites().sprites.size())) {
-                continue;
-            }
-            const Sprite& glyph = assets_.fontSprites().sprites[static_cast<size_t>(glyphIndex)];
+            const auto* glyph = findSprite(assets_.fontSprites(), text_.fontGlyphIndex(line.text[i], large));
+            if (!glyph) continue;
             if (column + 1 == kTypingColorSpan && line.shadowColor != 0)
-                text_.drawFontSprite(x - 1, line.y - 1, glyph,
+                text_.drawFontSprite(x - 1, line.y - 1, *glyph,
                     argb(presentation_.palette(), line.shadowColor), large);
-            text_.drawFontSprite(x, line.y, glyph,
+            text_.drawFontSprite(x, line.y, *glyph,
                 argb(presentation_.palette(), static_cast<uint8_t>(line.glyphColor - column)), large);
         }
     }

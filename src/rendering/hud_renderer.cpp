@@ -1,8 +1,5 @@
 #include "rendering/game_renderer.hpp"
 #include "rendering/color.hpp"
-#include <algorithm>
-#include <cmath>
-#include <string>
 #include <stdexcept>
 
 namespace lezac::rendering {
@@ -12,65 +9,28 @@ using namespace ui;
 
 namespace {
 constexpr int kHudScoreY = kScreenH - 24;
+constexpr int hudColumnX(size_t player) { return player == 0 ? 0 : 180; }
 // CARO.CAR tile index used by the reconstructed bottom HUD: the fixed
 // destruction-target star (verified from the original HUD icon renderer, which
 // blits 8x8 CARO tiles, not BOMOMIMK sprites, for the objective icons).
 constexpr int kHudDestructionStarTile = 117;
 constexpr int kHudLifeMarkerTile = 115;  // green walking figure
-class HudPainter {
-public:
-    HudPainter(Canvas& canvas, TextRenderer& text, const AssetCatalog& assets,
-               const PresentationState& presentation, const GameRenderer& renderer,
-               const HudView& hud)
-        : canvas_(canvas), text_(text), assets_(assets), presentation_(presentation),
-          renderer_(renderer), hud_(hud) {}
-    uint32_t energyColor(int energy) const {
-        if (energy >= 67) return 0xff40d060u;
-        if (energy >= 34) return 0xfff0c040u;
-        return 0xffe04838u;
-    }
+struct HudPainter {
+    Canvas& canvas_;
+    TextRenderer& text_;
+    const AssetCatalog& assets_;
+    const PresentationState& presentation_;
+    const GameRenderer& renderer_;
+    const HudView& hud_;
 
-    void drawMeter(int x, int y, int w, int h, int value, int maxValue,
-                   uint32_t color) {
-        canvas_.rect(x - 1, y - 1, w + 2, h + 2, 0xfff0d060u);
-        canvas_.rect(x, y, w, h, 0xff1c1c1cu);
-        int filled = std::clamp(value, 0, maxValue) * w / std::max(1, maxValue);
-        if (filled > 0) canvas_.rect(x, y, filled, h, color);
-    }
-
-    void drawBombInventoryIcons(int x, int y, const BombInventory& inventory) {
-        for (int i = 0; i < 4; ++i) {
-            BombType type = static_cast<BombType>(i);
-            int px = x + i * 34;
-            bool selected = inventory.selected == type;
-            canvas_.rect(px - 1, y - 1, 30, 10, selected ? 0xfff0d060u : 0xff303030u);
-            canvas_.rect(px, y, 8, 8, renderer_.bombColor(type));
-            text_.text(px + 10, y + 1, std::to_string(inventory.counts[static_cast<size_t>(i)]),
-                 selected ? 0xff000000u : 0xffffffffu);
-        }
-    }
-
-    // Blit an 8x8 CARO.CAR tile at a screen position (transparent index 0),
-    // the primitive the original HUD uses for its objective/life-marker icons.
-    bool drawHudTile8(int dx, int dy, int id) {
-        const uint8_t* tile = assets_.tiles().tile(id);
-        if (!tile) return false;
-        for (int ty = 0; ty < 8; ++ty) {
-            for (int tx = 0; tx < 8; ++tx) {
-                uint8_t c = tile[ty * 8 + tx];
-                if (c != 0) canvas_.indexedPixel(dx + tx, dy + ty, c, argb(presentation_.palette(), c));
+    // Only objective icons are masked. 1156 copies index zero for digits and reserves.
+    void drawHudTile8(int x, int y, const uint8_t* tile, bool transparentZero = false) {
+        for (int row = 0; row < core::kTileSize; ++row) {
+            for (int column = 0; column < core::kTileSize; ++column) {
+                const auto index = tile[row * core::kTileSize + column];
+                if (transparentZero && !index) continue;
+                canvas_.indexedPixel(x + column, y + row, index, argb(presentation_.palette(), index));
             }
-        }
-        return true;
-    }
-
-    // Draw a HUD number using CARO.CAR digit tiles 121-130 (digit v -> tile
-    // 121+v), the way the original HUD renders its numbers. 8px per digit.
-    void drawHudNumber(int x, int y, int value, int minDigits) {
-        std::string s = std::to_string(std::max(0, value));
-        while (static_cast<int>(s.size()) < minDigits) s.insert(s.begin(), '0');
-        for (size_t i = 0; i < s.size(); ++i) {
-            drawHudTile8(x + static_cast<int>(i) * 9, y, core::HudDigitAtlas::firstTile + (s[i] - '0'));
         }
     }
 
@@ -81,28 +41,19 @@ public:
             const auto* tile = assets_.tiles().tile(core::HudDigitAtlas::firstTile + value % 10);
             if (!tile) throw std::runtime_error("HUD objective digit atlas overread");
             value /= 10;
-            for (int row = 0; row < 8; ++row) {
-                for (int column = 0; column < 8; ++column) {
-                    const uint8_t index = tile[row * 8 + column];
-                    canvas_.indexedPixel(x + digit * 9 + column, y + row, index,
-                                         argb(presentation_.palette(), index));
-                }
-            }
+            drawHudTile8(x + digit * 9, y, tile);
         }
     }
 
-    void drawHudScore(int x, int y, const lezac::core::HudScoreReel& score) {
+    void drawHudScore(size_t player) {
+        const auto& score = hud_.scoreReels[player];
+        const int x = hudColumnX(player);
         for (int digit = static_cast<int>(score.highestVisibleDigit()); digit >= 0; --digit) {
             const auto offset = score.current[static_cast<size_t>(digit)];
             const size_t source = core::HudDigitAtlas::payloadOffset + offset;
             if (source + core::HudDigitAtlas::tileBytes > assets_.tiles().pixels.size())
                 throw std::runtime_error("HUD score atlas overread");
-            for (int row = 0; row < 8; ++row) {
-                for (int column = 0; column < 8; ++column) {
-                    const uint8_t index = assets_.tiles().pixels[source + row * 8 + column];
-                    canvas_.indexedPixel(x + (8 - digit) * 9 + column, y + row, index, argb(presentation_.palette(), index));
-                }
-            }
+            drawHudTile8(x + (8 - digit) * 9, kHudScoreY, assets_.tiles().pixels.data() + source);
         }
     }
 
@@ -112,10 +63,7 @@ public:
         for (int slot = 0; slot < 3; ++slot) {
             const auto* tile = assets_.tiles().tile(slot < reserve ? kHudLifeMarkerTile : 0);
             if (!tile) throw std::runtime_error("HUD reserve atlas overread");
-            for (int row = 0; row < 8; ++row) for (int column = 0; column < 8; ++column) {
-                const uint8_t index = tile[row * 8 + column];
-                canvas_.indexedPixel(x + slot * 9 + column, y + row, index, argb(presentation_.palette(), index));
-            }
+            drawHudTile8(x + slot * 9, y, tile);
         }
     }
 
@@ -125,8 +73,11 @@ public:
     // drawn twice -- player 2's copy at xoff 180 (energy track x180..281,
     // score panel x180..267, bomb box x299..318, lives at x180..196), all
     // measured from an original two-player capture.
-    void drawPlayerHudColumn(int xoff, const core::HudEnergyBar& energy, uint32_t score, int lives,
-                             const HudAmmoPanel& ammo) {
+    void drawPlayerHudColumn(size_t player) {
+        const int xoff = hudColumnX(player);
+        const auto& column = hud_.players[player];
+        const auto& energy = column.energy;
+        const auto& ammo = column.ammo;
         constexpr uint32_t kGrey = 0xffb6b6b6u;
         constexpr uint32_t kYellow = 0xffffff55u;
         constexpr uint32_t kBlue = 0xff0018dbu;
@@ -151,12 +102,11 @@ public:
         // sides -- not just the left edge -- measured from the level-1 frame.
         canvas_.rect(xoff, y0 + 18, 88, 17, kCyan);
         canvas_.rect(xoff + 1, y0 + 19, 86, 15, kBlue);
-        (void)score;
-        drawHudScore(xoff, kHudScoreY, hud_.scoreReels[xoff == 0 ? 0 : 1]);
+        drawHudScore(player);
 
         // The stored count is already the original reserve byte: two at a
         // fresh start, zero on the last playable life, and -1 when out.
-        drawReserveSlots(xoff, y0 + 38, lives);
+        drawReserveSlots(xoff, y0 + 38, column.lives);
 
         // The painted icon and count are retained independently by the HUD
         // dirty-byte helper; a reentry refill need not repaint either one.
@@ -166,7 +116,7 @@ public:
         const int bx0 = xoff + 119;
         canvas_.rect(bx0, y0 + 7, 20, 20, kBoxGrey);
         canvas_.rect(bx0 + 1, y0 + 8, 18, 18, 0xff828282u);
-        if (!hud_.columnReady[xoff == 0 ? 0 : 1]) {
+        if (!hud_.columnReady[player]) {
             canvas_.rect(bx0, y0 + 27, 20, 9, kBlue);
             return;
         }
@@ -221,21 +171,17 @@ public:
         canvas_.indexedRect(144, y0 + 12, 8, 8, 0, background);
         canvas_.indexedRect(143, y0 + 27, 10, 10, 246, argb(presentation_.palette(), 246));
         canvas_.indexedRect(144, y0 + 28, 8, 8, 0, background);
-        if (!drawHudTile8(144, y0 + 12, hud_.objectiveTile)) {
-            canvas_.rect(144, y0 + 12, 8, 8, kYellow);
-        }
         // The original displays the REMAINING objective (required - current),
         // counting down to zero as bonuses are collected / tiles destroyed.
-        const int bonusRemaining = core::hudBonusRemaining(
-            hud_.requiredBonus, static_cast<uint16_t>(hud_.collected));
-        drawHudObjectiveNumber(159, y0 + 12, bonusRemaining);
-        // Bottom icon: the fixed destruction-target star, CARO.CAR tile 117.
-        if (!drawHudTile8(144, y0 + 28, kHudDestructionStarTile)) {
-            canvas_.rect(144, y0 + 28, 8, 8, kYellow);
-        }
-        const int destRemaining = core::hudDestructionRemaining(
-            hud_.requiredDestruction, static_cast<uint8_t>(hud_.destructionPercent));
-        drawHudObjectiveNumber(159, y0 + 28, destRemaining);
+        const auto drawRow = [&](int y, int icon, int remaining) {
+            if (const auto* tile = assets_.tiles().tile(icon)) drawHudTile8(144, y, tile, true);
+            else canvas_.rect(144, y, 8, 8, kYellow);
+            drawHudObjectiveNumber(159, y, remaining);
+        };
+        drawRow(y0 + 12, hud_.objectiveTile, core::hudBonusRemaining(
+            hud_.requiredBonus, static_cast<uint16_t>(hud_.collected)));
+        drawRow(y0 + 28, kHudDestructionStarTile, core::hudDestructionRemaining(
+            hud_.requiredDestruction, static_cast<uint8_t>(hud_.destructionPercent)));
     }
 
     void drawHud() {
@@ -245,37 +191,25 @@ public:
         // panel, exactly as measured from the original two-player capture.
         // Index zero is normally black but follows the super flash.
         canvas_.indexedRect(0, 160, kScreenW, 40, 0, argb(presentation_.palette(), 0));
-        drawPlayerHudColumn(0, hud_.players[0].energy, hud_.players[0].score, hud_.players[0].lives,
-                            hud_.players[0].ammo);
-        if (hud_.playerCount == 2) {
-            drawPlayerHudColumn(180, hud_.players[1].energy, hud_.players[1].score, hud_.players[1].lives,
-                                hud_.players[1].ammo);
-        }
+        drawPlayerHudColumn(0);
+        if (hud_.playerCount == 2) drawPlayerHudColumn(1);
         drawHudObjectivePanel();
         if (hud_.complete && !hud_.outroActive) {
             canvas_.rect(76, 84, 168, 24, 0xee000000u);
             text_.text(92, 92, "LEVEL COMPLETED", 0xffffe060u, false, 0xff301800u);
         }
     }
-private:
-    Canvas& canvas_;
-    TextRenderer& text_;
-    const AssetCatalog& assets_;
-    const PresentationState& presentation_;
-    const GameRenderer& renderer_;
-    const HudView& hud_;
 };
 }
 
 void GameRenderer::drawHud(const HudView& hud) {
-    HudPainter(canvas_, text_, assets_, presentation_, *this, hud).drawHud();
+    HudPainter{canvas_, text_, assets_, presentation_, *this, hud}.drawHud();
 }
 
 void GameRenderer::drawResultScores(const HudView& hud, const std::array<bool, 2>& awarded) {
-    HudPainter painter(canvas_, text_, assets_, presentation_, *this, hud);
+    HudPainter painter{canvas_, text_, assets_, presentation_, *this, hud};
     for (int player = 0; player < hud.playerCount; ++player) {
-        if (awarded[static_cast<size_t>(player)])
-            painter.drawHudScore(player == 0 ? 0 : 180, kHudScoreY, hud.scoreReels[static_cast<size_t>(player)]);
+        if (awarded[player]) painter.drawHudScore(player);
     }
 }
 

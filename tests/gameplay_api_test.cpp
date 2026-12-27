@@ -1755,6 +1755,9 @@ void checkRecordPrompt(const resources::AssetCatalog& assets, const std::filesys
 }
 
 int main(int argc, char** argv) {
+    static_assert(detail::clampI16(-32769) == -32768 && detail::clampI16(-32768) == -32768);
+    static_assert(detail::clampI16(-1) == -1 && detail::clampI16(0) == 0 && detail::clampI16(1) == 1);
+    static_assert(detail::clampI16(32767) == 32767 && detail::clampI16(32768) == 32767);
     static_assert(!std::is_copy_constructible_v<GameSession>);
     static_assert(!std::is_move_constructible_v<GameSession>);
     static_assert(!std::is_copy_assignable_v<GameSession>);

@@ -26,6 +26,15 @@ int main() {
     if (lezac::resources::extractU8Array4(json, "missing") !=
         std::array<uint8_t, 4>{{0, 0, 0, 0}}) return 8;
 
+    const std::string nested = R"({"rows":[["a]"],"b"],"items":[[{"skip":0}],{"keep":[1]}],"tail":["c"]})";
+    if (lezac::resources::extractStringArray(nested, "rows") !=
+        std::vector<std::string>{"a]", "b"}) return 9;
+    if (lezac::resources::extractObjectArray(nested, "items") !=
+        std::vector<std::string>{R"({"keep":[1]})"}) return 10;
+    if (!lezac::resources::extractStringArray(nested, "missing").empty() ||
+        !lezac::resources::extractObjectArray(R"({"items":[{"x":1)", "items").empty()) return 11;
+    if (lezac::resources::extractString(R"({"name":""})", "name", "fallback") != "") return 12;
+
     std::cout << "resource_json=ok rows=2 objects=2 int=-42 string=lezac fallbacks=2\n";
     return 0;
 }

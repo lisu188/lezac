@@ -2,8 +2,10 @@
 
 #include "gameplay/actor_models.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -18,21 +20,15 @@ inline void requireMonsterAnimation(bool condition, const std::string& message) 
 inline std::string readMonsterAnimationFixture(const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     requireMonsterAnimation(input.is_open(), "cannot open input");
-    std::string raw;
-    char byte = 0;
-    while (input.get(byte)) {
-        requireMonsterAnimation(raw.size() < 128 * 1024, "input exceeds cap");
-        raw.push_back(byte);
-    }
+    constexpr size_t limit = 128 * 1024;
+    std::string text(limit + 1, '\0');
+    input.read(text.data(), static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<size_t>(input.gcount()));
+    requireMonsterAnimation(text.size() <= limit, "input exceeds cap");
     requireMonsterAnimation(!input.bad(), "input read failed");
-    std::string text;
-    for (size_t i = 0; i < raw.size(); ++i) {
-        if (raw[i] == '\r') {
-            requireMonsterAnimation(i + 1 < raw.size() && raw[i + 1] == '\n', "isolated carriage return");
-        } else {
-            text.push_back(raw[i]);
-        }
-    }
+    for (size_t i = text.find('\r'); i != std::string::npos; i = text.find('\r', i + 1))
+        requireMonsterAnimation(i + 1 < text.size() && text[i + 1] == '\n', "isolated carriage return");
+    std::erase(text, '\r');
     uint64_t fingerprint = 14695981039346656037ull;
     for (unsigned char value : text) fingerprint = (fingerprint ^ value) * 1099511628211ull;
     requireMonsterAnimation(text.size() == 56244 && fingerprint == 0x0a33b9389958728eull,
@@ -83,10 +79,8 @@ void replayMonsterAnimationFixture(const std::string& path, Seed seed, Step step
             requireMonsterAnimation(fields.emplace(token.substr(0, equals), token.substr(equals + 1)).second,
                                     "duplicate field");
         }
-        auto keys = [&](std::set<std::string> expected) {
-            std::set<std::string> actual;
-            for (const auto& field : fields) actual.insert(field.first);
-            requireMonsterAnimation(actual == expected, "unexpected field set");
+        const auto keys = [&](const std::set<std::string>& expected) {
+            requireMonsterAnimation(std::ranges::equal(std::views::keys(fields), expected), "unexpected field set");
         };
         if (tag == "case") {
             keys({"name", "active", "backup", "visible", "samples"});

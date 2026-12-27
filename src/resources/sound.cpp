@@ -4,9 +4,7 @@
 #include "resources/json.hpp"
 #include "resources/binary.hpp"
 
-#include <algorithm>
 #include <stdexcept>
-#include <utility>
 
 namespace lezac::resources {
 
@@ -20,13 +18,9 @@ SoundBank loadSon(const std::string& path) {
         throw std::runtime_error(path + " record_count does not match records array");
     }
     for (const auto& recJson : recordObjects) {
-        SoundEffectRecord record;
-        record.bytes = parseHexByteList(extractString(recJson, "bytes_hex"));
-        if (record.bytes.size() != bank.recordSize) {
-            throw std::runtime_error(path + " record length does not match record_size");
-        }
-        bank.payload.insert(bank.payload.end(), record.bytes.begin(), record.bytes.end());
-        bank.records.push_back(std::move(record));
+        bank.records.push_back({extractRecordBytes(recJson, bank.recordSize, path)});
+        const auto& bytes = bank.records.back().bytes;
+        bank.payload.insert(bank.payload.end(), bytes.begin(), bytes.end());
     }
     if (bank.payload.empty() || bank.payload.size() % kSoundStepSize != 0) {
         throw std::runtime_error(path + " payload is not a whole number of six-byte steps");
@@ -51,13 +45,8 @@ SoundBank loadRawSon(const std::string& path) {
     if (bank.payload.size() % bank.recordSize != 0) {
         throw std::runtime_error(path + " raw payload cannot be split into JSON chunks");
     }
-    for (size_t off = 0; off < bank.payload.size(); off += bank.recordSize) {
-        SoundEffectRecord record;
-        record.bytes.insert(record.bytes.end(),
-                            bank.payload.begin() + static_cast<std::ptrdiff_t>(off),
-                            bank.payload.begin() +
-                                static_cast<std::ptrdiff_t>(off + bank.recordSize));
-        bank.records.push_back(std::move(record));
+    for (size_t off = 0; off < bank.payload.size();) {
+        bank.records.push_back({getBytes(bank.payload, off, bank.recordSize)});
     }
     return bank;
 }

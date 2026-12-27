@@ -24,21 +24,24 @@ Palette loadPalette(const std::vector<uint8_t>& data, std::size_t off) {
     return palette;
 }
 
-Palette loadPaletteFile(const std::string& path) {
-    auto json = readTextFile(path);
-    std::regex rgbRe("\"rgb8\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]");
-    auto begin = std::sregex_iterator(json.begin(), json.end(), rgbRe);
-    auto end = std::sregex_iterator();
-    Palette palette{};
-    int i = 0;
-    for (auto it = begin; it != end && i < 256; ++it, ++i) {
-        palette[i] = {
+bool parseRgb8Palette(const std::string& json, Palette& palette) {
+    static const std::regex rgbRe(R"("rgb8"\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\])");
+    std::sregex_iterator it(json.begin(), json.end(), rgbRe);
+    for (auto& color : palette) {
+        if (it == std::sregex_iterator{}) return false;
+        color = {
             static_cast<uint8_t>(std::stoi((*it)[1].str())),
             static_cast<uint8_t>(std::stoi((*it)[2].str())),
             static_cast<uint8_t>(std::stoi((*it)[3].str())),
         };
+        ++it;
     }
-    if (i != 256) {
+    return true;
+}
+
+Palette loadPaletteFile(const std::string& path) {
+    Palette palette{};
+    if (!parseRgb8Palette(readTextFile(path), palette)) {
         throw std::runtime_error(path + " does not contain 256 rgb8 palette entries");
     }
     return palette;

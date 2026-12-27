@@ -3,20 +3,11 @@
 namespace lezac::resources {
 
 uint16_t le16(const std::vector<uint8_t>& data, std::size_t off) {
-    if (off > data.size() || data.size() - off < 2) {
-        throw std::runtime_error("unexpected EOF while reading u16");
-    }
-    return static_cast<uint16_t>(data[off] | (data[off + 1] << 8));
+    return detail::readLittle<uint16_t>(data, off, "unexpected EOF while reading u16");
 }
 
 uint32_t le32(const std::vector<uint8_t>& data, std::size_t off) {
-    if (off > data.size() || data.size() - off < 4) {
-        throw std::runtime_error("unexpected EOF while reading u32");
-    }
-    return static_cast<uint32_t>(data[off]) |
-           (static_cast<uint32_t>(data[off + 1]) << 8) |
-           (static_cast<uint32_t>(data[off + 2]) << 16) |
-           (static_cast<uint32_t>(data[off + 3]) << 24);
+    return detail::readLittle<uint32_t>(data, off, "unexpected EOF while reading u32");
 }
 
 uint8_t getU8(const std::vector<uint8_t>& data, std::size_t& off) {
@@ -37,9 +28,8 @@ std::vector<uint8_t> getBytes(const std::vector<uint8_t>& data, std::size_t& off
     if (off > data.size() || size > data.size() - off) {
         throw std::runtime_error("truncated byte block");
     }
-    using Difference = std::vector<uint8_t>::difference_type;
-    std::vector<uint8_t> out(data.begin() + static_cast<Difference>(off),
-                             data.begin() + static_cast<Difference>(off + size));
+    const auto bytes = std::span(data).subspan(off, size);
+    std::vector<uint8_t> out(bytes.begin(), bytes.end());
     off += size;
     return out;
 }

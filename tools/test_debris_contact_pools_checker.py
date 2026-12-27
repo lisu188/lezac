@@ -23,7 +23,9 @@ def direct_source_contract(source):
         'physicalDebrisUpdate ? "debris_contact_pools_app=ok cases="')
     if any(diagnostic.count(compact(statement)) != 1 for statement in required):
         raise ValueError('complete physical fragment selector differs')
-    cli = compact('if (argc > 3 && std::string(argv[1]) == "--debug-original-debris-contact-pools") {'
+    if compact(source).count(compact('const std::string_view command = argv[1];')) != 1:
+        raise ValueError('CLI command input differs')
+    cli = compact('if (argc > 3 && command == "--debug-original-debris-contact-pools") {'
                   'app.debugOriginalDebrisUpdate(argv[2], argv[3], true, false, false, true, true); return 0; }')
     if compact(source).count(cli) != 1 or source.count('"--debug-original-debris-contact-pools"') != 1:
         raise ValueError('direct fragment CLI routing differs')

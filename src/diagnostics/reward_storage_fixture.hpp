@@ -2,11 +2,15 @@
 
 #include "diagnostics/transient_storage_fixture.hpp"
 
+#include <algorithm>
+#include <span>
+
 namespace lezac::diagnostics::reward_storage {
 
 using transient_storage::byte;
 using transient_storage::word;
 using transient_storage::finish;
+using transient_storage::signedWord;
 
 struct Header {
     uint32_t operations;
@@ -14,16 +18,9 @@ struct Header {
     std::array<uint16_t, 60 * 33> words{};
     std::array<gameplay::ActorSlots::Descriptor, 92> descriptors{};
 
-    explicit Header(std::istream& input, const char* expectedMagic = "LZRW0001") {
-        std::string magic(8, '\0');
-        input.read(magic.data(), 8);
-        if (magic != expectedMagic) throw std::runtime_error("invalid reward request magic");
-        const uint32_t low = word(input);
-        operations = low | (static_cast<uint32_t>(word(input)) << 16);
-        if (!operations || operations > 100000) throw std::runtime_error("invalid reward operation count");
-        for (auto& value : tiles) value = byte(input);
-        for (auto& value : words) value = word(input);
-        transient_storage::readRows(input, descriptors);
+    explicit Header(std::istream& input, const char* expectedMagic = "LZRW0001")
+        : operations(transient_storage::readOperations(input, expectedMagic, "reward", "invalid reward operation count")) {
+        transient_storage::reader(input).fields(tiles, words, descriptors);
     }
 
     gameplay::ActorSlots::Descriptor descriptor(uint16_t sprite) const {
@@ -32,51 +29,58 @@ struct Header {
     }
 };
 
-struct Seed {
+// Corpse and fatal-entry requests append fields before validating this prefix.
+struct PlayerSeed {
     gameplay::ActorSlots::State storage;
     uint32_t rng;
     std::array<uint8_t, 2> pending{}, hits{}, alive{};
 
-    explicit Seed(std::istream& input) : storage(transient_storage::readSeed(input)) {
-        const uint32_t low = word(input);
-        rng = low | (static_cast<uint32_t>(word(input)) << 16);
-        for (auto& value : pending) value = byte(input);
-        for (auto& value : hits) value = byte(input);
-        for (auto& value : alive) value = byte(input);
-        if (storage.visualCount != storage.count + 2 || storage.links[0][15] != 0 || storage.actors[0][1] != 1)
-            throw std::runtime_error("unsupported reward fixture table shape");
-        for (size_t player = 0; player < 2; ++player)
-            if (pending[player] > 7 || alive[player] > 1) throw std::runtime_error("invalid reward player gates");
-        std::array<bool, 33> seen{};
+protected:
+    explicit PlayerSeed(std::istream& input) : storage(transient_storage::readSeed(input)) {
+        transient_storage::reader(input).fields(rng, pending, hits, alive);
+    }
+
+    bool validTable() const {
+        return storage.visualCount == storage.count + 2 && !storage.links[0][15] && storage.actors[0][1] == 1;
+    }
+
+    bool validGates(uint8_t maxAlive) const {
+        return std::ranges::max(pending) <= 7 && std::ranges::max(alive) <= maxAlive;
+    }
+
+    void validateActors(const std::string& kind, auto accepts) const {
+        std::array<bool, gameplay::ActorStorage::capacity + 3> seen{};
         for (size_t slot = 1; slot <= storage.count; ++slot) {
             const auto& raw = storage.actors[slot];
-            if (raw[0] < 0x13 || raw[0] > 0x19 || raw[21] != 2 || raw[1] < 2 || raw[1] >= storage.visualCount || seen[raw[1]])
-                throw std::runtime_error("unsupported reward fixture actor");
-            seen[raw[1]] = true;
-            for (const size_t at : {size_t{22}, size_t{29}}) {
-                if (!raw[at] || !raw[at + 1] || !raw[at + 2] || raw[at] >= 92 || raw[at + 1] >= 92 || raw[at + 2] >= 92 ||
+            const auto visual = raw[1];
+            if (!accepts(slot, raw) || visual < 2 || visual >= storage.visualCount || seen[visual])
+                throw std::runtime_error("unsupported " + kind + " fixture actor");
+            seen[visual] = true;
+            for (const size_t at : {22u, 29u}) {
+                const auto frames = std::span{raw}.subspan(at, 3);
+                if (!std::ranges::all_of(frames, [](uint8_t sprite) { return sprite > 0 && sprite < 92; }) ||
                     raw[at + 5] > 3 || (raw[at + 6] != 1 && raw[at + 6] != 255))
-                    throw std::runtime_error("unsupported reward fixture animation");
+                    throw std::runtime_error("unsupported " + kind + " fixture animation");
             }
         }
     }
 };
 
-inline int16_t signedWord(const gameplay::ActorStorage::Visual& row, size_t offset) {
-    return static_cast<int16_t>(row[offset] | (static_cast<uint16_t>(row[offset + 1]) << 8));
-}
+struct Seed : PlayerSeed {
+    explicit Seed(std::istream& input) : PlayerSeed(input) {
+        if (!validTable()) throw std::runtime_error("unsupported reward fixture table shape");
+        if (!validGates(1)) throw std::runtime_error("invalid reward player gates");
+        validateActors("reward", [](size_t, const auto& raw) {
+            return raw[0] >= 0x13 && raw[0] <= 0x19 && raw[21] == 2;
+        });
+    }
+};
 
 inline gameplay::BonusDrop decode(const gameplay::ActorSlots& slots, uint64_t order) {
-    const auto& raw = slots.actor(order);
-    const auto& row = slots.visual(order);
     gameplay::BonusDrop drop;
-    drop.actorOrder = order;
+    const auto& raw = transient_storage::decodeMotion(slots, order, drop);
     drop.type = static_cast<gameplay::BonusType>(raw[0] - 0x13);
     drop.timer = raw[2]; drop.hotspotY = raw[20];
-    drop.x = signedWord(row, 0); drop.y = signedWord(row, 2);
-    drop.vx8 = static_cast<int16_t>(raw[6] | (static_cast<uint16_t>(raw[7]) << 8));
-    drop.vy8 = static_cast<int16_t>(raw[8] | (static_cast<uint16_t>(raw[9]) << 8));
-    drop.fracX = raw[10]; drop.fracY = raw[12];
     drop.animation = slots.activeAnimation(order);
     return drop;
 }

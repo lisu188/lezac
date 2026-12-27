@@ -1,40 +1,26 @@
 #include "resources/background.hpp"
 
 #include "core/constants.hpp"
+#include "resources/binary.hpp"
 #include "resources/io.hpp"
 #include "resources/json.hpp"
 #include "resources/palette.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <regex>
 #include <stdexcept>
 
 namespace lezac::resources {
 
 IndexedImage loadBackground(const std::string& path, Palette& paletteOut) {
     auto json = readTextFile(path);
-    std::regex rgbRe("\"rgb8\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]");
-    auto begin = std::sregex_iterator(json.begin(), json.end(), rgbRe);
-    auto end = std::sregex_iterator();
-    int pi = 0;
-    for (auto it = begin; it != end && pi < 256; ++it, ++pi) {
-        paletteOut[pi] = {
-            static_cast<uint8_t>(std::stoi((*it)[1].str())),
-            static_cast<uint8_t>(std::stoi((*it)[2].str())),
-            static_cast<uint8_t>(std::stoi((*it)[3].str())),
-        };
-    }
-    if (pi != 256) throw std::runtime_error(path + " palette section is incomplete");
+    if (!parseRgb8Palette(json, paletteOut)) throw std::runtime_error(path + " palette section is incomplete");
 
     IndexedImage image;
     image.width = extractInt(json, "width", lezac::core::kBackgroundW);
     image.height = extractInt(json, "height", lezac::core::kBackgroundH);
     image.pixels.reserve(lezac::core::kBackgroundW * lezac::core::kBackgroundH);
-    for (const auto& row : extractStringArray(json, "pixel_rows_hex")) {
-        auto bytes = parseHexByteList(row);
-        image.pixels.insert(image.pixels.end(), bytes.begin(), bytes.end());
-    }
+    appendHexRows(json, "pixel_rows_hex", image.pixels, parseHexByteList);
     if (image.pixels.size() != static_cast<std::size_t>(image.width) * image.height) {
         throw std::runtime_error(path + " decoded to " + std::to_string(image.pixels.size()) +
                                  " bytes, expected " +
@@ -56,8 +42,7 @@ IndexedImage loadRawBackground(const std::string& path, Palette& paletteOut) {
     // decodes to exactly one 320x200 mode-13h screen. Each 3-byte group
     // (b0, b1, b2) emits (b0>>4)+1 copies of b1 followed by (b0&0x0f)+1 copies
     // of b2.
-    const std::size_t rleLength = static_cast<std::size_t>(data[768]) |
-                                  (static_cast<std::size_t>(data[769]) << 8);
+    const std::size_t rleLength = le16(data, 768);
     const std::size_t rleEnd = std::min(data.size(), 770 + rleLength);
     const std::size_t targetPixels =
         static_cast<std::size_t>(lezac::core::kBackgroundW) * lezac::core::kBackgroundH;

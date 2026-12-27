@@ -1,10 +1,27 @@
 #include "diagnostics/frame_inspector.hpp"
 #include <algorithm>
+#include <ranges>
 #include <stdexcept>
 
 namespace lezac::diagnostics {
 using rendering::kScreenW;
 using rendering::kScreenH;
+
+namespace {
+auto clippedAxis(int start, int length, int limit) {
+    const auto first = std::clamp(start, 0, limit);
+    const auto end = std::clamp<int64_t>(int64_t{start} + length, first, limit);
+    return std::views::iota(first, static_cast<int>(end));
+}
+
+auto pixelIndices(int x, int y, int w, int h) {
+    return std::views::cartesian_product(clippedAxis(y, h, kScreenH), clippedAxis(x, w, kScreenW))
+         | std::views::transform([](auto position) {
+               auto [row, column] = position;
+               return static_cast<size_t>(row * kScreenW + column);
+           });
+}
+} // namespace
 
 FrameInspection FrameInspector::inspectRenderedFrame(const std::string& label) const {
     if (canvas_.pixels().empty()) {
@@ -26,54 +43,18 @@ FrameInspection FrameInspector::inspectRenderedFrame(const std::string& label) c
 }
 
 bool FrameInspector::regionHasVariation(int x, int y, int w, int h) const {
-    int x0 = std::clamp(x, 0, kScreenW);
-    int y0 = std::clamp(y, 0, kScreenH);
-    int x1 = std::clamp(x + w, 0, kScreenW);
-    int y1 = std::clamp(y + h, 0, kScreenH);
-    if (x0 >= x1 || y0 >= y1) return false;
-    uint32_t first = canvas_.pixels()[static_cast<size_t>(y0) * kScreenW + x0];
-    for (int yy = y0; yy < y1; ++yy) {
-        for (int xx = x0; xx < x1; ++xx) {
-            if (canvas_.pixels()[static_cast<size_t>(yy) * kScreenW + xx] != first) {
-                return true;
-            }
-        }
-    }
-    return false;
+    const auto indices = pixelIndices(x, y, w, h);
+    if (indices.empty()) return false;
+    const auto first = canvas_.pixels()[indices.front()];
+    return std::ranges::any_of(indices, [&](size_t i) { return canvas_.pixels()[i] != first; });
 }
 
-bool FrameInspector::regionChanged(const std::vector<uint32_t>& before, int x, int y,
-                   int w, int h) const {
-    if (before.size() != canvas_.pixels().size()) return false;
-    int x0 = std::clamp(x, 0, kScreenW);
-    int y0 = std::clamp(y, 0, kScreenH);
-    int x1 = std::clamp(x + w, 0, kScreenW);
-    int y1 = std::clamp(y + h, 0, kScreenH);
-    if (x0 >= x1 || y0 >= y1) return false;
-    for (int yy = y0; yy < y1; ++yy) {
-        for (int xx = x0; xx < x1; ++xx) {
-            size_t idx = static_cast<size_t>(yy) * kScreenW + xx;
-            if (canvas_.pixels()[idx] != before[idx]) {
-                return true;
-            }
-        }
-    }
-    return false;
+bool FrameInspector::regionChanged(const std::vector<uint32_t>& before, int x, int y, int w, int h) const {
+    return before.size() == canvas_.pixels().size() && std::ranges::any_of(
+        pixelIndices(x, y, w, h), [&](size_t i) { return canvas_.pixels()[i] != before[i]; });
 }
 
 size_t FrameInspector::countColorInRegion(int x, int y, int w, int h, uint32_t color) const {
-    int x0 = std::clamp(x, 0, kScreenW);
-    int y0 = std::clamp(y, 0, kScreenH);
-    int x1 = std::clamp(x + w, 0, kScreenW);
-    int y1 = std::clamp(y + h, 0, kScreenH);
-    size_t count = 0;
-    for (int yy = y0; yy < y1; ++yy) {
-        for (int xx = x0; xx < x1; ++xx) {
-            if (canvas_.pixels()[static_cast<size_t>(yy) * kScreenW + xx] == color) {
-                ++count;
-            }
-        }
-    }
-    return count;
+    return std::ranges::count(pixelIndices(x, y, w, h), color, [&](size_t i) { return canvas_.pixels()[i]; });
 }
 }

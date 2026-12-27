@@ -2,7 +2,7 @@
 #include "rendering/color.hpp"
 #include "rendering/world_camera.hpp"
 #include <algorithm>
-#include <cmath>
+#include <span>
 #include <string>
 #include <stdexcept>
 
@@ -18,21 +18,18 @@ void fillViewFrame(Canvas& canvas, const Palette& palette, int left, int width,
     canvas.indexedRect(left + 1, 1, width - 2, 158, inner, argb(palette, inner));
 }
 
-class WorldPainter {
-public:
-    WorldPainter(Canvas& canvas, TextRenderer& text, const AssetCatalog& assets,
-                 const PresentationState& presentation, const GameRenderer& renderer,
-                 const WorldRenderView& world)
-        : canvas_(canvas), text_(text), assets_(assets), presentation_(presentation),
-          renderer_(renderer), world_(world) {}
+struct WorldPainter {
+    Canvas& canvas_;
+    TextRenderer& text_;
+    const AssetCatalog& assets_;
+    const PresentationState& presentation_;
+    const GameRenderer& renderer_;
+    const WorldRenderView& world_;
+
     void drawGradientSky(int viewX, int viewY, int viewW, int viewH,
                          int camX, int camY) {
         if (!world_.showBackground) {
-            for (int y = 0; y < viewH; ++y) {
-                for (int x = 0; x < viewW; ++x) {
-                    canvas_.indexedPixel(viewX + x, viewY + y, 0, argb(presentation_.palette(), 0));
-                }
-            }
+            canvas_.indexedRect(viewX, viewY, viewW, viewH, 0, argb(presentation_.palette(), 0));
             return;
         }
         if (presentation_.backdropBuffer().empty()) return;
@@ -50,26 +47,21 @@ public:
     }
 
     void drawGame() {
-        canvas_.resetClip();
-        // Original frames are painted only by setup/resize, not by each view copy.
-        refreshRetainedViewColors(0, kScreenW);
         const auto initialLayout = ViewportLayout::initialize(world_.playerCount, world_.viewWidth);
         const auto& layout = world_.viewportLayout ? *world_.viewportLayout : initialLayout;
         for (int player = 0; player < world_.playerCount; ++player) {
-            if (world_.players[static_cast<size_t>(player)].globalState == 0) continue;
-            drawWorldView(world_.players[static_cast<size_t>(player)].player,
-                          layout.left[static_cast<size_t>(player)] + 4, 4, layout.pitch - 8, 152);
+            const auto& slot = world_.players[player];
+            if (slot.globalState != 0)
+                drawWorldView(slot.player, layout.left[player] + 4, 4, layout.pitch - 8, 152);
         }
-        canvas_.resetClip();
     }
 
-    void refreshRetainedViewColors(int left, int width) {
+    void refreshRetainedViewColors() {
         // VGA keeps the old indices, but DAC changes still affect their RGB.
         const auto& indices = canvas_.paletteIndices();
         const auto& indexed = canvas_.indexedPixels();
         auto& pixels = canvas_.pixels();
-        for (int y = 0; y < 160; ++y) for (int x = left; x < left + width; ++x) {
-            const size_t at = static_cast<size_t>(y * kScreenW + x);
+        for (size_t at = 0; at < 160 * kScreenW; ++at) {
             if (indexed[at]) pixels[at] = argb(presentation_.palette(), indices[at]);
         }
     }
@@ -88,18 +80,13 @@ public:
         auto drawForeground = [&](int xCamera, int yCamera) {
             drawTiles(xCamera, yCamera);
             drawFlashes(xCamera, yCamera);
-            if (!world_.players[0].dead) {
-                drawPlayer(world_.players[0].player, xCamera, yCamera);
-            } else if (world_.players[0].lives >= 0 && world_.players[0].state2Cursor.active) {
-                drawState2PlayerVisual(world_.players[0].player, world_.players[0].state2Cursor, world_.players[0].state2Effect, xCamera, yCamera);
-            }
-            if (world_.playerCount > 1 && !world_.players[1].dead) {
-                drawPlayer(world_.players[1].player, xCamera, yCamera);
-            } else if (world_.playerCount > 1 && world_.players[1].lives >= 0 && world_.players[1].state2Cursor.active) {
-                drawState2PlayerVisual(world_.players[1].player, world_.players[1].state2Cursor, world_.players[1].state2Effect, xCamera, yCamera);
-            }
             // Driver 08AC:0207..02E9 draws visual slots in increasing order,
             // with the two player slots preceding every non-player actor.
+            for (const auto& slot : std::span(world_.players).first(world_.playerCount > 1 ? 2 : 1)) {
+                if (!slot.dead) drawPlayer(slot.player, xCamera, yCamera);
+                else if (slot.lives >= 0 && slot.state2Cursor.active)
+                    drawState2PlayerVisual(slot.player, slot.state2Cursor, slot.state2Effect, xCamera, yCamera);
+            }
             for (const auto& entry : visualOrder) {
                 switch (entry.kind) {
                     case SharedActorKind::Bomb: drawBombs(xCamera, yCamera, entry.order); break;
@@ -165,9 +152,8 @@ public:
             if (onlyOrder && b.actorOrder != onlyOrder) continue;
             int x = (b.moving ? b.pixelX : b.x * 8) - camX;
             int y = (b.moving ? b.pixelY : b.y * 8) - camY;
-            int index = static_cast<int>(bombProfile(b.type).spriteBase);
-            if (index >= 0 && index < static_cast<int>(assets_.sprites().sprites.size())) {
-                text_.drawSprite(assets_.sprites().sprites[static_cast<size_t>(index)], x, y);
+            if (const auto* sprite = findSprite(assets_.sprites(), bombProfile(b.type).spriteBase)) {
+                text_.drawSprite(*sprite, x, y);
                 continue;
             }
             int flashWindow = std::clamp(b.fuseTicks / 4, 6, 28);
@@ -193,14 +179,12 @@ public:
             // 1000:2C90); boss sprites index that bank.
             const SpriteBank& bank = renderer_.monsterSpriteBank(monster);
             if (bank.sprites.empty()) continue;
-            int index = renderer_.monsterSpriteIndex(monster);
-            if (index < 0 || index >= static_cast<int>(bank.sprites.size())) continue;
+            const auto* sprite = findSprite(bank, renderer_.monsterSpriteIndex(monster));
+            if (!sprite) continue;
             // monster.y is collision-space; the sprite is drawn at the visual
             // y = collision y + hotspot (the original re-adds actor +0x14 at
             // write-back).
-            text_.drawSprite(bank.sprites[static_cast<size_t>(index)],
-                       static_cast<int>(monster.x) - camX,
-                       renderer_.monsterVisualY(monster) - camY);
+            text_.drawSprite(*sprite, static_cast<int>(monster.x) - camX, renderer_.monsterVisualY(monster) - camY);
         }
     }
 
@@ -209,12 +193,9 @@ public:
             if (onlyOrder && drop.actorOrder != onlyOrder) continue;
             int x = static_cast<int>(drop.x) - camX;
             int y = static_cast<int>(drop.y) - camY;
-            int index = bonusSpriteIndex(drop.type);
-            if (index >= 0 && index < static_cast<int>(assets_.sprites().sprites.size())) {
-                text_.drawSprite(assets_.sprites().sprites[static_cast<size_t>(index)], x, y);
-            } else {
-                canvas_.rect(x, y, 8, 8, 0xffffe060u);
-            }
+            if (const auto* sprite = findSprite(assets_.sprites(), bonusSpriteIndex(drop.type)))
+                text_.drawSprite(*sprite, x, y);
+            else canvas_.rect(x, y, 8, 8, 0xffffe060u);
         }
     }
 
@@ -268,8 +249,8 @@ public:
                 }
             }
         }
-        if (index >= 0 && index < static_cast<int>(assets_.sprites().sprites.size())) {
-            text_.drawSprite(assets_.sprites().sprites[static_cast<size_t>(index)], x0, y0);
+        if (const auto* sprite = findSprite(assets_.sprites(), index)) {
+            text_.drawSprite(*sprite, x0, y0);
             return;
         }
         uint32_t color = 0xfff0c050u + ((frame & 0x07u) << 8);
@@ -280,25 +261,17 @@ public:
         if (tx < 0 || ty < 0 || tx >= world_.level.width || ty >= world_.level.height) return 0;
         return world_.level.tiles[static_cast<size_t>(ty) * world_.level.width + tx];
     }
-private:
-    Canvas& canvas_;
-    TextRenderer& text_;
-    const AssetCatalog& assets_;
-    const PresentationState& presentation_;
-    const GameRenderer& renderer_;
-    const WorldRenderView& world_;
 };
 }
 
 void GameRenderer::drawGame(const WorldRenderView& world, const HudView& hud) {
-    WorldPainter preview(canvas_, text_, assets_, presentation_, *this, world);
+    WorldPainter preview{canvas_, text_, assets_, presentation_, *this, world};
+    canvas_.resetClip();
+    // Original frames are painted only by setup/resize, not by each view copy.
+    preview.refreshRetainedViewColors();
     if (world.state2CursorPreview || world.state2RowPreview) preview.drawGame();
-    else {
-        canvas_.resetClip();
-        preview.refreshRetainedViewColors(0, kScreenW);
-        worldRaster_.drawGame(world, presentation_, canvas_);
-        canvas_.resetClip();
-    }
+    else worldRaster_.drawGame(world, presentation_, canvas_);
+    canvas_.resetClip();
     drawHud(hud);
 }
 
@@ -334,7 +307,7 @@ void GameRenderer::clearEliminatedViewport(int playerIndex) {
 void GameRenderer::drawWorldView(const WorldRenderView& world, const Player& cameraPlayer,
                                  int viewX, int viewY, int viewW, int viewH) {
     if (world.state2CursorPreview || world.state2RowPreview)
-        WorldPainter(canvas_, text_, assets_, presentation_, *this, world)
+        WorldPainter{canvas_, text_, assets_, presentation_, *this, world}
             .drawWorldView(cameraPlayer, viewX, viewY, viewW, viewH);
     else {
         canvas_.setClip(viewX, viewY, viewX + viewW, viewY + viewH);
@@ -355,18 +328,9 @@ int GameRenderer::monsterVisualY(const ActiveMonster& monster) const {
 }
 
 int GameRenderer::monsterSpriteIndex(const ActiveMonster& monster) const {
-    if (isBossActor(monster)) {
-        int bossIndex = monster.animFrame;
-        if (bossIndex >= 0 &&
-            bossIndex < static_cast<int>(assets_.altSprites().sprites.size())) {
-            return bossIndex;
-        }
-        return std::min<int>(static_cast<int>(assets_.altSprites().sprites.size()) - 1, 39);
-    }
-    int index = monster.behavior == 2 ? static_cast<int>(monster.corpseSprite)
-                                      : monster.animFrame;
-    if (index >= 0 && index < static_cast<int>(assets_.sprites().sprites.size())) return index;
-    return std::min<int>(assets_.sprites().sprites.size() - 1, 39);
+    const auto& bank = monsterSpriteBank(monster);
+    const int index = monster.behavior == 2 && !isBossActor(monster) ? monster.corpseSprite : monster.animFrame;
+    return findSprite(bank, index) ? index : std::min(static_cast<int>(bank.sprites.size()) - 1, 39);
 }
 
 

@@ -103,49 +103,62 @@ void recoverLevelStreams(Level& level, int tileSize, int wordSize) {
     level.encodedWords = std::move(words);
 }
 
+size_t checkedTileCount(const Level& level, const std::string& path, const char* kind) {
+    if (level.width <= 0 || level.height <= 0 || level.width > 300 || level.height > 200) {
+        throw std::runtime_error(path + " has invalid " + kind + " dimensions");
+    }
+    return static_cast<size_t>(level.width) * level.height;
+}
+
+void setStartingCounts(Level& level, size_t tileCount, const std::string& path, const char* kind) {
+    if (level.tiles.size() != tileCount || level.wordLayer.size() != tileCount) {
+        throw std::runtime_error(path + " " + kind + " arrays are inconsistent");
+    }
+    level.startingObjectiveTiles = static_cast<int>(std::ranges::count(level.tiles, level.objectiveTile));
+    level.startingDestructibleTiles = countPhysicalDamageProgressCells(level.wordLayer);
+}
+
+// One mapping for the SCH byte offsets, exported JSON keys and in-memory fields.
+void visitSpawnerFields(auto& spawner, auto field) {
+    field(0, "x", spawner.x);
+    field(2, "y", spawner.y);
+    field(4, "tileIndex", spawner.tileIndex);
+    field(6, "savedWordOrLink", spawner.savedWordOrLink);
+    field(8, "enabled", spawner.enabled);
+    field(9, "spawnBudget", spawner.spawnBudget);
+    field(10, "liveAllowance", spawner.liveAllowance);
+    field(11, "monsterKind", spawner.monsterKind);
+    field(12, "param0Base", spawner.param0Base);
+    field(14, "param0Range", spawner.param0Range);
+    field(16, "param1Base", spawner.param1Base);
+    field(18, "param1Range", spawner.param1Range);
+    field(20, "param2Base", spawner.param2Base);
+    field(22, "param2Range", spawner.param2Range);
+    field(24, "randomBase", spawner.randomBase);
+    field(25, "randomRange", spawner.randomRange);
+    field(26, "spawnArg", spawner.spawnArg);
+    field(27, "cooldown", spawner.cooldown);
+    field(28, "cooldownReset", spawner.cooldownReset);
+    field(29, "animationDelay", spawner.animationDelay);
+}
+
 }  // namespace
 
 MonsterSpawner parseMonsterSpawner(const std::array<uint8_t, 30>& rec) {
     MonsterSpawner spawner;
-    spawner.x = recLe16(rec, 0);
-    spawner.y = recLe16(rec, 2);
-    spawner.tileIndex = recLe16(rec, 4);
-    spawner.savedWordOrLink = recLe16(rec, 6);
-    spawner.enabled = rec[8];
-    spawner.spawnBudget = rec[9];
-    spawner.liveAllowance = rec[10];
-    spawner.monsterKind = rec[11];
-    spawner.param0Base = recLe16(rec, 12);
-    spawner.param0Range = recLe16(rec, 14);
-    spawner.param1Base = recLe16(rec, 16);
-    spawner.param1Range = recLe16(rec, 18);
-    spawner.param2Base = recLe16(rec, 20);
-    spawner.param2Range = recLe16(rec, 22);
-    spawner.randomBase = rec[24];
-    spawner.randomRange = rec[25];
-    spawner.spawnArg = rec[26];
-    spawner.cooldown = rec[27];
-    spawner.cooldownReset = rec[28];
-    spawner.animationDelay = rec[29];
+    visitSpawnerFields(spawner, [&](size_t offset, const char*, auto& value) {
+        if constexpr (sizeof(value) == 1) value = rec[offset];
+        else value = recLe16(rec, offset);
+    });
     return spawner;
 }
 
 std::array<uint8_t, 30> packMonsterSpawner(const MonsterSpawner& spawner) {
     std::array<uint8_t, 30> result{};
-    const auto word = [&](size_t at, uint16_t value) {
-        result[at] = static_cast<uint8_t>(value);
-        result[at + 1] = static_cast<uint8_t>(value >> 8);
-    };
-    word(0, spawner.x); word(2, spawner.y);
-    word(4, spawner.tileIndex); word(6, spawner.savedWordOrLink);
-    result[8] = spawner.enabled; result[9] = spawner.spawnBudget;
-    result[10] = spawner.liveAllowance; result[11] = spawner.monsterKind;
-    word(12, spawner.param0Base); word(14, spawner.param0Range);
-    word(16, spawner.param1Base); word(18, spawner.param1Range);
-    word(20, spawner.param2Base); word(22, spawner.param2Range);
-    result[24] = spawner.randomBase; result[25] = spawner.randomRange;
-    result[26] = spawner.spawnArg; result[27] = spawner.cooldown;
-    result[28] = spawner.cooldownReset; result[29] = spawner.animationDelay;
+    visitSpawnerFields(spawner, [&](size_t offset, const char*, auto value) {
+        result[offset] = static_cast<uint8_t>(value);
+        if constexpr (sizeof(value) == 2) result[offset + 1] = static_cast<uint8_t>(value >> 8);
+    });
     return result;
 }
 
@@ -172,16 +185,13 @@ std::vector<Level> loadRawLevels(const std::string& path) {
         level.fileOffset = off;
         level.width = getU16(data, off);
         level.height = getU16(data, off);
-        if (level.width <= 0 || level.height <= 0 || level.width > 300 || level.height > 200) {
-            throw std::runtime_error(path + " has invalid raw level dimensions");
-        }
+        const auto tileCount = checkedTileCount(level, path, "raw level");
         level.objectiveTile = getU8(data, off);
         level.requiredBonus = getU16(data, off);
         level.requiredDestruction = getU8(data, off);
 
         level.tileEncodedSize = getU16(data, off);
         level.encodedTiles = getBytes(data, off, level.tileEncodedSize);
-        size_t tileCount = static_cast<size_t>(level.width) * level.height;
         level.tiles = decodeLevelRle3(level.encodedTiles, tileCount);
 
         level.wordEncodedSize = getU16(data, off);
@@ -205,29 +215,20 @@ std::vector<Level> loadRawLevels(const std::string& path) {
             level.tileTriggers.push_back(parseTileTriggerRule(rec));
         }
 
-        if (level.tiles.size() != tileCount || level.wordLayer.size() != tileCount) {
-            throw std::runtime_error(path + " raw level arrays are inconsistent");
-        }
-        level.startingObjectiveTiles = static_cast<int>(
-            std::count(level.tiles.begin(), level.tiles.end(), level.objectiveTile));
-        level.startingDestructibleTiles = countPhysicalDamageProgressCells(level.wordLayer);
+        setStartingCounts(level, tileCount, path, "raw level");
         levels.push_back(std::move(level));
     }
     return levels;
 }
 
 std::vector<Level> loadLevels(const std::string& path) {
-    auto json = readTextFile(path);
     std::vector<Level> levels;
-    auto levelObjects = extractObjectArray(json, "levels");
-    for (const auto& levelJson : levelObjects) {
+    for (const auto& levelJson : extractObjectArray(readTextFile(path), "levels")) {
         Level level;
         level.fileOffset = static_cast<size_t>(extractInt(levelJson, "fileOffset"));
         level.width = extractInt(levelJson, "width");
         level.height = extractInt(levelJson, "height");
-        if (level.width <= 0 || level.height <= 0 || level.width > 300 || level.height > 200) {
-            throw std::runtime_error(path + " has invalid level dimensions");
-        }
+        const auto tileCount = checkedTileCount(level, path, "level");
         level.objectiveTile = static_cast<uint8_t>(extractInt(levelJson, "objectiveTile"));
         level.requiredBonus = static_cast<uint16_t>(extractInt(levelJson, "requiredBonus"));
         level.requiredDestruction = static_cast<uint8_t>(extractInt(levelJson, "requiredDestruction"));
@@ -238,38 +239,14 @@ std::vector<Level> loadLevels(const std::string& path) {
         level.fieldA = static_cast<uint16_t>(extractInt(levelJson, "fieldA"));
         level.fieldB = static_cast<uint16_t>(extractInt(levelJson, "fieldB"));
 
-        for (const auto& row : extractStringArray(levelJson, "tiles_rows_hex")) {
-            auto bytes = parseHexByteList(row);
-            level.tiles.insert(level.tiles.end(), bytes.begin(), bytes.end());
-        }
-        for (const auto& row : extractStringArray(levelJson, "word_rows_hex")) {
-            auto words = parseHexWordList(row);
-            level.wordLayer.insert(level.wordLayer.end(), words.begin(), words.end());
-        }
+        appendHexRows(levelJson, "tiles_rows_hex", level.tiles, parseHexByteList);
+        appendHexRows(levelJson, "word_rows_hex", level.wordLayer, parseHexWordList);
 
         for (const auto& spawnerJson : extractObjectArray(levelJson, "monsterSpawners")) {
-            MonsterSpawner spawner;
-            spawner.x = static_cast<uint16_t>(extractInt(spawnerJson, "x"));
-            spawner.y = static_cast<uint16_t>(extractInt(spawnerJson, "y"));
-            spawner.tileIndex = static_cast<uint16_t>(extractInt(spawnerJson, "tileIndex"));
-            spawner.savedWordOrLink = static_cast<uint16_t>(extractInt(spawnerJson, "savedWordOrLink"));
-            spawner.enabled = static_cast<uint8_t>(extractInt(spawnerJson, "enabled"));
-            spawner.spawnBudget = static_cast<uint8_t>(extractInt(spawnerJson, "spawnBudget"));
-            spawner.liveAllowance = static_cast<uint8_t>(extractInt(spawnerJson, "liveAllowance"));
-            spawner.monsterKind = static_cast<uint8_t>(extractInt(spawnerJson, "monsterKind"));
-            spawner.param0Base = static_cast<uint16_t>(extractInt(spawnerJson, "param0Base"));
-            spawner.param0Range = static_cast<uint16_t>(extractInt(spawnerJson, "param0Range"));
-            spawner.param1Base = static_cast<uint16_t>(extractInt(spawnerJson, "param1Base"));
-            spawner.param1Range = static_cast<uint16_t>(extractInt(spawnerJson, "param1Range"));
-            spawner.param2Base = static_cast<uint16_t>(extractInt(spawnerJson, "param2Base"));
-            spawner.param2Range = static_cast<uint16_t>(extractInt(spawnerJson, "param2Range"));
-            spawner.randomBase = static_cast<uint8_t>(extractInt(spawnerJson, "randomBase"));
-            spawner.randomRange = static_cast<uint8_t>(extractInt(spawnerJson, "randomRange"));
-            spawner.spawnArg = static_cast<uint8_t>(extractInt(spawnerJson, "spawnArg"));
-            spawner.cooldown = static_cast<uint8_t>(extractInt(spawnerJson, "cooldown"));
-            spawner.cooldownReset = static_cast<uint8_t>(extractInt(spawnerJson, "cooldownReset"));
-            spawner.animationDelay = static_cast<uint8_t>(extractInt(spawnerJson, "animationDelay"));
-            level.monsterSpawners.push_back(spawner);
+            auto& spawner = level.monsterSpawners.emplace_back();
+            visitSpawnerFields(spawner, [&]<typename T>(size_t, const char* key, T& value) {
+                value = static_cast<T>(extractInt(spawnerJson, key));
+            });
         }
         for (const auto& portalJson : extractObjectArray(levelJson, "portals")) {
             LevelPortal p;
@@ -289,14 +266,7 @@ std::vector<Level> loadLevels(const std::string& path) {
             level.tileTriggers.push_back(rule);
         }
 
-        const size_t tileCount = static_cast<size_t>(level.width) * level.height;
-        if (level.tiles.size() != tileCount || level.wordLayer.size() != tileCount) {
-            throw std::runtime_error(path + " level arrays are inconsistent");
-        }
-
-        level.startingObjectiveTiles = static_cast<int>(
-            std::count(level.tiles.begin(), level.tiles.end(), level.objectiveTile));
-        level.startingDestructibleTiles = countPhysicalDamageProgressCells(level.wordLayer);
+        setStartingCounts(level, tileCount, path, "level");
         if (level.fieldB != static_cast<uint16_t>(level.startingDestructibleTiles)) {
             throw std::runtime_error(path + " fieldB does not match low word-layer damage count");
         }

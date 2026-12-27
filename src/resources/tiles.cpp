@@ -18,10 +18,7 @@ TileBank loadTiles(const std::string& path) {
         throw std::runtime_error(path + " tile count mismatch");
     }
     for (const auto& tileJson : tileObjects) {
-        for (const auto& row : extractStringArray(tileJson, "rows_hex")) {
-            auto bytes = parseHexByteList(row);
-            bank.pixels.insert(bank.pixels.end(), bytes.begin(), bytes.end());
-        }
+        appendHexRows(tileJson, "rows_hex", bank.pixels, parseHexByteList);
     }
     return bank;
 }

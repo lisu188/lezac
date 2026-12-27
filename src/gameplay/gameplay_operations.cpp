@@ -5,8 +5,12 @@
 #include "gameplay/flame_pattern.hpp"
 #include "gameplay/monster_spawn_parameters.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <stdexcept>
+#include <utility>
 #include <variant>
+#include <vector>
 
 namespace lezac::gameplay::detail {
 namespace {
@@ -73,6 +77,25 @@ struct FragmentSeedBank {
 void storeFrameSlot(GameplayFixture& game, uint8_t slot) {
     game.damageLaneData_[0x2082] = slot;
     game.damageLaneData_[0x2083] = 0;
+}
+
+constexpr auto explosionSoundEntry(const auto& table, int visualType) {
+    if (visualType < 1 || visualType > std::ssize(table)) return table.front();
+    return table[static_cast<size_t>(visualType - 1)];
+}
+
+bool anyExplosionTile(const std::vector<std::array<int, 2>>& tiles, auto overlaps) {
+    return std::ranges::any_of(tiles, [&](const auto& tile) {
+        const auto [tx, ty] = tile;
+        return overlaps(static_cast<float>(tx * kTileSize), static_cast<float>(ty * kTileSize));
+    });
+}
+
+void startMonsterAnimation(ActiveMonster& monster, std::array<int, 2> frames) {
+    monster.animStart = static_cast<uint8_t>(frames[0]);
+    monster.animEnd = static_cast<uint8_t>(frames[1]);
+    monster.animFrame = monster.animStart;
+    monster.animCursor = monster.animStart;
 }
 
 void loadLevelEntities(GameplayFixture& game) {
@@ -557,12 +580,11 @@ bool GameplayOperations::monsterCollides(float x, float y) const {
     }
 
 bool GameplayOperations::playerOverlaps(const Player& player, float x, float y, float w, float h) const {
-        return player.x < x + w && player.x + 12.0f > x &&
-               player.y < y + h && player.y + 16.0f > y;
+        return rectsOverlap(player.x, player.y, 12.0f, 16.0f, x, y, w, h);
     }
 
 int GameplayOperations::bombTypeIndex(BombType type) const {
-        return static_cast<int>(type);
+        return std::to_underlying(type);
     }
 
 int GameplayOperations::explosionVisualType(BombType type) const {
@@ -582,19 +604,11 @@ uint8_t GameplayOperations::explosionVariantByte(int visualType) const {
     }
 
 uint16_t GameplayOperations::explosionSoundOffset(int visualType) const {
-        if (visualType >= 1 &&
-            visualType <= static_cast<int>(kExplosionDirectSweepSoundOffsets.size())) {
-            return kExplosionDirectSweepSoundOffsets[static_cast<size_t>(visualType - 1)];
-        }
-        return kExplosionDirectSweepSoundOffsets[0];
+        return explosionSoundEntry(kExplosionDirectSweepSoundOffsets, visualType);
     }
 
 uint8_t GameplayOperations::explosionSoundSelector(int visualType) const {
-        if (visualType >= 1 &&
-            visualType <= static_cast<int>(kExplosionSoundSelectors.size())) {
-            return kExplosionSoundSelectors[static_cast<size_t>(visualType - 1)];
-        }
-        return kExplosionSoundSelectors[0];
+        return explosionSoundEntry(kExplosionSoundSelectors, visualType);
     }
 
 bool GameplayOperations::hasBomb(const BombInventory& inventory, BombType type) const {
@@ -829,12 +843,9 @@ void GameplayOperations::updateLaunchPadMarkers(uint64_t onlyOrder ) {
         }
         for (const auto& marker : launchPadMarkers_)
             if ((!onlyOrder || marker.actorOrder == onlyOrder) && marker.timer == 0) retireActor(marker.actorOrder);
-        launchPadMarkers_.erase(
-            std::remove_if(launchPadMarkers_.begin(), launchPadMarkers_.end(),
-                           [onlyOrder](const LaunchPadMarker& marker) {
-                               return (!onlyOrder || marker.actorOrder == onlyOrder) && marker.timer == 0;
-                           }),
-            launchPadMarkers_.end());
+        std::erase_if(launchPadMarkers_, [onlyOrder](const LaunchPadMarker& marker) {
+            return (!onlyOrder || marker.actorOrder == onlyOrder) && marker.timer == 0;
+        });
     }
 
 std::vector<TypingLine> GameplayOperations::levelOutroLines() const {
@@ -998,29 +1009,21 @@ void GameplayOperations::updatePlayer(Player& player, PlayerControls controls, u
                 if (const auto index = ownedPlayerIndex(player)) actorSlots_.setPlayerIdle(*index, player.idleTicks);
             }
         }
-        if (left) {
-            if (stepLeft) {
+        // The weapon chord has already consumed simultaneous left and right.
+        if (left || right) {
+            if (left ? stepLeft : stepRight) {
                 player.vy8 = -500;
-                player.vx8 = -250;
-                edges.left = false;
+                player.vx8 = left ? -250 : 250;
+                bool& blocked = left ? edges.left : edges.right;
+                blocked = false;
             }
             // DS:0065 is 17, but DS:0069 ends P2's shorter band at 35.
             const uint8_t lastLeft = second ? 35 : 17;
-            if (inputFrame < spriteBase + 10 || inputFrame > lastLeft) {
-                player.animation = ActorAnimation::initialize(spriteBase + 10, lastLeft, 0, 1);
-                writePlayerAnimation(player);
-                player.idleTicks = 0;
-                if (const auto index = ownedPlayerIndex(player)) actorSlots_.setPlayerIdle(*index, 0);
-            }
-        }
-        if (right) {
-            if (stepRight) {
-                player.vy8 = -500;
-                player.vx8 = 250;
-                edges.right = false;
-            }
-            if (inputFrame < spriteBase + 2 || inputFrame > spriteBase + 9) {
-                player.animation = ActorAnimation::initialize(spriteBase + 2, spriteBase + 9, 0, 1);
+            const int first = spriteBase + (left ? 10 : 2);
+            const int last = left ? lastLeft : spriteBase + 9;
+            if (inputFrame < first || inputFrame > last) {
+                player.animation = ActorAnimation::initialize(static_cast<uint8_t>(first),
+                                                             static_cast<uint8_t>(last), 0, 1);
                 writePlayerAnimation(player);
                 player.idleTicks = 0;
                 if (const auto index = ownedPlayerIndex(player)) actorSlots_.setPlayerIdle(*index, 0);
@@ -1131,7 +1134,7 @@ std::vector<SharedActorEntry> GameplayOperations::sharedActorEntries() const {
         for (size_t i = 0; i < bombs_.size(); ++i) result.push_back({bombs_[i].actorOrder, SharedActorKind::Bomb, i});
         for (size_t i = 0; i < monsters_.size(); ++i) if (monsters_[i].alive) result.push_back({monsters_[i].actorOrder, SharedActorKind::Monster, i});
         for (size_t i = 0; i < bonusDrops_.size(); ++i) if (!bonusDrops_[i].collected) result.push_back({bonusDrops_[i].actorOrder, SharedActorKind::Reward, i});
-        std::stable_sort(result.begin(), result.end(), [](const SharedActorEntry& a, const SharedActorEntry& b) { return a.order < b.order; });
+        std::ranges::stable_sort(result, {}, &SharedActorEntry::order);
         return result;
     }
 
@@ -1172,8 +1175,8 @@ void GameplayOperations::adoptUnorderedActors() {
         entries = sharedActorEntries();
         for (size_t slot = actorSlots_.count(); slot > 0; --slot) {
             const uint64_t order = actorSlots_.order(slot);
-            const bool pending = std::find(pendingActorConversions_.begin(), pendingActorConversions_.end(), order) != pendingActorConversions_.end();
-            const bool present = std::any_of(entries.begin(), entries.end(), [order](const SharedActorEntry& entry) { return entry.order == order; });
+            const bool pending = std::ranges::contains(pendingActorConversions_, order);
+            const bool present = std::ranges::contains(entries, order, &SharedActorEntry::order);
             if (!present && !pending) { actorSlots_.retire(order); ++legacyActorRetirements_; }
         }
         uint64_t previous = 0;
@@ -1272,7 +1275,7 @@ void GameplayOperations::updateOrderedActors(float dt) {
             // Retaining birth order implements both without stale vector indices.
             // In-place conversions keep their order; tail appends run this pass.
             const auto entries = sharedActorEntries();
-            const auto found = std::find_if(entries.begin(), entries.end(), [&](const SharedActorEntry& entry) { return entry.order > previous; });
+            const auto found = std::ranges::upper_bound(entries, previous, {}, &SharedActorEntry::order);
             if (found == entries.end()) break;
             const auto entry = *found;
             previous = entry.order;
@@ -1320,8 +1323,7 @@ void GameplayOperations::updateCameraShake() {
     }
 
 size_t GameplayOperations::pickupActorCount() const {
-        return static_cast<size_t>(std::count_if(transientActors_.begin(), transientActors_.end(),
-            [](const TransientActor& actor) { return actor.kind == 0x0a; }));
+        return static_cast<size_t>(std::ranges::count(transientActors_, 0x0a, &TransientActor::kind));
     }
 
 TransientActor* GameplayOperations::spawnTransientActor(int x, int y, ActorVelocity8 velocity, uint8_t sprite,
@@ -1361,8 +1363,7 @@ void GameplayOperations::updateTransientActors() {
         adoptUnorderedActors();
         for (auto& actor : transientActors_) updateTransientActor(actor);
         for (const auto& actor : transientActors_) if (actor.timer == 0) retireActor(actor.actorOrder);
-        transientActors_.erase(std::remove_if(transientActors_.begin(), transientActors_.end(),
-            [](const TransientActor& actor) { return actor.timer == 0; }), transientActors_.end());
+        std::erase_if(transientActors_, [](const TransientActor& actor) { return actor.timer == 0; });
     }
 
 void GameplayOperations::collectObjectiveTiles(const Player& player, uint8_t playerIndex) {
@@ -1508,8 +1509,7 @@ void GameplayOperations::accountTileRewrite(uint8_t from, uint8_t to) {
     }
 
 std::array<int, 2> GameplayOperations::monsterFrameRange(uint8_t kind) const {
-        return lezac::gameplay::monsterAnimationSetRange(
-            lezac::gameplay::monsterAnimationSelectors(kind)[0]);
+        return monsterDirectionalFrameRange(kind, 0);
     }
 
 std::array<int, 2> GameplayOperations::monsterDirectionalFrameRange(uint8_t kind, int16_t vx8) const {
@@ -1557,12 +1557,9 @@ int16_t GameplayOperations::groundWalkerSpeed8(const ActiveMonster& monster) con
     }
 
 void GameplayOperations::refreshMonsterAnimationProfile(ActiveMonster& monster) {
-        auto frames = lezac::gameplay::monsterFacingFrameRange(monster);
+        const auto frames = monsterFacingFrameRange(monster);
         if (monster.animStart != frames[0] || monster.animEnd != frames[1]) {
-            monster.animStart = static_cast<uint8_t>(frames[0]);
-            monster.animEnd = static_cast<uint8_t>(frames[1]);
-            monster.animFrame = monster.animStart;
-            monster.animCursor = monster.animStart;
+            startMonsterAnimation(monster, frames);
         }
     }
 
@@ -1575,19 +1572,11 @@ void GameplayOperations::reselectWalkerFacing(ActiveMonster& monster) {
     }
 
 void GameplayOperations::initializeMonsterMotion(ActiveMonster& monster) {
-        if (monster.behavior == 4) {
-            // Original 1000:70D7 gates behavior-4 steering on the shared
-            // DS:78C2 frame counter. A newly spawned actor therefore stays
-            // still until that global clock is divisible by actor +0x0E;
-            // there is no private per-actor countdown and no spawn-time draw.
-            monster.vx8 = 0;
-            monster.vy8 = 0;
-            monster.motionTimer = 0;
-            refreshMonsterAnimationProfile(monster);
-            return;
-        }
         monster.vx8 = 0;
         monster.vy8 = 0;
+        // 1000:70D7 gates behavior-4 steering on DS:78C2 being divisible by
+        // actor +0x0E, with no private countdown or spawn-time draw.
+        if (monster.behavior == 4) monster.motionTimer = 0;
         refreshMonsterAnimationProfile(monster);
     }
 
@@ -1872,11 +1861,7 @@ void GameplayOperations::updateMonsterSpawners() {
             monster.spawnerIndex = i;
             monster.hasSpawner = true;
             monster.behavior = spawner.spawnArg;
-            auto frames = lezac::gameplay::monsterFacingFrameRange(monster);
-            monster.animStart = static_cast<uint8_t>(frames[0]);
-            monster.animEnd = static_cast<uint8_t>(frames[1]);
-            monster.animFrame = monster.animStart;
-            monster.animCursor = monster.animStart;
+            startMonsterAnimation(monster, monsterFacingFrameRange(monster));
             // DS:79A3 is also the corpse-reward roll scratch byte.
             corpseRewardRoll_ = static_cast<uint8_t>(monster.animFrame + 1);
             monster.hotspotY = static_cast<int8_t>(16 - actorSpriteDescriptor(corpseRewardRoll_)[1]);
@@ -2069,9 +2054,7 @@ void GameplayOperations::updateMonsters(float, uint64_t onlyOrder ) {
             if (isBossMotionBehavior(monster.behavior) || monster.bossDebris)
                 actorSlots_.writeMonsterMotion(monster.actorOrder,monster);
         }
-        monsters_.erase(std::remove_if(monsters_.begin(), monsters_.end(),
-                                       [](const ActiveMonster& monster) { return !monster.alive; }),
-                        monsters_.end());
+        std::erase_if(monsters_, [](const ActiveMonster& monster) { return !monster.alive; });
     }
 
 void GameplayOperations::releaseMonsterSlot(ActiveMonster& monster) {
@@ -2541,14 +2524,14 @@ void GameplayOperations::updateBombs(uint64_t onlyOrder ) {
                 pendingActorConversions_.push_back(b.actorOrder);
             }
         }
-        bombs_.erase(std::remove_if(bombs_.begin(), bombs_.end(),
-                                    [onlyOrder](const Bomb& b) { return b.timer <= 0 && (!onlyOrder || b.actorOrder == onlyOrder); }),
-                     bombs_.end());
+        std::erase_if(bombs_, [onlyOrder](const Bomb& b) {
+            return b.timer <= 0 && (!onlyOrder || b.actorOrder == onlyOrder);
+        });
         int generation = levelResetGeneration_;
         for (const Bomb& b : expired) {
             if (levelResetGeneration_ != generation) break;
             explode(b);
-            const auto pending = std::find(pendingActorConversions_.begin(), pendingActorConversions_.end(), b.actorOrder);
+            const auto pending = std::ranges::find(pendingActorConversions_, b.actorOrder);
             if (pending == pendingActorConversions_.end()) throw std::runtime_error("missing bomb conversion reservation");
             pendingActorConversions_.erase(pending);
         }
@@ -2559,9 +2542,7 @@ std::vector<std::array<int, 2>> GameplayOperations::explosionTilesFor(const Bomb
         auto add = [&](int x, int y) {
             if (x < 0 || y < 0 || x >= level_.width || y >= level_.height) return;
             std::array<int, 2> pos{x, y};
-            if (std::find(tiles.begin(), tiles.end(), pos) == tiles.end()) {
-                tiles.push_back(pos);
-            }
+            if (!std::ranges::contains(tiles, pos)) tiles.push_back(pos);
         };
         add(bomb.x, bomb.y);
         add(bomb.x + 1, bomb.y);
@@ -2852,27 +2833,17 @@ void GameplayOperations::queuePhysicalTileDamage(uint16_t cell, uint8_t forwardP
 
 DamagePhaseLookup GameplayOperations::resolveDamagePhase(uint16_t flaggedWord, bool reverse) const {
         if ((flaggedWord & kDamagedWordBit) == 0) return {};
-        uint16_t key = static_cast<uint16_t>(flaggedWord & ~kDamagedWordBit);
-        if (key >= kDeferredThreshold) {
-            for (size_t i = debrisQueue_.size(); i > 0; --i) {
-                const DebrisRecord& record = debrisQueue_[i - 1];
-                if (record.flaggedWord == flaggedWord) {
-                    return {static_cast<int>(i),
-                            static_cast<uint8_t>(reverse ? record.velocityY
-                                                         : record.velocityX),
-                            true};
-                }
-            }
-            return {};
-        }
-        for (size_t i = collapseQueue_.size(); i > 0; --i) {
-            const CollapseRecord& record = collapseQueue_[i - 1];
-            if (record.flaggedWord == flaggedWord) {
-                return {static_cast<int>(i),
-                        reverse ? record.reversePhase : record.forwardPhase, false};
-            }
-        }
-        return {};
+        const auto key = static_cast<uint16_t>(flaggedWord & ~kDamagedWordBit);
+        const bool debris = key >= kDeferredThreshold;
+        const auto newest = [flaggedWord, debris]<class Record>(
+            const RetainedRecordQueue<Record>& records, auto phase) -> DamagePhaseLookup {
+            const auto match = std::ranges::find_last(records, flaggedWord, &Record::flaggedWord);
+            if (match.empty()) return {};
+            const int slot = static_cast<int>(match.begin() - records.begin() + 1);
+            return {slot, static_cast<uint8_t>(match.front().*phase), debris};
+        };
+        if (debris) return newest(debrisQueue_, reverse ? &DebrisRecord::velocityY : &DebrisRecord::velocityX);
+        return newest(collapseQueue_, reverse ? &CollapseRecord::reversePhase : &CollapseRecord::forwardPhase);
     }
 
 void GameplayOperations::writeContactWordGuardAlias(size_t index, uint16_t word) {
@@ -2973,16 +2944,10 @@ void GameplayOperations::damageMonstersInExplosion(const std::vector<std::array<
 
 bool GameplayOperations::monsterOverlapsExplosionTiles(const ActiveMonster& monster,
                                        const std::vector<std::array<int, 2>>& tiles) const {
-        for (const auto& tile : tiles) {
-            float x = static_cast<float>(tile[0] * kTileSize);
-            float y = static_cast<float>(tile[1] * kTileSize);
-            if (rectsOverlap(static_cast<float>(monster.x), static_cast<float>(monster.y),
-                             14.0f, 16.0f, x, y, static_cast<float>(kTileSize),
-                             static_cast<float>(kTileSize))) {
-                return true;
-            }
-        }
-        return false;
+        return anyExplosionTile(tiles, [&](float x, float y) {
+            return rectsOverlap(static_cast<float>(monster.x), static_cast<float>(monster.y),
+                                14.0f, 16.0f, x, y, kTileSize, kTileSize);
+        });
     }
 
 bool GameplayOperations::rectsOverlap(float ax, float ay, float aw, float ah,
@@ -3016,15 +2981,9 @@ void GameplayOperations::damageMonster(ActiveMonster& monster, int damage, bool 
 
 bool GameplayOperations::playerOverlapsAnyExplosionTile(const Player& player,
                                         const std::vector<std::array<int, 2>>& tiles) const {
-        for (const auto& tile : tiles) {
-            float x = static_cast<float>(tile[0] * kTileSize);
-            float y = static_cast<float>(tile[1] * kTileSize);
-            if (playerOverlaps(player, x, y, static_cast<float>(kTileSize),
-                               static_cast<float>(kTileSize))) {
-                return true;
-            }
-        }
-        return false;
+        return anyExplosionTile(tiles, [&](float x, float y) {
+            return playerOverlaps(player, x, y, kTileSize, kTileSize);
+        });
     }
 
 void GameplayOperations::damagePlayersInExplosion(const std::vector<std::array<int, 2>>& tiles) {
@@ -3143,9 +3102,7 @@ void GameplayOperations::updateBonusDrops(size_t initialDrops , uint64_t onlyOrd
                 actorSlots_.writeReward(drop.actorOrder, drop, step.animationAdvanced, descriptor);
             }
         }
-        bonusDrops_.erase(std::remove_if(bonusDrops_.begin(), bonusDrops_.end(),
-                                         [](const BonusDrop& drop) { return drop.collected; }),
-                          bonusDrops_.end());
+        std::erase_if(bonusDrops_, [](const BonusDrop& drop) { return drop.collected; });
     }
 
 void GameplayOperations::applyPendingBonus(const Player& collector, int& energy,
@@ -3649,14 +3606,12 @@ void GameplayOperations::updateCollapseRecords() {
     }
 
 void GameplayOperations::updateFlashes() {
-        for (Flash& f : flashes_) --f.timer;
-        flashes_.erase(std::remove_if(flashes_.begin(), flashes_.end(),
-                                      [](const Flash& f) { return f.timer <= 0; }),
-                       flashes_.end());
-        for (ExplosionEffect& e : explosionEffects_) --e.timer;
-        explosionEffects_.erase(std::remove_if(explosionEffects_.begin(), explosionEffects_.end(),
-                                               [](const ExplosionEffect& e) { return e.timer <= 0; }),
-                                explosionEffects_.end());
+        const auto tickEffects = [](auto& effects) {
+            for (auto& effect : effects) --effect.timer;
+            std::erase_if(effects, [](const auto& effect) { return effect.timer <= 0; });
+        };
+        tickEffects(flashes_);
+        tickEffects(explosionEffects_);
         updateFlameRecords();
         updateDebrisRecords();
         updateCollapseRecords();

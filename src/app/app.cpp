@@ -1,6 +1,9 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "diagnostics/frame_inspector.hpp"
+#include "diagnostics/evidence_fields.hpp"
+#include "diagnostics/hex.hpp"
+#include "diagnostics/runtime_oracles.hpp"
 #include "diagnostics/level_words.hpp"
 #include "diagnostics/actor_steering_fixture.hpp"
 #include "diagnostics/actor_terrain_fixture.hpp"
@@ -56,13 +59,14 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <functional>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <optional>
-#include <regex>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -112,26 +116,9 @@ using namespace lezac::gameplay::detail;
 
 using lezac::rendering::argb;
 
-std::string hex64(uint64_t value) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::nouppercase << std::setw(16)
-        << std::setfill('0') << value;
-    return oss.str();
-}
-
-std::string hex4(uint16_t value) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::nouppercase << std::setw(4)
-        << std::setfill('0') << value;
-    return oss.str();
-}
-
-std::string hex2(uint8_t value) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::nouppercase << std::setw(2)
-        << std::setfill('0') << static_cast<int>(value);
-    return oss.str();
-}
+using lezac::diagnostics::hex2;
+using lezac::diagnostics::hex4;
+using lezac::diagnostics::hex64;
 
 std::string joinPath(const std::string& dir, const std::string& name) {
     return (std::filesystem::path(dir) / name).string();
@@ -159,6 +146,19 @@ enum class ReplayDetail {
     Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback,
     CampaignDamage, CampaignContacts, CampaignPickups
 };
+
+template<class T>
+struct Command {
+    std::string_view name;
+    T target;
+};
+
+template<class T, size_t N>
+constexpr std::optional<T> lookup(const Command<T> (&commands)[N], std::string_view name) {
+    const auto it = std::ranges::find(commands, name, &Command<T>::name);
+    if (it == std::ranges::end(commands)) return std::nullopt;
+    return it->target;
+}
 
 class App {
     GameplayServices gameplayServices() {
@@ -3475,6 +3475,13 @@ public:
                   << '\n';
     }
 
+    using CaptureFrame = std::function<FrameInspection(const std::string&)>;
+
+    struct MonsterRewardTrace {
+        int flameUpdates, corpseTicks;
+        uint32_t scoreDelta;
+    };
+
     void captureFrameSequence(const std::string& scenario, const std::string& outDir) {
         load();
         initSdl();
@@ -3555,8 +3562,7 @@ public:
         };
 
         std::vector<CapturedFrame> captures;
-        int capturedCorpseTicks = 0;
-        int capturedFlameUpdates = 0;
+        MonsterRewardTrace rewardTrace{};
         auto bonusTypeName = [](BonusType type) {
             switch (type) {
                 case BonusType::Present: return "present";
@@ -3670,28 +3676,10 @@ public:
             }
             writeArgbPpm(joinPath(outDir, frame.file), fb_, kScreenW, kScreenH);
             captures.push_back(std::move(frame));
+            return captures.back().inspection;
         };
 
         bool running = true;
-        auto spanUpper = [](uint16_t base, uint16_t range) {
-            return static_cast<uint16_t>(base + std::max<uint16_t>(1, range));
-        };
-        auto findSpawnerByBehavior = [&](uint8_t behavior) {
-            for (size_t i = 0; i < level_.monsterSpawners.size(); ++i) {
-                if (level_.monsterSpawners[i].spawnArg == behavior) {
-                    return i;
-                }
-            }
-            return level_.monsterSpawners.size();
-        };
-        auto disableOtherSpawners = [&](size_t keepIndex) {
-            for (size_t i = 0; i < spawnerStates_.size(); ++i) {
-                if (i != keepIndex) {
-                    spawnerStates_[i].remaining = 0;
-                    spawnerStates_[i].availableSlots = 0;
-                }
-            }
-        };
 
         capture("000_menu");
 
@@ -3807,309 +3795,7 @@ public:
         } else if (scenario == "monster_bomb_reward") {
             pushKeyDown(SDLK_1);
             processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-                throw std::runtime_error("frame sequence failed to start monster bomb route");
-            }
-            capture("010_monster_bomb_start");
-
-            pushKeyDown(SDLK_N);
-            processEvents(running);
-            updateWithControls({}, 0);
-            if (bombs_.empty() || bombs_.back().owner != 1) {
-                throw std::runtime_error("frame sequence monster bomb did not place bomb");
-            }
-            bombs_.back().timer = 1;
-            Bomb placed = bombs_.back();
-            auto tiles = explosionTilesFor(placed);
-            std::array<int, 2> monsterTile = tiles.front();
-            for (const auto& tile : tiles) {
-                if (!monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize)) {
-                    monsterTile = tile;
-                    break;
-                }
-            }
-
-            ActiveMonster monster;
-            monster.x = monsterTile[0] * kTileSize;
-            monster.y = monsterTile[1] * kTileSize - kTileSize;
-            monster.kind = 1;
-            monster.behavior = 3;
-            monster.ai0 = 0;
-            monster.ai1 = 0;
-            monster.ai2 = 1;
-            monster.hp = 1;
-            monster.animDelay = 3;
-            monster.hotspotY = monsterHotspotY(monster.kind);
-            refreshMonsterAnimationProfile(monster);
-            initializeMonsterMotion(monster);
-            monster.animFrame = 44;
-            monster.animCursor = 44;
-            monsters_.push_back(monster);
-
-            player_.x = static_cast<float>(
-                std::min(level_.width * kTileSize - 24, (placed.x + 5) * kTileSize));
-            player_.y = static_cast<float>(placed.y * kTileSize);
-            randomSeed_ = 0x28148fe7u;  // Four particle draws lead to the fixed reward seed.
-            uint32_t scoreBefore = score_;
-            if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44) {
-                throw std::runtime_error(
-                    "frame sequence monster pre-impact sprite mismatch");
-            }
-            capture("020_monster_bomb_armed");
-
-            monsters_.front().animFrame = 43;
-            monsters_.front().animCursor = 43;
-            if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43) {
-                throw std::runtime_error(
-                    "frame sequence monster last pre-fatal sprite mismatch");
-            }
-            capture("025_monster_bomb_seeded_sprite");
-
-            FrameControls idle;
-            for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick) {
-                updateWithControls(idle, 1.0f / 60.0f);
-                inspectRenderedFrame("monster-reward-flame-" + std::to_string(tick));
-                ++capturedFlameUpdates;
-            }
-            capturedCorpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
-            if (capturedFlameUpdates < 2 || !bombs_.empty() || monsters_.empty() ||
-                monsters_.front().behavior != 2 ||
-                monsters_.front().kind != 0x0c ||
-                monsters_.front().stateTimer != capturedCorpseTicks ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error("frame sequence monster bomb did not kill monster");
-            }
-            capture("030_monster_bomb_death");
-
-            for (int frame = 1; frame < capturedCorpseTicks; ++frame) {
-                updateWithControls(idle, 1.0f / 60.0f);
-                if (monsters_.size() != 1 ||
-                    monsters_.front().stateTimer !=
-                        capturedCorpseTicks - frame ||
-                    gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                        kMonsterCorpseSpriteLeft ||
-                    !bonusDrops_.empty()) {
-                    throw std::runtime_error(
-                        "frame sequence monster corpse playback mismatch tick=" + std::to_string(frame) +
-                        " monsters=" + std::to_string(monsters_.size()) + " rng=" + std::to_string(randomSeed_));
-                }
-                if (monsters_.front().stateTimer ==
-                    capturedCorpseTicks / 2) {
-                    capture("040_monster_bomb_corpse_midpoint");
-                }
-            }
-            if (monsters_.front().stateTimer != 1) {
-                throw std::runtime_error(
-                    "frame sequence monster corpse last frame mismatch");
-            }
-            capture("050_monster_bomb_corpse_last");
-
-            lezac::core::TurboRandom rewardRandom(randomSeed_);
-            for (int draw = 0; draw < 6; ++draw) rewardRandom.range(0, 1);
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-                bonusDrops_.front().type != BonusType::YellowBombBox ||
-                bonusSpriteIndex(bonusDrops_.front().type) != 65 ||
-                randomSeed_ != rewardRandom.seed() || score_ != scoreBefore) {
-                throw std::runtime_error(
-                    "frame sequence monster delayed reward mismatch rng=" + std::to_string(randomSeed_) +
-                    " drops=" + std::to_string(bonusDrops_.size()));
-            }
-            capture("060_monster_bomb_reward_visible");
-
-            BonusDrop drop = bonusDrops_.front();
-            player_.x = drop.x;
-            player_.y = drop.y;
-            player_.vx = 0.0f;
-            player_.vy = 0.0f;
-            player_.grounded = true;
-            clearSoundLatch();
-            sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (!bonusDrops_.empty() || score_ - scoreBefore != 3000 ||
-                sound_.latch().active ||
-                sound_.lastPumped().offset != kBonusPickupSoundCursor ||
-                sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-                throw std::runtime_error("frame sequence monster reward was not collected");
-            }
-            capture("070_monster_bomb_reward_collected");
-        } else if (scenario == "monster_spawner_behavior4_level2") {
-            pushKeyDown(SDLK_1);
-            processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1) {
-                throw std::runtime_error("frame sequence failed to start one-player level 2");
-            }
-            resetLevel(1);
-            if (levelIndex_ != 1) {
-                throw std::runtime_error("frame sequence did not load level 2");
-            }
-            capture("010_level2_start");
-
-            size_t spawnerIndex = findSpawnerByBehavior(4);
-            if (spawnerIndex >= level_.monsterSpawners.size()) {
-                throw std::runtime_error("frame sequence found no level-2 behavior-4 spawner");
-            }
-            disableOtherSpawners(spawnerIndex);
-            const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
-            randomSeed_ = 0x1234abcd;
-            player_.x = static_cast<float>(spawner.x + 40);
-            player_.y = static_cast<float>(spawner.y);
-            player_.vy = 0.0f;
-            player_.grounded = false;
-            // Rank 4 (dec-then-test): arm with 1 so the next tick's
-            // decrement lands on 0 and spawns; 0 would wrap to 255.
-            spawnerStates_[spawnerIndex].cooldown = 1;
-            capture("020_level2_behavior4_spawner_armed");
-
-            FrameControls idle;
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1) {
-                throw std::runtime_error("frame sequence did not spawn level-2 behavior-4 actor");
-            }
-            if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
-                throw std::runtime_error("behavior4 spawn bypassed the global gate");
-            }
-            advanceBehavior4DebugToRetarget();
-            const ActiveMonster& monster = monsters_.front();
-            if (!monster.hasSpawner || monster.spawnerIndex != spawnerIndex ||
-                monster.kind != spawner.monsterKind || monster.behavior != 4 ||
-                monster.animDelay != spawner.animationDelay ||
-                monster.ai0 < spawner.param0Base ||
-                monster.ai0 >= spanUpper(spawner.param0Base, spawner.param0Range) ||
-                monster.ai1 < spawner.param1Base ||
-                monster.ai1 >= spanUpper(spawner.param1Base, spawner.param1Range) ||
-                monster.ai2 < spawner.param2Base ||
-                monster.ai2 >= spanUpper(spawner.param2Base, spawner.param2Range) ||
-                monster.hp - 1 < spawner.randomBase ||
-                monster.hp - 1 >= spanUpper(spawner.randomBase, spawner.randomRange) ||
-                monster.motionTimer != monster.ai0 ||
-                monster.vx8 <= 0 || monster.vy8 != 0 || monster.x <= spawner.x) {
-                throw std::runtime_error(
-                    "frame sequence level-2 behavior-4 spawn fields mismatched");
-            }
-            capture("030_level2_behavior4_spawned");
-        } else if (scenario == "monster_spawner_behavior4_level3") {
-            pushKeyDown(SDLK_1);
-            processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1) {
-                throw std::runtime_error("frame sequence failed to start one-player level 3");
-            }
-            resetLevel(2);
-            if (levelIndex_ != 2) {
-                throw std::runtime_error("frame sequence did not load level 3");
-            }
-            capture("010_level3_start");
-
-            size_t spawnerIndex = findSpawnerByBehavior(4);
-            if (spawnerIndex >= level_.monsterSpawners.size()) {
-                throw std::runtime_error("frame sequence found no level-3 behavior-4 spawner");
-            }
-            disableOtherSpawners(spawnerIndex);
-            const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
-            randomSeed_ = 0x1234abcd;
-            player_.x = static_cast<float>(spawner.x + 24);
-            player_.y = static_cast<float>(spawner.y - 16);
-            player_.vy = -6.0f;
-            player_.grounded = false;
-            // Rank 4 (dec-then-test): arm with 1, see the level-2 scenario.
-            spawnerStates_[spawnerIndex].cooldown = 1;
-            capture("020_level3_behavior4_spawner_armed");
-
-            FrameControls idle;
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1) {
-                throw std::runtime_error("frame sequence did not spawn level-3 behavior-4 actor");
-            }
-            if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
-                throw std::runtime_error("behavior4 spawn bypassed the global gate");
-            }
-            advanceBehavior4DebugToRetarget();
-            const ActiveMonster& monster = monsters_.front();
-            if (!monster.hasSpawner || monster.spawnerIndex != spawnerIndex ||
-                monster.kind != spawner.monsterKind || monster.behavior != 4 ||
-                monster.animDelay != spawner.animationDelay ||
-                monster.ai0 < spawner.param0Base ||
-                monster.ai0 >= spanUpper(spawner.param0Base, spawner.param0Range) ||
-                monster.ai1 < spawner.param1Base ||
-                monster.ai1 >= spanUpper(spawner.param1Base, spawner.param1Range) ||
-                monster.ai2 < spawner.param2Base ||
-                monster.ai2 >= spanUpper(spawner.param2Base, spawner.param2Range) ||
-                monster.hp - 1 < spawner.randomBase ||
-                monster.hp - 1 >= spanUpper(spawner.randomBase, spawner.randomRange) ||
-                monster.motionTimer != monster.ai0 ||
-                monster.vx8 <= 0 || monster.vy8 >= 0) {
-                throw std::runtime_error(
-                    "frame sequence level-3 behavior-4 spawn fields mismatched");
-            }
-            capture("030_level3_behavior4_spawned");
-        } else if (scenario == "monster_behavior4_player_states") {
-            debugAutoplayerMonsterBehavior4PlayerStates(scenario, capture);
-        } else if (scenario == "monster_behavior4_target_selection") {
-            pushKeyDown(SDLK_2);
-            processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
-                throw std::runtime_error("frame sequence failed to start two-player level 3");
-            }
-            resetLevel(2);
-            if (levelIndex_ != 2) {
-                throw std::runtime_error("frame sequence did not load level 3");
-            }
-            capture("010_level3_two_player_start");
-
-            size_t spawnerIndex = findSpawnerByBehavior(4);
-            if (spawnerIndex >= level_.monsterSpawners.size()) {
-                throw std::runtime_error("frame sequence found no level-3 behavior-4 spawner");
-            }
-            disableOtherSpawners(spawnerIndex);
-            const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
-            randomSeed_ = 0x1234abcd;
-            // Rank 4 (dec-then-test): arm with 1, see the level-2 scenario.
-            spawnerStates_[spawnerIndex].cooldown = 1;
-            player_.x = static_cast<float>(spawner.x + 40);
-            player_.y = static_cast<float>(spawner.y);
-            player_.vy = -6.0f;
-            player2_.x = static_cast<float>(spawner.x - 16);
-            player2_.y = static_cast<float>(spawner.y);
-            player2_.vy = -6.0f;
-            playerDead_ = false;
-            player2Dead_ = false;
-            capture("020_level3_behavior4_target_armed");
-
-            FrameControls idle;
-            updateWithControls(idle, 1.0f / 60.0f);
-            advanceBehavior4DebugToRetarget();
-            if (monsters_.size() != 1 || monsters_.front().behavior != 4 ||
-                monsters_.front().vx8 >= 0 || monsters_.front().x >= spawner.x) {
-                throw std::runtime_error(
-                    "frame sequence behavior-4 target did not prefer player 2");
-            }
-            capture("030_level3_behavior4_target_p2");
-
-            player2Dead_ = true;
-            player_.x = static_cast<float>(monsters_.front().x + 24);
-            player_.y = static_cast<float>(monsters_.front().y);
-            updateWithControls(idle, 1.0f / 60.0f);
-            const int beforeP1 = advanceBehavior4DebugToRetarget();
-            if (monsters_.front().vx8 <= 0 ||
-                monsters_.front().x * 256 + monsters_.front().fracX <= beforeP1) {
-                throw std::runtime_error(
-                    "frame sequence behavior-4 target did not retarget player 1");
-            }
-            capture("040_level3_behavior4_target_p1");
-
-            playerDead_ = true;
-            player2Dead_ = false;
-            player2_.x = static_cast<float>(monsters_.front().x - 24);
-            player2_.y = static_cast<float>(monsters_.front().y);
-            updateWithControls(idle, 1.0f / 60.0f);
-            const int beforeP2 = advanceBehavior4DebugToRetarget();
-            if (monsters_.front().vx8 >= 0 ||
-                monsters_.front().x * 256 + monsters_.front().fracX >= beforeP2) {
-                throw std::runtime_error(
-                    "frame sequence behavior-4 target did not retarget back to player 2");
-            }
-            capture("050_level3_behavior4_target_p2_return");
+            rewardTrace = runMonsterBombReward(running, capture);
         } else if (scenario == "boss_level7_fight") {
             pushKeyDown(SDLK_1);
             processEvents(running);
@@ -4165,7 +3851,7 @@ public:
                     "frame sequence lost the boss before tick 90");
             }
             capture("030_level7_boss_tick90");
-        } else {
+        } else if (!runBehavior4Route(scenario, capture)) {
             throw std::runtime_error("unknown frame sequence scenario " + scenario);
         }
 
@@ -4250,11 +3936,11 @@ public:
                   << " frames=" << captures.size()
                   << " size=" << kScreenW << 'x' << kScreenH;
         if (scenario == "monster_bomb_reward") {
-            std::cout << " seeded_monster=1 flame_updates=" << capturedFlameUpdates
+            std::cout << " seeded_monster=1 flame_updates=" << rewardTrace.flameUpdates
                       << " corpse_sprite=" << kMonsterCorpseSpriteLeft
-                      << " corpse_ticks=" << capturedCorpseTicks
+                      << " corpse_ticks=" << rewardTrace.corpseTicks
                       << " delayed_reward=1 reward_sprite=65 reward_type=yellow_bomb_box"
-                      << " score_delta=3000"
+                      << " score_delta=" << rewardTrace.scoreDelta
                       << " original_runtime_claim=0"
                       << " reward_motion_claim=0 visual_claim=0";
         }
@@ -4264,13 +3950,7 @@ public:
     }
 
     void debugAutoplayerBossLevel7(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1) {
             throw std::runtime_error("boss level7 autoplayer failed to start");
         }
@@ -4559,64 +4239,61 @@ public:
                   << " original_runtime_claim=0" << '\n';
     }
 
-    void debugAutoplayer(const std::string& scenario) {
-        if (scenario == "level1_bomb_route") {
-            debugAutoplayerLevel1BombRoute(scenario);
-        } else if (scenario == "pause_flow") {
-            debugAutoplayerPauseFlow(scenario);
-        } else if (scenario == "death_reentry") {
-            debugAutoplayerDeathReentry(scenario);
-        } else if (scenario == "death_visuals") {
-            debugAutoplayerDeathVisuals(scenario);
-        } else if (scenario == "level_transition") {
-            debugAutoplayerLevelTransition(scenario);
-        } else if (scenario == "portal_weapon_route") {
-            debugAutoplayerPortalWeaponRoute(scenario);
-        } else if (scenario == "launch_pad_route") {
-            debugAutoplayerLaunchPadRoute(scenario);
-        } else if (scenario == "records_flow") {
-            debugAutoplayerRecordsFlow(scenario);
-        } else if (scenario == "monster_bomb_reward") {
-            debugAutoplayerMonsterBombReward(scenario);
-        } else if (scenario == "monster_behavior3_multihit") {
-            debugAutoplayerMonsterBehavior3Multihit(scenario);
-        } else if (scenario == "monster_static_facing") {
-            debugAutoplayerMonsterStaticFacing(scenario);
-        } else if (scenario == "monster_behavior4_chase") {
-            debugAutoplayerMonsterBehavior4Chase(scenario);
-        } else if (scenario == "monster_spawner_cycle") {
-            debugAutoplayerMonsterSpawnerCycle(scenario);
-        } else if (scenario == "monster_spawner_behavior4_level2") {
-            debugAutoplayerMonsterSpawnerBehavior4Level2(scenario);
-        } else if (scenario == "monster_spawner_behavior4_level3") {
-            debugAutoplayerMonsterSpawnerBehavior4Level3(scenario);
-        } else if (scenario == "monster_behavior4_target_selection") {
-            debugAutoplayerMonsterBehavior4TargetSelection(scenario);
-        } else if (scenario == "monster_behavior4_player_states") {
-            debugAutoplayerMonsterBehavior4PlayerStates(scenario);
-        } else if (scenario == "boss_level7") {
-            debugAutoplayerBossLevel7(scenario);
-        } else if (scenario == "collapse_playback_route") {
-            debugAutoplayerCollapsePlaybackRoute(scenario);
-        } else if (scenario == "two_player_route") {
-            debugAutoplayerTwoPlayerRoute(scenario);
-        } else if (scenario == "two_player_death_visuals") {
-            debugAutoplayerTwoPlayerDeathVisuals(scenario);
-        } else if (scenario == "two_player_progression") {
-            debugAutoplayerTwoPlayerProgression(scenario);
-        } else {
-            throw std::runtime_error("unknown autoplayer scenario " + scenario);
-        }
-    }
-
-    void debugAutoplayerLevel1BombRoute(const std::string& scenario) {
+    bool startAutoplayer(SDL_Keycode key = SDLK_1) {
         load();
         initSdl();
         resetLevel(0);
         bool running = true;
-
-        pushKeyDown(SDLK_1);
+        pushKeyDown(key);
         processEvents(running);
+        return running;
+    }
+
+    bool runBehavior4Route(const std::string& scenario, const CaptureFrame& capture = {}) {
+        if (scenario == "monster_spawner_behavior4_level2") {
+            debugBehavior4Spawner(scenario, 2, capture);
+        } else if (scenario == "monster_spawner_behavior4_level3") {
+            debugBehavior4Spawner(scenario, 3, capture);
+        } else if (scenario == "monster_behavior4_target_selection") {
+            debugAutoplayerMonsterBehavior4TargetSelection(scenario, capture);
+        } else if (scenario == "monster_behavior4_player_states") {
+            debugAutoplayerMonsterBehavior4PlayerStates(scenario, capture);
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    void debugAutoplayer(const std::string& scenario) {
+        if (runBehavior4Route(scenario)) return;
+        using Route = void (App::*)(const std::string&);
+        static constexpr Command<Route> routes[]{
+            {"level1_bomb_route", &App::debugAutoplayerLevel1BombRoute},
+            {"pause_flow", &App::debugAutoplayerPauseFlow},
+            {"death_reentry", &App::debugAutoplayerDeathReentry},
+            {"death_visuals", &App::debugAutoplayerDeathVisuals},
+            {"level_transition", &App::debugAutoplayerLevelTransition},
+            {"portal_weapon_route", &App::debugAutoplayerPortalWeaponRoute},
+            {"launch_pad_route", &App::debugAutoplayerLaunchPadRoute},
+            {"records_flow", &App::debugAutoplayerRecordsFlow},
+            {"monster_bomb_reward", &App::debugAutoplayerMonsterBombReward},
+            {"monster_behavior3_multihit", &App::debugAutoplayerMonsterBehavior3Multihit},
+            {"monster_static_facing", &App::debugAutoplayerMonsterStaticFacing},
+            {"monster_behavior4_chase", &App::debugAutoplayerMonsterBehavior4Chase},
+            {"monster_spawner_cycle", &App::debugAutoplayerMonsterSpawnerCycle},
+            {"boss_level7", &App::debugAutoplayerBossLevel7},
+            {"collapse_playback_route", &App::debugAutoplayerCollapsePlaybackRoute},
+            {"two_player_route", &App::debugAutoplayerTwoPlayerRoute},
+            {"two_player_death_visuals", &App::debugAutoplayerTwoPlayerDeathVisuals},
+            {"two_player_progression", &App::debugAutoplayerTwoPlayerProgression},
+        };
+        const auto route = lookup(routes, scenario);
+        if (!route) throw std::runtime_error("unknown autoplayer scenario " + scenario);
+        std::invoke(*route, *this, scenario);
+    }
+
+    void debugAutoplayerLevel1BombRoute(const std::string& scenario) {
+        bool running = startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("autoplayer failed to start one-player level 1");
         }
@@ -4671,13 +4348,7 @@ public:
     }
 
     void debugAutoplayerPauseFlow(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        bool running = startAutoplayer();
         if (ui_.snapshot().menu || ui_.snapshot().paused || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("pause flow failed to start one-player level 1");
         }
@@ -4780,13 +4451,7 @@ public:
     }
 
     void debugAutoplayerDeathReentry(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        bool running = startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("death autoplayer failed to start one-player level 1");
         }
@@ -4938,13 +4603,7 @@ public:
     }
 
     void debugAutoplayerDeathVisuals(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("death visual autoplayer failed to start level 1");
         }
@@ -5094,13 +4753,7 @@ public:
     }
 
     void debugAutoplayerLevelTransition(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("level transition autoplayer failed to start level 1");
         }
@@ -5146,13 +4799,7 @@ public:
     }
 
     void debugAutoplayerPortalWeaponRoute(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        bool running = startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("portal/weapon autoplayer failed to start level 1");
         }
@@ -5269,12 +4916,7 @@ public:
     }
 
     void debugAutoplayerLaunchPadRoute(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        startAutoplayer();
         resetLevel(5);
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 5) {
             throw std::runtime_error("launch-pad autoplayer failed to start level 6");
@@ -5450,34 +5092,29 @@ public:
                   << " frame_inspection=1\n";
     }
 
-    void debugAutoplayerMonsterBombReward(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("monster reward autoplayer failed to start level 1");
-        }
+    MonsterRewardTrace runMonsterBombReward(bool running, const CaptureFrame& capture = {}) {
+        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0)
+            throw std::runtime_error(capture ? "frame sequence failed to start monster bomb route"
+                                             : "monster reward autoplayer failed to start level 1");
+        if (capture) capture("010_monster_bomb_start");
+        const std::string label = capture ? "frame sequence monster" : "monster reward autoplayer";
+        const auto inspect = [&](const char* file, const char* stage) {
+            return capture ? capture(file) : inspectRenderedFrame(std::format("autoplayer-monster-reward-{}", stage));
+        };
 
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().owner != 1) {
-            throw std::runtime_error("monster reward autoplayer did not place bomb");
-        }
+        if (bombs_.empty() || bombs_.back().owner != 1)
+            throw std::runtime_error(capture ? "frame sequence monster bomb did not place bomb"
+                                             : "monster reward autoplayer did not place bomb");
         bombs_.back().timer = 1;
-        Bomb placed = bombs_.back();
-        auto tiles = explosionTilesFor(placed);
-        std::array<int, 2> monsterTile = tiles.front();
-        for (const auto& tile : tiles) {
-            if (!monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize)) {
-                monsterTile = tile;
-                break;
-            }
-        }
+        const auto placed = bombs_.back();
+        const auto tiles = explosionTilesFor(placed);
+        const auto open = std::ranges::find_if(tiles, [&](const auto& tile) {
+            return !monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize);
+        });
+        const auto& monsterTile = open == tiles.end() ? tiles.front() : *open;
 
         ActiveMonster monster;
         monster.x = monsterTile[0] * kTileSize;
@@ -5500,27 +5137,21 @@ public:
             std::min(level_.width * kTileSize - 24, (placed.x + 5) * kTileSize));
         player_.y = static_cast<float>(placed.y * kTileSize);
         randomSeed_ = 0x28148fe7u;  // Four particle draws lead to the fixed reward seed.
-        uint32_t scoreBefore = score_;
-        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44) {
-            throw std::runtime_error(
-                "monster reward autoplayer pre-impact sprite mismatch");
-        }
-        FrameInspection preFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-pre-impact");
+        const uint32_t scoreBefore = score_;
+        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44)
+            throw std::runtime_error(label + " pre-impact sprite mismatch");
+        const auto preFrame = inspect("020_monster_bomb_armed", "pre-impact");
         monsters_.front().animFrame = 43;
         monsters_.front().animCursor = 43;
-        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43) {
-            throw std::runtime_error(
-                "monster reward autoplayer last pre-fatal sprite mismatch");
-        }
-        FrameInspection lastPreFatalFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-last-pre-fatal");
+        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43)
+            throw std::runtime_error(label + " last pre-fatal sprite mismatch");
+        const auto lastPreFatal = inspect("025_monster_bomb_seeded_sprite", "last-pre-fatal");
 
-        FrameControls idle;
+        const FrameControls idle{};
         int flameUpdates = 0;
-        for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick) {
+        while (flameUpdates < 16 && !monsters_.empty() && monsters_.front().behavior != 2) {
             updateWithControls(idle, 1.0f / 60.0f);
-            inspectRenderedFrame("autoplayer-monster-reward-flame-" + std::to_string(tick));
+            inspectRenderedFrame(std::format("{}monster-reward-flame-{}", capture ? "" : "autoplayer-", flameUpdates));
             ++flameUpdates;
         }
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
@@ -5530,38 +5161,29 @@ public:
             monsters_.front().stateTimer != corpseTicks ||
             gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
             !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster reward autoplayer did not kill monster");
+            throw std::runtime_error(capture ? "frame sequence monster bomb did not kill monster"
+                                             : "monster reward autoplayer did not kill monster");
         }
-        FrameInspection deathFrame = inspectRenderedFrame("autoplayer-monster-reward-death");
-        if (lastPreFatalFrame.hash == preFrame.hash ||
-            deathFrame.hash == lastPreFatalFrame.hash) {
+        const auto death = inspect("030_monster_bomb_death", "death");
+        if (!capture && (lastPreFatal.hash == preFrame.hash || death.hash == lastPreFatal.hash))
             throw std::runtime_error("monster reward death frame did not change");
-        }
 
-        FrameInspection midpointFrame;
+        FrameInspection midpoint{};
         for (int frame = 1; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                    kMonsterCorpseSpriteLeft ||
+            if (monsters_.size() != 1 || monsters_.front().stateTimer != corpseTicks - frame ||
+                gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
                 !bonusDrops_.empty()) {
-                throw std::runtime_error(
-                    "monster reward autoplayer corpse playback mismatch tick=" + std::to_string(frame) +
-                    " monsters=" + std::to_string(monsters_.size()) + " rng=" + std::to_string(randomSeed_));
+                throw std::runtime_error(std::format("{} corpse playback mismatch tick={} monsters={} rng={}",
+                                                     label, frame, monsters_.size(), randomSeed_));
             }
-            if (monsters_.front().stateTimer ==
-                corpseTicks / 2) {
-                midpointFrame = inspectRenderedFrame(
-                    "autoplayer-monster-reward-corpse-midpoint");
-            }
+            if (monsters_.front().stateTimer == corpseTicks / 2)
+                midpoint = inspect("040_monster_bomb_corpse_midpoint", "corpse-midpoint");
         }
-        if (monsters_.front().stateTimer != 1 || midpointFrame.hash == 0) {
-            throw std::runtime_error(
-                "monster reward autoplayer corpse timing mismatch");
-        }
-        inspectRenderedFrame("autoplayer-monster-reward-corpse-last");
+        if (monsters_.front().stateTimer != 1 || (!capture && !midpoint.hash))
+            throw std::runtime_error(capture ? "frame sequence monster corpse last frame mismatch"
+                                             : "monster reward autoplayer corpse timing mismatch");
+        inspect("050_monster_bomb_corpse_last", "corpse-last");
 
         lezac::core::TurboRandom rewardRandom(randomSeed_);
         for (int draw = 0; draw < 6; ++draw) rewardRandom.range(0, 1);
@@ -5570,14 +5192,12 @@ public:
             bonusDrops_.front().type != BonusType::YellowBombBox ||
             bonusSpriteIndex(bonusDrops_.front().type) != 65 ||
             randomSeed_ != rewardRandom.seed() || score_ != scoreBefore) {
-            throw std::runtime_error(
-                "monster reward autoplayer delayed reward mismatch rng=" + std::to_string(randomSeed_) +
-                " drops=" + std::to_string(bonusDrops_.size()));
+            throw std::runtime_error(std::format("{} delayed reward mismatch rng={} drops={}",
+                                                 label, randomSeed_, bonusDrops_.size()));
         }
-        FrameInspection rewardFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-visible");
+        const auto reward = inspect("060_monster_bomb_reward_visible", "visible");
 
-        BonusDrop drop = bonusDrops_.front();
+        const auto drop = bonusDrops_.front();
         player_.x = drop.x;
         player_.y = drop.y;
         player_.vx = 0.0f;
@@ -5590,14 +5210,17 @@ public:
             sound_.latch().active ||
             sound_.lastPumped().offset != kBonusPickupSoundCursor ||
             sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-            throw std::runtime_error("monster reward autoplayer did not collect reward");
+            throw std::runtime_error(capture ? "frame sequence monster reward was not collected"
+                                             : "monster reward autoplayer did not collect reward");
         }
-        FrameInspection collectFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-collect");
-        if (collectFrame.hash == rewardFrame.hash) {
+        const auto collected = inspect("070_monster_bomb_reward_collected", "collect");
+        if (!capture && collected.hash == reward.hash)
             throw std::runtime_error("monster reward collection frame did not change");
-        }
+        return {flameUpdates, corpseTicks, score_ - scoreBefore};
+    }
 
+    void debugAutoplayerMonsterBombReward(const std::string& scenario) {
+        const auto [flameUpdates, corpseTicks, scoreDelta] = runMonsterBombReward(startAutoplayer());
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
                   << " monster_dead=1"
@@ -5606,7 +5229,7 @@ public:
                   << " corpse_ticks=" << corpseTicks
                   << " delayed_reward=1 reward_sprite=65"
                   << " reward_collected=1"
-                  << " score_delta=" << (score_ - scoreBefore)
+                  << " score_delta=" << scoreDelta
                   << " frames_inspected=" << (7 + flameUpdates) << " frame_inspection=1"
                   << " original_runtime_claim=0"
                   << " reward_motion_claim=0 visual_claim=0\n";
@@ -5859,13 +5482,7 @@ public:
     }
 
     void debugAutoplayerMonsterSpawnerCycle(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        bool running = startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0 || spawnerStates_.empty()) {
             throw std::runtime_error("monster spawner autoplayer failed to start level 1");
         }
@@ -5988,81 +5605,90 @@ public:
                   << " delayed_reward=1 reward_sprite=61\n";
     }
 
-    void debugAutoplayerMonsterSpawnerBehavior4Level2(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
+    size_t prepareBehavior4Spawner(int level, bool twoPlayers, const CaptureFrame& capture) {
+        const auto key = twoPlayers ? SDLK_2 : SDLK_1;
+        if (capture) {
+            bool running = true;
+            pushKeyDown(key);
+            processEvents(running);
+        } else {
+            startAutoplayer(key);
+        }
+        const auto mode = twoPlayers ? "target" : std::format("level{}", level);
+        const auto label = "monster behavior-4 " + mode + " autoplayer";
+        if (ui_.snapshot().menu || playerCount_ != (twoPlayers ? 2 : 1) ||
+            (twoPlayers && (playerDead_ || player2Dead_))) {
+            throw std::runtime_error(capture
+                ? std::format("frame sequence failed to start {}-player level {}", twoPlayers ? "two" : "one", level)
+                : label + " failed to start");
+        }
+        resetLevel(level - 1);
+        if (levelIndex_ != level - 1)
+            throw std::runtime_error(std::format("{} did not load level {}", capture ? "frame sequence" : label, level));
+        if (capture) capture(std::format("010_level{}_{}start", level, twoPlayers ? "two_player_" : ""));
 
-        pushKeyDown(SDLK_1);
-        processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1) {
-            throw std::runtime_error("monster behavior-4 level2 autoplayer failed to start");
+        const auto& spawners = level_.monsterSpawners;
+        const auto it = std::ranges::find(spawners, 4, &MonsterSpawner::spawnArg);
+        if (it == spawners.end())
+            throw std::runtime_error(capture ? std::format("frame sequence found no level-{} behavior-4 spawner", level)
+                                             : label + " found no spawner");
+        const auto index = static_cast<size_t>(it - spawners.begin());
+        for (auto [i, state] : std::views::enumerate(spawnerStates_)) {
+            if (static_cast<size_t>(i) != index) state.remaining = state.availableSlots = 0;
         }
-        resetLevel(1);
-        if (levelIndex_ != 1) {
-            throw std::runtime_error("monster behavior-4 level2 autoplayer did not load level 2");
-        }
-
-        auto spanUpper = [](uint16_t base, uint16_t range) {
-            return static_cast<uint16_t>(base + std::max<uint16_t>(1, range));
-        };
-        size_t spawnerIndex = level_.monsterSpawners.size();
-        for (size_t i = 0; i < level_.monsterSpawners.size(); ++i) {
-            if (level_.monsterSpawners[i].spawnArg == 4) {
-                spawnerIndex = i;
-                break;
-            }
-        }
-        if (spawnerIndex >= level_.monsterSpawners.size()) {
-            throw std::runtime_error("monster behavior-4 level2 autoplayer found no spawner");
-        }
-        for (size_t i = 0; i < spawnerStates_.size(); ++i) {
-            if (i != spawnerIndex) {
-                spawnerStates_[i].remaining = 0;
-                spawnerStates_[i].availableSlots = 0;
-            }
-        }
-        const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
         randomSeed_ = 0x1234abcd;
-        player_.x = static_cast<float>(spawner.x + 40);
-        player_.y = static_cast<float>(spawner.y);
-        player_.vy = 0.0f;
-        player_.grounded = false;
-        spawnerStates_[spawnerIndex].cooldown = 1;  // rank 4: dec-then-test, 1 fires next tick
+        // The timer is decremented before the test. Starting at zero would wrap to 255.
+        spawnerStates_[index].cooldown = 1;
+        return index;
+    }
 
-        FrameInspection startFrame =
-            inspectRenderedFrame("autoplayer-monster-spawner-b4-level2-start");
-        FrameControls idle;
-        updateWithControls(idle, 1.0f / 60.0f);
-        if (monsters_.size() != 1) {
-            throw std::runtime_error("monster behavior-4 level2 autoplayer did not spawn one actor");
-        }
+    void debugBehavior4Spawner(const std::string& scenario, int level, const CaptureFrame& capture) {
+        const size_t spawnerIndex = prepareBehavior4Spawner(level, false, capture);
+        const auto& spawner = level_.monsterSpawners[spawnerIndex];
+        const auto label = std::format("monster behavior-4 level{}", level);
+        const auto frameLabel = std::format("autoplayer-monster-spawner-b4-level{}", level);
+        const bool horizontal = level == 2;
+        player_.x = static_cast<float>(spawner.x + (horizontal ? 40 : 24));
+        player_.y = static_cast<float>(spawner.y - (horizontal ? 0 : 16));
+        player_.vy = horizontal ? 0.0f : -6.0f;
+        player_.grounded = false;
+
+        FrameInspection startFrame{};
+        if (capture) capture(std::format("020_level{}_behavior4_spawner_armed", level));
+        else startFrame = inspectRenderedFrame(frameLabel + "-start");
+        updateWithControls({}, 1.0f / 60.0f);
+        if (monsters_.size() != 1)
+            throw std::runtime_error(capture ? std::format("frame sequence did not spawn level-{} behavior-4 actor", level)
+                                             : label + " autoplayer did not spawn one actor");
         if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
             throw std::runtime_error("behavior4 spawn bypassed the global gate");
         }
         advanceBehavior4DebugToRetarget();
         const ActiveMonster& monster = monsters_.front();
+        const auto inSpan = [](int value, uint16_t base, uint16_t range) {
+            return value >= base && value < static_cast<uint16_t>(base + std::max<uint16_t>(1, range));
+        };
         if (!monster.hasSpawner || monster.spawnerIndex != spawnerIndex ||
             monster.kind != spawner.monsterKind || monster.behavior != 4 ||
             monster.animDelay != spawner.animationDelay ||
-            monster.ai0 < spawner.param0Base || monster.ai0 >= spanUpper(spawner.param0Base, spawner.param0Range) ||
-            monster.ai1 < spawner.param1Base || monster.ai1 >= spanUpper(spawner.param1Base, spawner.param1Range) ||
-            monster.ai2 < spawner.param2Base || monster.ai2 >= spanUpper(spawner.param2Base, spawner.param2Range) ||
-            monster.hp - 1 < spawner.randomBase || monster.hp - 1 >= spanUpper(spawner.randomBase, spawner.randomRange) ||
-            monster.motionTimer != monster.ai0 ||
-            monster.vx8 <= 0 || monster.vy8 != 0 || monster.x <= spawner.x) {
-            throw std::runtime_error("monster behavior-4 level2 autoplayer spawn fields mismatched");
+            !inSpan(monster.ai0, spawner.param0Base, spawner.param0Range) ||
+            !inSpan(monster.ai1, spawner.param1Base, spawner.param1Range) ||
+            !inSpan(monster.ai2, spawner.param2Base, spawner.param2Range) ||
+            !inSpan(monster.hp - 1, spawner.randomBase, spawner.randomRange) ||
+            monster.motionTimer != monster.ai0 || monster.vx8 <= 0 ||
+            (horizontal ? monster.vy8 != 0 || monster.x <= spawner.x : monster.vy8 >= 0)) {
+            throw std::runtime_error(capture ? std::format("frame sequence level-{} behavior-4 spawn fields mismatched", level)
+                                             : label + " autoplayer spawn fields mismatched");
         }
-        FrameInspection spawnFrame =
-            inspectRenderedFrame("autoplayer-monster-spawner-b4-level2-live");
-        if (spawnFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster behavior-4 level2 frame did not change");
+        if (capture) {
+            capture(std::format("030_level{}_behavior4_spawned", level));
+            return;
         }
-
+        if (inspectRenderedFrame(frameLabel + "-live").hash == startFrame.hash)
+            throw std::runtime_error(label + " frame did not change");
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
-                  << " level=2 spawner_index=" << (spawnerIndex + 1)
+                  << " level=" << level << " spawner_index=" << (spawnerIndex + 1)
                   << " ai0=" << monster.ai0
                   << " ai1=" << monster.ai1
                   << " ai2=" << monster.ai2
@@ -6072,125 +5698,9 @@ public:
                   << " frame_inspection=1\n";
     }
 
-    void debugAutoplayerMonsterSpawnerBehavior4Level3(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1) {
-            throw std::runtime_error("monster behavior-4 level3 autoplayer failed to start");
-        }
-        resetLevel(2);
-        if (levelIndex_ != 2) {
-            throw std::runtime_error("monster behavior-4 level3 autoplayer did not load level 3");
-        }
-
-        auto spanUpper = [](uint16_t base, uint16_t range) {
-            return static_cast<uint16_t>(base + std::max<uint16_t>(1, range));
-        };
-        size_t spawnerIndex = level_.monsterSpawners.size();
-        for (size_t i = 0; i < level_.monsterSpawners.size(); ++i) {
-            if (level_.monsterSpawners[i].spawnArg == 4) {
-                spawnerIndex = i;
-                break;
-            }
-        }
-        if (spawnerIndex >= level_.monsterSpawners.size()) {
-            throw std::runtime_error("monster behavior-4 level3 autoplayer found no spawner");
-        }
-        for (size_t i = 0; i < spawnerStates_.size(); ++i) {
-            if (i != spawnerIndex) {
-                spawnerStates_[i].remaining = 0;
-                spawnerStates_[i].availableSlots = 0;
-            }
-        }
-        const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
-        randomSeed_ = 0x1234abcd;
-        player_.x = static_cast<float>(spawner.x + 24);
-        player_.y = static_cast<float>(spawner.y - 16);
-        player_.vy = -6.0f;
-        player_.grounded = false;
-        spawnerStates_[spawnerIndex].cooldown = 1;  // rank 4: dec-then-test, 1 fires next tick
-
-        FrameInspection startFrame =
-            inspectRenderedFrame("autoplayer-monster-spawner-b4-level3-start");
-        FrameControls idle;
-        updateWithControls(idle, 1.0f / 60.0f);
-        if (monsters_.size() != 1) {
-            throw std::runtime_error("monster behavior-4 level3 autoplayer did not spawn one actor");
-        }
-        if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
-            throw std::runtime_error("behavior4 spawn bypassed the global gate");
-        }
-        advanceBehavior4DebugToRetarget();
-        const ActiveMonster& monster = monsters_.front();
-        if (!monster.hasSpawner || monster.spawnerIndex != spawnerIndex ||
-            monster.kind != spawner.monsterKind || monster.behavior != 4 ||
-            monster.animDelay != spawner.animationDelay ||
-            monster.ai0 < spawner.param0Base || monster.ai0 >= spanUpper(spawner.param0Base, spawner.param0Range) ||
-            monster.ai1 < spawner.param1Base || monster.ai1 >= spanUpper(spawner.param1Base, spawner.param1Range) ||
-            monster.ai2 < spawner.param2Base || monster.ai2 >= spanUpper(spawner.param2Base, spawner.param2Range) ||
-            monster.hp - 1 < spawner.randomBase || monster.hp - 1 >= spanUpper(spawner.randomBase, spawner.randomRange) ||
-            monster.motionTimer != monster.ai0 ||
-            monster.vx8 <= 0 || monster.vy8 >= 0) {
-            throw std::runtime_error("monster behavior-4 level3 autoplayer spawn fields mismatched");
-        }
-        FrameInspection spawnFrame =
-            inspectRenderedFrame("autoplayer-monster-spawner-b4-level3-live");
-        if (spawnFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster behavior-4 level3 frame did not change");
-        }
-
-        std::cout << "autoplayer=ok"
-                  << " scenario=" << scenario
-                  << " level=3 spawner_index=" << (spawnerIndex + 1)
-                  << " ai0=" << monster.ai0
-                  << " ai1=" << monster.ai1
-                  << " ai2=" << monster.ai2
-                  << " hp=" << monster.hp
-                  << " vx8=" << monster.vx8
-                  << " vy8=" << monster.vy8
-                  << " frame_inspection=1\n";
-    }
-
-    void debugAutoplayerMonsterBehavior4TargetSelection(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_2);
-        processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
-            throw std::runtime_error("monster behavior-4 target autoplayer failed to start");
-        }
-        resetLevel(2);
-        if (levelIndex_ != 2) {
-            throw std::runtime_error("monster behavior-4 target autoplayer did not load level 3");
-        }
-
-        size_t spawnerIndex = level_.monsterSpawners.size();
-        for (size_t i = 0; i < level_.monsterSpawners.size(); ++i) {
-            if (level_.monsterSpawners[i].spawnArg == 4) {
-                spawnerIndex = i;
-                break;
-            }
-        }
-        if (spawnerIndex >= level_.monsterSpawners.size()) {
-            throw std::runtime_error("monster behavior-4 target autoplayer found no spawner");
-        }
-        for (size_t i = 0; i < spawnerStates_.size(); ++i) {
-            if (i != spawnerIndex) {
-                spawnerStates_[i].remaining = 0;
-                spawnerStates_[i].availableSlots = 0;
-            }
-        }
-        const MonsterSpawner& spawner = level_.monsterSpawners[spawnerIndex];
-        randomSeed_ = 0x1234abcd;
-        spawnerStates_[spawnerIndex].cooldown = 1;  // rank 4: dec-then-test, 1 fires next tick
+    void debugAutoplayerMonsterBehavior4TargetSelection(const std::string& scenario, const CaptureFrame& capture) {
+        const auto spawnerIndex = prepareBehavior4Spawner(3, true, capture);
+        const auto& spawner = level_.monsterSpawners[spawnerIndex];
         player_.x = static_cast<float>(spawner.x + 40);
         player_.y = static_cast<float>(spawner.y);
         player_.vy = -6.0f;
@@ -6200,20 +5710,27 @@ public:
         playerDead_ = false;
         player2Dead_ = false;
 
-        FrameInspection startFrame =
-            inspectRenderedFrame("autoplayer-monster-b4-target-start");
+        const std::string label = capture ? "frame sequence behavior-4 target" : "monster behavior-4 target autoplayer";
+        std::optional<uint64_t> previous;
+        const auto inspect = [&](const char* frame, const char* step, const char* target) -> void {
+            if (capture) {
+                capture(frame);
+                return;
+            }
+            const auto hash = inspectRenderedFrame(std::string("autoplayer-monster-b4-target-") + step).hash;
+            if (previous == hash)
+                throw std::runtime_error(std::format("monster behavior-4 target {} frame did not change", target));
+            previous = hash;
+        };
+        inspect("020_level3_behavior4_target_armed", "start", "");
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
         advanceBehavior4DebugToRetarget();
         if (monsters_.size() != 1 || monsters_.front().behavior != 4 ||
             monsters_.front().vx8 >= 0 || monsters_.front().x >= spawner.x) {
-            throw std::runtime_error("monster behavior-4 target autoplayer did not prefer player 2");
+            throw std::runtime_error(label + " did not prefer player 2");
         }
-        FrameInspection p2Frame =
-            inspectRenderedFrame("autoplayer-monster-b4-target-p2");
-        if (p2Frame.hash == startFrame.hash) {
-            throw std::runtime_error("monster behavior-4 target player-2 frame did not change");
-        }
+        inspect("030_level3_behavior4_target_p2", "p2", "player-2");
 
         player2Dead_ = true;
         player_.x = static_cast<float>(monsters_.front().x + 24);
@@ -6222,13 +5739,9 @@ public:
         const int beforeP1 = advanceBehavior4DebugToRetarget();
         if (monsters_.front().vx8 <= 0 ||
             monsters_.front().x * 256 + monsters_.front().fracX <= beforeP1) {
-            throw std::runtime_error("monster behavior-4 target autoplayer did not retarget player 1");
+            throw std::runtime_error(label + " did not retarget player 1");
         }
-        FrameInspection p1Frame =
-            inspectRenderedFrame("autoplayer-monster-b4-target-p1");
-        if (p1Frame.hash == p2Frame.hash) {
-            throw std::runtime_error("monster behavior-4 target player-1 frame did not change");
-        }
+        inspect("040_level3_behavior4_target_p1", "p1", "player-1");
 
         playerDead_ = true;
         player2Dead_ = false;
@@ -6238,14 +5751,10 @@ public:
         const int beforeP2 = advanceBehavior4DebugToRetarget();
         if (monsters_.front().vx8 >= 0 ||
             monsters_.front().x * 256 + monsters_.front().fracX >= beforeP2) {
-            throw std::runtime_error("monster behavior-4 target autoplayer did not retarget back to player 2");
+            throw std::runtime_error(label + " did not retarget back to player 2");
         }
-        FrameInspection p2ReturnFrame =
-            inspectRenderedFrame("autoplayer-monster-b4-target-p2-return");
-        if (p2ReturnFrame.hash == p1Frame.hash) {
-            throw std::runtime_error("monster behavior-4 target return frame did not change");
-        }
-
+        inspect("050_level3_behavior4_target_p2_return", "p2-return", "return");
+        if (capture) return;
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
                   << " level=3 spawner_index=" << (spawnerIndex + 1)
@@ -6253,9 +5762,7 @@ public:
                   << " frame_inspection=1\n";
     }
 
-    void debugAutoplayerMonsterBehavior4PlayerStates(
-        const std::string& scenario,
-        const std::function<void(const std::string&)>& capture = {}) {
+    void debugAutoplayerMonsterBehavior4PlayerStates(const std::string& scenario, const CaptureFrame& capture) {
         if (!capture) {
             load();
             initSdl();
@@ -6414,13 +5921,7 @@ public:
     }
 
     void debugAutoplayerCollapsePlaybackRoute(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_1);
-        processEvents(running);
+        startAutoplayer();
         if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
             throw std::runtime_error("collapse autoplayer failed to start level 1");
         }
@@ -6474,13 +5975,7 @@ public:
     }
 
     void debugAutoplayerTwoPlayerRoute(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_2);
-        processEvents(running);
+        bool running = startAutoplayer(SDLK_2);
         if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
             throw std::runtime_error("two-player autoplayer failed to start");
         }
@@ -6533,13 +6028,7 @@ public:
     }
 
     void debugAutoplayerTwoPlayerDeathVisuals(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_2);
-        processEvents(running);
+        startAutoplayer(SDLK_2);
         if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
             throw std::runtime_error("two-player death visual autoplayer failed to start");
         }
@@ -6660,13 +6149,7 @@ public:
     }
 
     void debugAutoplayerTwoPlayerProgression(const std::string& scenario) {
-        load();
-        initSdl();
-        resetLevel(0);
-        bool running = true;
-
-        pushKeyDown(SDLK_2);
-        processEvents(running);
+        bool running = startAutoplayer(SDLK_2);
         if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
             throw std::runtime_error("two-player progression autoplayer failed to start");
         }
@@ -11221,1297 +10704,6 @@ public:
                   << " manifest=manifest.txt\n";
     }
 
-    int debugState2RuntimeFrameOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto hex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto hex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto bareHex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("state2_runtime_frame_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto parseHex16 = [&](const std::string& token,
-                              const std::string& field) -> uint16_t {
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        try {
-            std::string text = readTextFile(path);
-            std::vector<uint8_t> memory(0x10000);
-            std::vector<bool> present(0x10000, false);
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            int breakCount = 0;
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    ++breakCount;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        memory[cursor] = parseHexByte(token, cursor);
-                        present[cursor] = true;
-                        ++cursor;
-                    }
-                    continue;
-                }
-
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (breakCount == 0) fail("breakpoints_missing");
-
-            auto requireByte = [&](uint16_t address) -> uint8_t {
-                if (!present[address]) {
-                    fail("missing_byte address=" + bareHex4(address));
-                }
-                return memory[address];
-            };
-            auto rowString = [&](uint16_t address) {
-                std::array<uint8_t, 4> bytes{requireByte(address),
-                                             requireByte(static_cast<uint16_t>(address + 1)),
-                                             requireByte(static_cast<uint16_t>(address + 2)),
-                                             requireByte(static_cast<uint16_t>(address + 3))};
-                return bareHex2(bytes[0]) + "," + bareHex2(bytes[1]) + "," +
-                       bareHex2(bytes[2]) + "," + bareHex2(bytes[3]);
-            };
-
-            uint8_t deathCursor = requireByte(0x006a);
-            uint8_t deathStart = requireByte(0x006c);
-            uint8_t deathEnd = requireByte(0x006d);
-            if (deathEnd < deathStart) {
-                fail("death_frame_range_reversed start=" + hex2(deathStart) +
-                     " end=" + hex2(deathEnd));
-            }
-
-            constexpr uint16_t kFrameEntryBase = 0xc322;
-            uint16_t firstEntry = static_cast<uint16_t>(
-                kFrameEntryBase + static_cast<uint16_t>(deathStart) * 4u);
-            uint16_t lastEntry = static_cast<uint16_t>(
-                kFrameEntryBase + static_cast<uint16_t>(deathEnd) * 4u);
-            int frameRows = static_cast<int>(deathEnd - deathStart + 1);
-            std::string firstRow = rowString(firstEntry);
-            std::string lastRow = rowString(lastEntry);
-            std::ostringstream rows;
-            std::ostringstream row0Sequence;
-            std::ostringstream row1Sequence;
-            std::ostringstream row2Sequence;
-            std::ostringstream row3Sequence;
-            for (int frame = deathStart; frame <= deathEnd; ++frame) {
-                uint16_t entry = static_cast<uint16_t>(
-                    kFrameEntryBase + static_cast<uint16_t>(frame) * 4u);
-                if (frame != deathStart) {
-                    rows << ';';
-                    row0Sequence << ',';
-                    row1Sequence << ',';
-                    row2Sequence << ',';
-                    row3Sequence << ',';
-                }
-                rows << bareHex2(static_cast<uint8_t>(frame)) << '@'
-                     << bareHex4(entry) << ':' << rowString(entry);
-                row0Sequence << bareHex2(requireByte(entry));
-                row1Sequence << bareHex2(
-                    requireByte(static_cast<uint16_t>(entry + 1)));
-                row2Sequence << bareHex2(
-                    requireByte(static_cast<uint16_t>(entry + 2)));
-                row3Sequence << bareHex2(
-                    requireByte(static_cast<uint16_t>(entry + 3)));
-            }
-            uint16_t effectX = static_cast<uint16_t>(requireByte(0xc21e) |
-                                                     (requireByte(0xc21f) << 8));
-            uint16_t effectY = static_cast<uint16_t>(requireByte(0xc220) |
-                                                     (requireByte(0xc221) << 8));
-
-            std::cout << "state2_runtime_frame_oracle=ok fixture=" << fixture
-                      << " runtime_cs=" << hex4(runtimeCs)
-                      << " runtime_ds=" << hex4(runtimeDs)
-                      << " death_cursor=" << hex2(deathCursor)
-                      << " death_start=" << hex2(deathStart)
-                      << " death_end=" << hex2(deathEnd)
-                      << " table_entry_base=0xc322"
-                      << " first_entry_addr=" << hex4(firstEntry)
-                      << " frame_rows=" << frameRows
-                      << " first_row=" << firstRow
-                      << " last_row=" << lastRow
-                      << " rows=" << rows.str()
-                      << " row0_sequence=" << row0Sequence.str()
-                      << " row1_sequence=" << row1Sequence.str()
-                      << " row2_sequence=" << row2Sequence.str()
-                      << " row3_sequence=" << row3Sequence.str()
-                      << " effect0_xy=" << hex4(effectX) << ',' << hex4(effectY)
-                      << " breaks=" << breakCount
-                      << " temp_copy=" << (tempCopy ? 1 : 0)
-                      << " visual_claim=0\n";
-            if (expectError) {
-                std::cout << "state2_runtime_frame_oracle=error fixture=" << fixture
-                          << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
-    }
-
-    int debugVisualTableOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto hex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto hex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto bareHex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("visual_table_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        auto parseHex16 = [&](std::string token,
-                              const std::string& field) -> uint16_t {
-            token = trim(token);
-            if (token.rfind("0x", 0) == 0 || token.rfind("0X", 0) == 0) {
-                token = token.substr(2);
-            }
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseInt = [&](const std::string& token,
-                            const std::string& field) -> int {
-            try {
-                size_t pos = 0;
-                int value = std::stoi(token, &pos, 0);
-                if (pos != token.size()) fail("bad_int field=" + field + " token=" + token);
-                return value;
-            } catch (const std::exception&) {
-                fail("bad_int field=" + field + " token=" + token);
-            }
-            return 0;
-        };
-        auto parseRecord = [&](const std::string& line) {
-            std::istringstream stream(line);
-            std::string record;
-            stream >> record;
-            std::map<std::string, std::string> fields;
-            std::string token;
-            while (stream >> token) {
-                size_t eq = token.find('=');
-                if (eq == std::string::npos || eq == 0 || eq + 1 >= token.size()) {
-                    fail("bad_record_token record=" + record + " token=" + token);
-                }
-                fields[token.substr(0, eq)] = token.substr(eq + 1);
-            }
-            if (fields.empty()) fail("record_without_fields record=" + record);
-            return std::pair<std::string, std::map<std::string, std::string>>{
-                record, fields};
-        };
-        auto requireField = [&](const std::map<std::string, std::string>& fields,
-                                const std::string& name,
-                                const std::string& record) -> std::string {
-            auto it = fields.find(name);
-            if (it == fields.end()) fail(record + "_" + name + "_missing");
-            return it->second;
-        };
-        auto parseRowBytes = [&](const std::string& value,
-                                 const std::string& field) {
-            std::array<uint8_t, 4> bytes{};
-            std::istringstream stream(value);
-            std::string token;
-            int index = 0;
-            while (std::getline(stream, token, ',')) {
-                if (index >= 4) fail("too_many_row_bytes field=" + field);
-                token = trim(token);
-                if (token.rfind("0x", 0) == 0 || token.rfind("0X", 0) == 0) {
-                    token = token.substr(2);
-                }
-                bytes[static_cast<size_t>(index)] =
-                    parseHexByte(token, static_cast<uint16_t>(index));
-                ++index;
-            }
-            if (index != 4) fail("row_byte_count field=" + field);
-            return bytes;
-        };
-        auto rowString = [&](const std::array<uint8_t, 4>& bytes) {
-            return bareHex2(bytes[0]) + "," + bareHex2(bytes[1]) + "," +
-                   bareHex2(bytes[2]) + "," + bareHex2(bytes[3]);
-        };
-        auto normalizeBank = [&](std::string bank) {
-            std::transform(bank.begin(), bank.end(), bank.begin(),
-                           [](unsigned char ch) {
-                               return static_cast<char>(std::toupper(ch));
-                           });
-            if (bank == "BOMOMIMK.SPR") bank = "BOMOMIMK";
-            if (bank == "PROVA.SPR") bank = "PROVA";
-            if (bank == "FONTS.SPR") bank = "FONTS";
-            if (bank != "BOMOMIMK" && bank != "PROVA" && bank != "FONTS") {
-                fail("unknown_sprite_bank value=" + bank);
-            }
-            return bank;
-        };
-        auto bankCount = [&](const std::string& bank) {
-            if (bank == "BOMOMIMK" || bank == "PROVA") return 91;
-            return 68;
-        };
-
-        try {
-            std::string text = readTextFile(path);
-            std::vector<uint8_t> memory(0x10000);
-            std::vector<bool> present(0x10000, false);
-            std::map<std::string, std::string> values;
-            std::map<std::string, std::map<std::string, std::string>> records;
-            std::vector<std::map<std::string, std::string>> visualRecords;
-            std::vector<std::map<std::string, std::string>> effectBeforeRecords;
-            std::vector<std::map<std::string, std::string>> effectAfterRecords;
-            std::set<uint16_t> breakOffsets;
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            bool visualClaim = false;
-            int breakCount = 0;
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    values[key] = value;
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    } else if (key == "visual_claim") {
-                        visualClaim = value != "0";
-                    }
-                    continue;
-                }
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    breakOffsets.insert(ghidraOffset);
-                    ++breakCount;
-                    continue;
-                }
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        memory[cursor] = parseHexByte(token, cursor);
-                        present[cursor] = true;
-                        ++cursor;
-                    }
-                    continue;
-                }
-                if (line.rfind("actor ", 0) == 0 ||
-                    line.rfind("visual ", 0) == 0 ||
-                    line.rfind("effect_before ", 0) == 0 ||
-                    line.rfind("effect_after ", 0) == 0) {
-                    auto parsed = parseRecord(line);
-                    if (parsed.first == "visual") {
-                        visualRecords.push_back(parsed.second);
-                    } else if (parsed.first == "effect_before") {
-                        effectBeforeRecords.push_back(parsed.second);
-                    } else if (parsed.first == "effect_after") {
-                        effectAfterRecords.push_back(parsed.second);
-                    } else {
-                        records[parsed.first] = parsed.second;
-                    }
-                    continue;
-                }
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (visualClaim) fail("visual_claim_not_supported");
-            auto scenarioIt = values.find("scenario");
-            if (scenarioIt == values.end()) fail("scenario_missing");
-            const std::string scenario = scenarioIt->second;
-
-            std::vector<uint16_t> requiredBreaks;
-            if (scenario == "state2_death_table_consumption") {
-                requiredBreaks = {0x3108, 0x6053, 0x6148, 0x7c89, 0x7ddf};
-            } else if (scenario == "monster_death_impact_frame") {
-                requiredBreaks = {0x74a6, 0x7513};
-            } else if (scenario == "bonus_reward_drop_frame") {
-                requiredBreaks = {0x6e4b, 0x6f8d};
-            } else if (scenario == "two_player_panel_art" ||
-                       scenario == "records_menu_cursor") {
-                requiredBreaks = {0x1b14, 0x1d42};
-            } else {
-                fail("unknown_scenario value=" + scenario);
-            }
-            for (uint16_t offset : requiredBreaks) {
-                if (breakOffsets.count(offset) == 0) {
-                    fail("missing_breakpoint offset=" + bareHex4(offset));
-                }
-            }
-
-            auto actorIt = records.find("actor");
-            if (actorIt == records.end()) fail("actor_missing");
-            if (visualRecords.empty()) fail("visual_missing");
-            if (effectBeforeRecords.empty()) fail("effect_before_missing");
-            if (effectAfterRecords.empty()) fail("effect_after_missing");
-            if (effectBeforeRecords.size() != 1 &&
-                effectBeforeRecords.size() != visualRecords.size()) {
-                fail("effect_before_count_mismatch expected=1_or_" +
-                     std::to_string(visualRecords.size()) + " actual=" +
-                     std::to_string(effectBeforeRecords.size()));
-            }
-            if (effectAfterRecords.size() != 1 &&
-                effectAfterRecords.size() != visualRecords.size()) {
-                fail("effect_after_count_mismatch expected=1_or_" +
-                     std::to_string(visualRecords.size()) + " actual=" +
-                     std::to_string(effectAfterRecords.size()));
-            }
-            if (effectBeforeRecords.size() != effectAfterRecords.size()) {
-                fail("effect_count_shape_mismatch before=" +
-                     std::to_string(effectBeforeRecords.size()) + " after=" +
-                     std::to_string(effectAfterRecords.size()));
-            }
-
-            const auto& actor = actorIt->second;
-            int actorSlot = parseInt(requireField(actor, "slot", "actor"), "actor.slot");
-            int actorState = parseInt(requireField(actor, "state", "actor"), "actor.state");
-            uint8_t animCurrent = static_cast<uint8_t>(
-                parseHex16(requireField(actor, "anim_current", "actor"),
-                           "actor.anim_current"));
-            uint8_t animFirst = static_cast<uint8_t>(
-                parseHex16(requireField(actor, "anim_first", "actor"),
-                           "actor.anim_first"));
-            uint8_t animLast = static_cast<uint8_t>(
-                parseHex16(requireField(actor, "anim_last", "actor"),
-                           "actor.anim_last"));
-            int animMode = parseInt(requireField(actor, "anim_mode", "actor"),
-                                    "actor.anim_mode");
-
-            struct VisualSummary {
-                uint8_t frame = 0;
-                uint16_t rowAddress = 0;
-                std::array<uint8_t, 4> row{};
-                std::string bank;
-                int spriteIndex = 0;
-                std::string spriteSource;
-                int drawDx = 0;
-                int drawDy = 0;
-            };
-            struct EffectSummary {
-                int slot = 0;
-                uint16_t beforeX = 0;
-                uint16_t beforeY = 0;
-                uint16_t afterX = 0;
-                uint16_t afterY = 0;
-                uint8_t beforeFrame = 0;
-                uint8_t afterFrame = 0;
-            };
-
-            constexpr uint16_t kFrameEntryBase = 0xc322;
-            auto requireByte = [&](uint16_t address) -> uint8_t {
-                if (!present[address]) {
-                    fail("missing_byte address=" + bareHex4(address));
-                }
-                return memory[address];
-            };
-
-            std::vector<VisualSummary> parsedRows;
-            parsedRows.reserve(visualRecords.size());
-            for (const auto& visual : visualRecords) {
-                uint8_t visualFrame = static_cast<uint8_t>(
-                    parseHex16(requireField(visual, "frame", "visual"),
-                               "visual.frame"));
-                if (parsedRows.empty()) {
-                    if (visualFrame != animCurrent) {
-                        fail("visual_frame_mismatch actor=" + hex2(animCurrent) +
-                             " visual=" + hex2(visualFrame));
-                    }
-                } else {
-                    uint8_t expectedNext =
-                        static_cast<uint8_t>(parsedRows.back().frame + 1u);
-                    if (visualFrame != expectedNext) {
-                        fail("visual_frame_sequence_mismatch expected=" +
-                             hex2(expectedNext) + " actual=" + hex2(visualFrame));
-                    }
-                }
-                if (visualFrame < animFirst || visualFrame > animLast) {
-                    fail("visual_frame_out_of_range range=" + hex2(animFirst) +
-                         ".." + hex2(animLast) + " visual=" + hex2(visualFrame));
-                }
-                uint16_t rowAddress =
-                    parseHex16(requireField(visual, "row_addr", "visual"),
-                               "visual.row_addr");
-                uint16_t expectedRowAddress = static_cast<uint16_t>(
-                    kFrameEntryBase + static_cast<uint16_t>(visualFrame) * 4u);
-                if (rowAddress != expectedRowAddress) {
-                    fail("row_addr_mismatch expected=" + hex4(expectedRowAddress) +
-                         " actual=" + hex4(rowAddress));
-                }
-                bool hasVisualRow = visual.count("row") != 0;
-                bool hasSpriteIndex = visual.count("sprite_index") != 0;
-                if (hasSpriteIndex && !hasVisualRow) {
-                    fail("visual_row_missing_for_sprite");
-                }
-                if (!hasVisualRow) fail("visual_row_missing");
-                std::array<uint8_t, 4> claimedRow =
-                    parseRowBytes(requireField(visual, "row", "visual"),
-                                  "visual.row");
-                std::array<uint8_t, 4> memoryRow{
-                    requireByte(rowAddress),
-                    requireByte(static_cast<uint16_t>(rowAddress + 1)),
-                    requireByte(static_cast<uint16_t>(rowAddress + 2)),
-                    requireByte(static_cast<uint16_t>(rowAddress + 3)),
-                };
-                if (claimedRow != memoryRow) {
-                    fail("visual_row_mismatch expected=" + rowString(memoryRow) +
-                         " actual=" + rowString(claimedRow));
-                }
-
-                std::string bank =
-                    normalizeBank(requireField(visual, "bank", "visual"));
-                int spriteIndex =
-                    parseInt(requireField(visual, "sprite_index", "visual"),
-                             "visual.sprite_index");
-                if (spriteIndex < 0 || spriteIndex >= bankCount(bank)) {
-                    fail("sprite_index_out_of_range bank=" + bank +
-                         " index=" + std::to_string(spriteIndex));
-                }
-                std::string spriteSource =
-                    visual.count("sprite_source") ? visual.at("sprite_source")
-                                                  : "runtime";
-                if (spriteSource == "row_byte0" && spriteIndex != claimedRow[0]) {
-                    fail("sprite_index_row0_mismatch row0=" +
-                         std::to_string(static_cast<int>(claimedRow[0])) +
-                         " sprite_index=" + std::to_string(spriteIndex));
-                }
-                if (spriteSource == "row_byte3" && spriteIndex != claimedRow[3]) {
-                    fail("sprite_index_row3_mismatch row3=" +
-                         std::to_string(static_cast<int>(claimedRow[3])) +
-                         " sprite_index=" + std::to_string(spriteIndex));
-                }
-                if (spriteSource != "row_byte0" && spriteSource != "row_byte3" &&
-                    spriteSource != "runtime_draw_call" &&
-                    spriteSource != "static_table") {
-                    fail("bad_sprite_source value=" + spriteSource);
-                }
-                if (!parsedRows.empty() && bank != parsedRows.front().bank) {
-                    fail("visual_bank_changed first=" + parsedRows.front().bank +
-                         " actual=" + bank);
-                }
-                if (!parsedRows.empty() &&
-                    spriteSource != parsedRows.front().spriteSource) {
-                    fail("visual_sprite_source_changed first=" +
-                         parsedRows.front().spriteSource + " actual=" +
-                         spriteSource);
-                }
-
-                parsedRows.push_back(VisualSummary{
-                    visualFrame,
-                    rowAddress,
-                    memoryRow,
-                    bank,
-                    spriteIndex,
-                    spriteSource,
-                    parseInt(requireField(visual, "draw_dx", "visual"),
-                             "visual.draw_dx"),
-                    parseInt(requireField(visual, "draw_dy", "visual"),
-                             "visual.draw_dy"),
-                });
-            }
-
-            auto parseEffectPair = [&](size_t index, uint8_t expectedFrame) {
-                const auto& effectBefore = effectBeforeRecords[index];
-                const auto& effectAfter = effectAfterRecords[index];
-                int effectBeforeSlot = parseInt(
-                    requireField(effectBefore, "slot", "effect_before"),
-                    "effect_before.slot");
-                int effectAfterSlot = parseInt(
-                    requireField(effectAfter, "slot", "effect_after"),
-                    "effect_after.slot");
-                if (effectBeforeSlot != effectAfterSlot) {
-                    fail("effect_slot_changed before=" +
-                         std::to_string(effectBeforeSlot) + " after=" +
-                         std::to_string(effectAfterSlot));
-                }
-                uint16_t effectBeforeX =
-                    parseHex16(requireField(effectBefore, "x", "effect_before"),
-                               "effect_before.x");
-                uint16_t effectBeforeY =
-                    parseHex16(requireField(effectBefore, "y", "effect_before"),
-                               "effect_before.y");
-                uint16_t effectAfterX =
-                    parseHex16(requireField(effectAfter, "x", "effect_after"),
-                               "effect_after.x");
-                uint16_t effectAfterY =
-                    parseHex16(requireField(effectAfter, "y", "effect_after"),
-                               "effect_after.y");
-                uint8_t effectBeforeFrame = static_cast<uint8_t>(
-                    parseHex16(requireField(effectBefore, "frame", "effect_before"),
-                               "effect_before.frame"));
-                uint8_t effectAfterFrame = static_cast<uint8_t>(
-                    parseHex16(requireField(effectAfter, "frame", "effect_after"),
-                               "effect_after.frame"));
-                if (effectBeforeFrame != expectedFrame) {
-                    fail("effect_before_frame_mismatch expected=" +
-                         hex2(expectedFrame) + " actual=" +
-                         hex2(effectBeforeFrame));
-                }
-                if (effectAfterFrame != expectedFrame) {
-                    fail("effect_after_frame_mismatch expected=" +
-                         hex2(expectedFrame) + " actual=" + hex2(effectAfterFrame));
-                }
-                return EffectSummary{
-                    effectBeforeSlot,
-                    effectBeforeX,
-                    effectBeforeY,
-                    effectAfterX,
-                    effectAfterY,
-                    effectBeforeFrame,
-                    effectAfterFrame,
-                };
-            };
-
-            std::vector<EffectSummary> effects;
-            if (effectBeforeRecords.size() == 1) {
-                effects.push_back(parseEffectPair(0, parsedRows.front().frame));
-            } else {
-                effects.reserve(parsedRows.size());
-                for (size_t index = 0; index < parsedRows.size(); ++index) {
-                    effects.push_back(parseEffectPair(index, parsedRows[index].frame));
-                }
-            }
-
-            auto rowsSummary = [&]() {
-                std::string value;
-                for (size_t index = 0; index < parsedRows.size(); ++index) {
-                    if (index != 0) value += ";";
-                    const auto& row = parsedRows[index];
-                    value += bareHex2(row.frame) + "@" + bareHex4(row.rowAddress) +
-                             ":" + rowString(row.row);
-                }
-                return value;
-            };
-            auto spriteIndexSummary = [&]() {
-                std::string value;
-                for (size_t index = 0; index < parsedRows.size(); ++index) {
-                    if (index != 0) value += ",";
-                    value += std::to_string(parsedRows[index].spriteIndex);
-                }
-                return value;
-            };
-            auto drawOffsetSummary = [&]() {
-                std::string value;
-                for (size_t index = 0; index < parsedRows.size(); ++index) {
-                    if (index != 0) value += ";";
-                    value += std::to_string(parsedRows[index].drawDx) + "," +
-                             std::to_string(parsedRows[index].drawDy);
-                }
-                return value;
-            };
-            auto effectAfterFrameSummary = [&]() {
-                std::string value;
-                for (size_t index = 0; index < effects.size(); ++index) {
-                    if (index != 0) value += ",";
-                    value += hex2(effects[index].afterFrame);
-                }
-                return value;
-            };
-
-            const auto& firstRow = parsedRows.front();
-            const auto& firstEffect = effects.front();
-            if (parsedRows.size() == 1) {
-                std::cout << "visual_table_oracle=ok fixture=" << fixture
-                          << " scenario=" << scenario
-                          << " runtime_cs=" << hex4(runtimeCs)
-                          << " runtime_ds=" << hex4(runtimeDs)
-                          << " actor_slot=" << actorSlot
-                          << " actor_state=" << actorState
-                          << " anim_current=" << hex2(animCurrent)
-                          << " anim_range=" << hex2(animFirst) << ".."
-                          << hex2(animLast)
-                          << " anim_mode=" << animMode
-                          << " visual_frame=" << hex2(firstRow.frame)
-                          << " row_addr=" << hex4(firstRow.rowAddress)
-                          << " row=" << rowString(firstRow.row)
-                          << " bank=" << firstRow.bank
-                          << " sprite_index=" << firstRow.spriteIndex
-                          << " sprite_source=" << firstRow.spriteSource
-                          << " draw_offset=" << firstRow.drawDx << ','
-                          << firstRow.drawDy
-                          << " effect_slot=" << firstEffect.slot
-                          << " effect_before_xy=" << hex4(firstEffect.beforeX)
-                          << ',' << hex4(firstEffect.beforeY)
-                          << " effect_after_xy=" << hex4(firstEffect.afterX)
-                          << ',' << hex4(firstEffect.afterY)
-                          << " effect_after_frame="
-                          << hex2(firstEffect.afterFrame)
-                          << " breaks=" << breakCount
-                          << " temp_copy=" << (tempCopy ? 1 : 0)
-                          << " visual_claim=0\n";
-            } else {
-                std::cout << "visual_table_oracle=ok fixture=" << fixture
-                          << " scenario=" << scenario
-                          << " runtime_cs=" << hex4(runtimeCs)
-                          << " runtime_ds=" << hex4(runtimeDs)
-                          << " actor_slot=" << actorSlot
-                          << " actor_state=" << actorState
-                          << " anim_current=" << hex2(animCurrent)
-                          << " anim_range=" << hex2(animFirst) << ".."
-                          << hex2(animLast)
-                          << " anim_mode=" << animMode
-                          << " visual_rows=" << parsedRows.size()
-                          << " visual_frames=" << hex2(firstRow.frame) << ".."
-                          << hex2(parsedRows.back().frame)
-                          << " rows=" << rowsSummary()
-                          << " bank=" << firstRow.bank
-                          << " sprite_indices=" << spriteIndexSummary()
-                          << " sprite_source=" << firstRow.spriteSource
-                          << " draw_offsets=" << drawOffsetSummary()
-                          << " effect_slot=" << firstEffect.slot
-                          << " effect_before_xy=" << hex4(firstEffect.beforeX)
-                          << ',' << hex4(firstEffect.beforeY)
-                          << " effect_after_xy=" << hex4(firstEffect.afterX)
-                          << ',' << hex4(firstEffect.afterY)
-                          << " effect_after_frames="
-                          << effectAfterFrameSummary()
-                          << " breaks=" << breakCount
-                          << " temp_copy=" << (tempCopy ? 1 : 0)
-                          << " visual_claim=0\n";
-            }
-            if (expectError) {
-                std::cout << "visual_table_oracle=error fixture=" << fixture
-                          << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
-    }
-
-    int debugBehavior4RuntimeOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("behavior4_runtime_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto parseHex16 = [&](const std::string& token,
-                              const std::string& field) -> uint16_t {
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        auto parseIntAuto = [&](const std::string& token,
-                                const std::string& field) -> int {
-            try {
-                size_t parsed = 0;
-                long value = std::stol(token, &parsed, 0);
-                if (parsed != token.size()) {
-                    fail("bad_int field=" + field + " token=" + token);
-                }
-                return static_cast<int>(value);
-            } catch (const std::exception&) {
-                fail("bad_int field=" + field + " token=" + token);
-            }
-            return 0;
-        };
-        auto parseFields = [&](const std::string& body,
-                               const std::string& record) {
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(body);
-            std::string token;
-            while (stream >> token) {
-                size_t equals = token.find('=');
-                if (equals == std::string::npos || equals == 0 ||
-                    equals + 1 >= token.size()) {
-                    fail("bad_field record=" + record + " token=" + token);
-                }
-                fields[token.substr(0, equals)] = token.substr(equals + 1);
-            }
-            return fields;
-        };
-        auto fieldInt = [&](const std::map<std::string, std::string>& fields,
-                            const std::string& name,
-                            const std::string& record) -> int {
-            auto found = fields.find(name);
-            if (found == fields.end()) {
-                fail("missing_field record=" + record + " field=" + name);
-            }
-            return parseIntAuto(found->second, record + "." + name);
-        };
-        auto optionalFieldInt = [&](const std::map<std::string, std::string>& fields,
-                                    const std::string& name,
-                                    const std::string& record,
-                                    int fallback) -> int {
-            auto found = fields.find(name);
-            if (found == fields.end()) return fallback;
-            return parseIntAuto(found->second, record + "." + name);
-        };
-
-        struct SpawnerRecord {
-            bool present = false;
-            int index = 0;
-            int behavior = 0;
-            int ai0 = 0;
-            int ai1 = 0;
-            int ai2 = 0;
-            int hp = 0;
-            int spawnTimer = 0;
-        };
-        struct ActorRecord {
-            bool present = false;
-            int slot = 0;
-            int behavior = 0;
-            int x = 0;
-            int y = 0;
-            int vx8 = 0;
-            int vy8 = 0;
-            int motionTimer = 0;
-            int target = 0;
-            int hp = 0;
-            int dead = 0;
-        };
-        struct PlayerRecord {
-            bool present = false;
-            int p1Dead = 0;
-            int p2Dead = 0;
-            int p1State = 0;
-            int p2State = 0;
-            int targetBefore = 0;
-            int targetAfter = 0;
-        };
-
-        try {
-            std::string text = readTextFile(path);
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            bool visualClaim = false;
-            bool haveScenario = false;
-            bool haveLevel = false;
-            std::string scenario;
-            int level = 0;
-            SpawnerRecord spawner;
-            ActorRecord actorBefore;
-            ActorRecord actorAfter;
-            PlayerRecord players;
-            int breakCount = 0;
-            int dumpBytes = 0;
-            constexpr std::array<uint16_t, 6> kRequiredOffsets{
-                0x7a6b, 0x7c2c, 0x70d7, 0x714f, 0x73e5, 0x741b};
-            std::array<bool, 6> sawRequired{};
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    } else if (key == "visual_claim") {
-                        visualClaim = value != "0";
-                    } else if (key == "scenario") {
-                        scenario = value;
-                        haveScenario = true;
-                    } else if (key == "level") {
-                        level = parseIntAuto(value, key);
-                        haveLevel = true;
-                    }
-                    continue;
-                }
-
-                if (line.rfind("spawner ", 0) == 0) {
-                    auto fields = parseFields(line.substr(8), "spawner");
-                    spawner.present = true;
-                    spawner.index = fieldInt(fields, "index", "spawner");
-                    spawner.behavior = fieldInt(fields, "behavior", "spawner");
-                    spawner.ai0 = fieldInt(fields, "ai0", "spawner");
-                    spawner.ai1 = fieldInt(fields, "ai1", "spawner");
-                    spawner.ai2 = fieldInt(fields, "ai2", "spawner");
-                    spawner.hp = fieldInt(fields, "hp", "spawner");
-                    spawner.spawnTimer =
-                        optionalFieldInt(fields, "spawn_timer", "spawner", 0);
-                    continue;
-                }
-                if (line.rfind("actor_before ", 0) == 0 ||
-                    line.rfind("actor_after ", 0) == 0) {
-                    bool after = line.rfind("actor_after ", 0) == 0;
-                    const std::string record = after ? "actor_after" : "actor_before";
-                    auto fields = parseFields(
-                        line.substr(after ? 12 : 13), record);
-                    ActorRecord parsed;
-                    parsed.present = true;
-                    parsed.slot = fieldInt(fields, "slot", record);
-                    parsed.behavior = fieldInt(fields, "behavior", record);
-                    parsed.x = fieldInt(fields, "x", record);
-                    parsed.y = fieldInt(fields, "y", record);
-                    parsed.vx8 = fieldInt(fields, "vx8", record);
-                    parsed.vy8 = fieldInt(fields, "vy8", record);
-                    parsed.motionTimer = fieldInt(fields, "motion_timer", record);
-                    parsed.target = fieldInt(fields, "target", record);
-                    parsed.hp = fieldInt(fields, "hp", record);
-                    parsed.dead = fieldInt(fields, "dead", record);
-                    if (after) {
-                        actorAfter = parsed;
-                    } else {
-                        actorBefore = parsed;
-                    }
-                    continue;
-                }
-                if (line.rfind("players ", 0) == 0) {
-                    auto fields = parseFields(line.substr(8), "players");
-                    players.present = true;
-                    players.p1Dead = fieldInt(fields, "p1_dead", "players");
-                    players.p2Dead = fieldInt(fields, "p2_dead", "players");
-                    players.p1State = fieldInt(fields, "p1_state", "players");
-                    players.p2State = fieldInt(fields, "p2_state", "players");
-                    players.targetBefore =
-                        fieldInt(fields, "target_before", "players");
-                    players.targetAfter = fieldInt(fields, "target_after", "players");
-                    continue;
-                }
-
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    ++breakCount;
-                    for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                        if (ghidraOffset == kRequiredOffsets[i]) sawRequired[i] = true;
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        (void)parseHexByte(token, cursor);
-                        ++cursor;
-                        ++dumpBytes;
-                    }
-                    continue;
-                }
-
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (!haveScenario) fail("scenario_missing");
-            if (!haveLevel) fail("level_missing");
-            if (visualClaim) fail("visual_claim_not_supported");
-            if (!spawner.present) fail("spawner_missing");
-            if (!actorBefore.present) fail("actor_before_missing");
-            if (!actorAfter.present) fail("actor_after_missing");
-            if (!players.present) fail("players_missing");
-            for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                if (!sawRequired[i]) {
-                    fail("missing_breakpoint offset=" + bareHex4(kRequiredOffsets[i]));
-                }
-            }
-            if (spawner.behavior != 4) {
-                fail("spawner_behavior_not_4 actual=" +
-                     std::to_string(spawner.behavior));
-            }
-            if (actorBefore.behavior != 4) {
-                fail("actor_before_behavior_not_4 actual=" +
-                     std::to_string(actorBefore.behavior));
-            }
-            if (actorAfter.behavior != 4) {
-                fail("actor_after_behavior_not_4 actual=" +
-                     std::to_string(actorAfter.behavior));
-            }
-            if (actorBefore.slot != actorAfter.slot) {
-                fail("actor_slot_changed before=" + std::to_string(actorBefore.slot) +
-                     " after=" + std::to_string(actorAfter.slot));
-            }
-            if (players.targetBefore != actorBefore.target) {
-                fail("target_before_mismatch actor=" +
-                     std::to_string(actorBefore.target) + " players=" +
-                     std::to_string(players.targetBefore));
-            }
-            if (players.targetAfter != actorAfter.target) {
-                fail("target_after_mismatch actor=" +
-                     std::to_string(actorAfter.target) + " players=" +
-                     std::to_string(players.targetAfter));
-            }
-
-            std::cout << "behavior4_runtime_oracle=ok fixture=" << fixture
-                      << " scenario=" << scenario
-                      << " level=" << level
-                      << " runtime_cs=" << hex4(runtimeCs)
-                      << " runtime_ds=" << hex4(runtimeDs)
-                      << " spawner_index=" << spawner.index
-                      << " spawner_behavior=" << spawner.behavior
-                      << " spawner_ai=" << spawner.ai0 << ',' << spawner.ai1
-                      << ',' << spawner.ai2
-                      << " spawner_hp=" << spawner.hp
-                      << " actor_slot=" << actorAfter.slot
-                      << " before_xy="
-                      << hex4(static_cast<uint16_t>(actorBefore.x)) << ','
-                      << hex4(static_cast<uint16_t>(actorBefore.y))
-                      << " after_xy="
-                      << hex4(static_cast<uint16_t>(actorAfter.x)) << ','
-                      << hex4(static_cast<uint16_t>(actorAfter.y))
-                      << " velocity8=" << actorAfter.vx8 << ','
-                      << actorAfter.vy8
-                      << " motion_timer=" << actorAfter.motionTimer
-                      << " target_before=" << actorBefore.target
-                      << " target_after=" << actorAfter.target
-                      << " players_dead=" << players.p1Dead << ','
-                      << players.p2Dead
-                      << " breaks=" << breakCount
-                      << " dump_bytes=" << dumpBytes
-                      << " temp_copy=" << (tempCopy ? 1 : 0)
-                      << " visual_claim=0\n";
-            if (expectError) {
-                std::cout << "behavior4_runtime_oracle=error fixture=" << fixture
-                          << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
-    }
-
     void debugBehavior4StaticModel() {
         struct Anchor {
             uint16_t offset;
@@ -12608,1908 +10800,6 @@ public:
                   << " procmem_helper=tools/capture_original_behavior4_procmem.sh"
                   << " visual_claim=0"
                   << '\n';
-    }
-
-    int debugActorUpdateRuntimeOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto hex4 = [&](uint16_t value) { return "0x" + bareHex4(value); };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("actor_update_runtime_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto parseHex16 = [&](const std::string& token,
-                              const std::string& field) -> uint16_t {
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        auto parseIntAuto = [&](const std::string& token,
-                                const std::string& field) -> int {
-            try {
-                size_t parsed = 0;
-                long value = std::stol(token, &parsed, 0);
-                if (parsed != token.size()) {
-                    fail("bad_int field=" + field + " token=" + token);
-                }
-                return static_cast<int>(value);
-            } catch (const std::exception&) {
-                fail("bad_int field=" + field + " token=" + token);
-            }
-            return 0;
-        };
-        auto parseFields = [&](const std::string& body,
-                               const std::string& record) {
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(body);
-            std::string token;
-            while (stream >> token) {
-                size_t equals = token.find('=');
-                if (equals == std::string::npos || equals == 0 ||
-                    equals + 1 >= token.size()) {
-                    fail("bad_field record=" + record + " token=" + token);
-                }
-                fields[token.substr(0, equals)] = token.substr(equals + 1);
-            }
-            return fields;
-        };
-        auto fieldInt = [&](const std::map<std::string, std::string>& fields,
-                            const std::string& name,
-                            const std::string& record) -> int {
-            auto found = fields.find(name);
-            if (found == fields.end()) {
-                fail("missing_field record=" + record + " field=" + name);
-            }
-            return parseIntAuto(found->second, record + "." + name);
-        };
-        auto optionalFieldInt = [&](const std::map<std::string, std::string>& fields,
-                                    const std::string& name,
-                                    const std::string& record,
-                                    int fallback) -> int {
-            auto found = fields.find(name);
-            if (found == fields.end()) return fallback;
-            return parseIntAuto(found->second, record + "." + name);
-        };
-
-        struct ActorRecord {
-            bool present = false;
-            int slot = 0;
-            int behavior = 0;
-            int kind = 0;
-            int state = 0;
-            int x = 0;
-            int y = 0;
-            int vx8 = 0;
-            int vy8 = 0;
-            int hp = 0;
-            int flags = 0;
-            int contact = 0;
-            int onGround = 0;
-        };
-        struct ContactRecord {
-            bool present = false;
-            int subjectSlot = 0;
-            int otherSlot = 0;
-            int flagsBefore = 0;
-            int flagsAfter = 0;
-            int contact = 0;
-            int playerContact = 0;
-            int monsterContact = 0;
-            int objectContact = 0;
-            int damagePending = 0;
-        };
-        struct TileProbeRecord {
-            bool present = false;
-            int tileX = 0;
-            int tileY = 0;
-            int tile = 0;
-            int object = 0;
-            int passable = 0;
-            int standable = 0;
-        };
-
-        try {
-            std::string text = readTextFile(path);
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            bool visualClaim = false;
-            bool haveScenario = false;
-            bool haveLevel = false;
-            std::string scenario;
-            int level = 0;
-            ActorRecord actorBefore;
-            ActorRecord actorAfter;
-            ContactRecord contactScan;
-            TileProbeRecord tileProbe;
-            int breakCount = 0;
-            int dumpBytes = 0;
-            constexpr std::array<uint16_t, 4> kRequiredOffsets{
-                0x5cb0, 0x604f, 0x6053, 0x777f};
-            std::array<bool, 4> sawRequired{};
-            constexpr std::array<std::pair<uint16_t, const char*>, 5>
-                kDispatchGateOffsets{{
-                    {0x65a2, "actor_update_gate5"},
-                    {0x65d7, "actor_update_gate5_integration"},
-                    {0x7595, "actor_update_gate5_exit"},
-                    {0x654e, "actor_update_gate6"},
-                    {0x6555, "contact_scanner_callsite"},
-                }};
-            std::array<bool, 5> sawDispatchGate{};
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    } else if (key == "visual_claim") {
-                        visualClaim = value != "0";
-                    } else if (key == "scenario") {
-                        scenario = value;
-                        haveScenario = true;
-                    } else if (key == "level") {
-                        level = parseIntAuto(value, key);
-                        haveLevel = true;
-                    }
-                    continue;
-                }
-
-                if (line.rfind("actor_before ", 0) == 0 ||
-                    line.rfind("actor_after ", 0) == 0) {
-                    bool after = line.rfind("actor_after ", 0) == 0;
-                    const std::string record = after ? "actor_after" : "actor_before";
-                    auto fields = parseFields(
-                        line.substr(after ? 12 : 13), record);
-                    ActorRecord parsed;
-                    parsed.present = true;
-                    parsed.slot = fieldInt(fields, "slot", record);
-                    parsed.behavior = fieldInt(fields, "behavior", record);
-                    parsed.kind = fieldInt(fields, "kind", record);
-                    parsed.state = fieldInt(fields, "state", record);
-                    parsed.x = fieldInt(fields, "x", record);
-                    parsed.y = fieldInt(fields, "y", record);
-                    parsed.vx8 = fieldInt(fields, "vx8", record);
-                    parsed.vy8 = fieldInt(fields, "vy8", record);
-                    parsed.hp = fieldInt(fields, "hp", record);
-                    parsed.flags = fieldInt(fields, "flags", record);
-                    parsed.contact = fieldInt(fields, "contact", record);
-                    parsed.onGround = optionalFieldInt(
-                        fields, "on_ground", record, 0);
-                    if (after) {
-                        actorAfter = parsed;
-                    } else {
-                        actorBefore = parsed;
-                    }
-                    continue;
-                }
-                if (line.rfind("contact_scan ", 0) == 0) {
-                    auto fields = parseFields(line.substr(13), "contact_scan");
-                    contactScan.present = true;
-                    contactScan.subjectSlot =
-                        fieldInt(fields, "subject_slot", "contact_scan");
-                    contactScan.otherSlot =
-                        fieldInt(fields, "other_slot", "contact_scan");
-                    contactScan.flagsBefore =
-                        fieldInt(fields, "flags_before", "contact_scan");
-                    contactScan.flagsAfter =
-                        fieldInt(fields, "flags_after", "contact_scan");
-                    contactScan.contact =
-                        fieldInt(fields, "contact", "contact_scan");
-                    contactScan.playerContact =
-                        fieldInt(fields, "player_contact", "contact_scan");
-                    contactScan.monsterContact =
-                        fieldInt(fields, "monster_contact", "contact_scan");
-                    contactScan.objectContact =
-                        fieldInt(fields, "object_contact", "contact_scan");
-                    contactScan.damagePending =
-                        fieldInt(fields, "damage_pending", "contact_scan");
-                    continue;
-                }
-                if (line.rfind("tile_probe ", 0) == 0) {
-                    auto fields = parseFields(line.substr(11), "tile_probe");
-                    tileProbe.present = true;
-                    tileProbe.tileX = fieldInt(fields, "tile_x", "tile_probe");
-                    tileProbe.tileY = fieldInt(fields, "tile_y", "tile_probe");
-                    tileProbe.tile = fieldInt(fields, "tile", "tile_probe");
-                    tileProbe.object = fieldInt(fields, "object", "tile_probe");
-                    tileProbe.passable =
-                        fieldInt(fields, "passable", "tile_probe");
-                    tileProbe.standable =
-                        fieldInt(fields, "standable", "tile_probe");
-                    continue;
-                }
-
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    ++breakCount;
-                    for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                        if (ghidraOffset == kRequiredOffsets[i]) sawRequired[i] = true;
-                    }
-                    for (size_t i = 0; i < kDispatchGateOffsets.size(); ++i) {
-                        if (ghidraOffset == kDispatchGateOffsets[i].first) {
-                            sawDispatchGate[i] = true;
-                        }
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        (void)parseHexByte(token, cursor);
-                        ++cursor;
-                        ++dumpBytes;
-                    }
-                    continue;
-                }
-
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (!haveScenario) fail("scenario_missing");
-            if (!haveLevel) fail("level_missing");
-            if (visualClaim) fail("visual_claim_not_supported");
-            if (!actorBefore.present) fail("actor_before_missing");
-            if (!actorAfter.present) fail("actor_after_missing");
-            if (!contactScan.present) fail("contact_scan_missing");
-            if (!tileProbe.present) fail("tile_probe_missing");
-            for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                if (!sawRequired[i]) {
-                    fail("missing_breakpoint offset=" + bareHex4(kRequiredOffsets[i]));
-                }
-            }
-            if (actorBefore.slot != actorAfter.slot) {
-                fail("actor_slot_changed before=" + std::to_string(actorBefore.slot) +
-                     " after=" + std::to_string(actorAfter.slot));
-            }
-            if (actorBefore.slot != contactScan.subjectSlot) {
-                fail("contact_scan_subject_mismatch actor=" +
-                     std::to_string(actorBefore.slot) + " scan=" +
-                     std::to_string(contactScan.subjectSlot));
-            }
-            if (actorBefore.flags != contactScan.flagsBefore) {
-                fail("contact_flags_before_mismatch actor=" +
-                     hex4(static_cast<uint16_t>(actorBefore.flags)) + " scan=" +
-                     hex4(static_cast<uint16_t>(contactScan.flagsBefore)));
-            }
-            if (actorAfter.flags != contactScan.flagsAfter) {
-                fail("contact_flags_after_mismatch actor=" +
-                     hex4(static_cast<uint16_t>(actorAfter.flags)) + " scan=" +
-                     hex4(static_cast<uint16_t>(contactScan.flagsAfter)));
-            }
-            std::string dispatchGates;
-            for (size_t i = 0; i < kDispatchGateOffsets.size(); ++i) {
-                if (!sawDispatchGate[i]) continue;
-                if (!dispatchGates.empty()) dispatchGates += ',';
-                dispatchGates += kDispatchGateOffsets[i].second;
-            }
-            if (dispatchGates.empty()) dispatchGates = "none";
-
-            std::cout << "actor_update_runtime_oracle=ok fixture=" << fixture
-                      << " scenario=" << scenario
-                      << " level=" << level
-                      << " runtime_cs=" << hex4(runtimeCs)
-                      << " runtime_ds=" << hex4(runtimeDs)
-                      << " actor_slot=" << actorAfter.slot
-                      << " behavior=" << actorAfter.behavior
-                      << " kind=" << actorAfter.kind
-                      << " before_xy=" << hex4(static_cast<uint16_t>(actorBefore.x))
-                      << ',' << hex4(static_cast<uint16_t>(actorBefore.y))
-                      << " after_xy=" << hex4(static_cast<uint16_t>(actorAfter.x))
-                      << ',' << hex4(static_cast<uint16_t>(actorAfter.y))
-                      << " velocity8=" << actorAfter.vx8 << ',' << actorAfter.vy8
-                      << " state=" << actorBefore.state << ',' << actorAfter.state
-                      << " contact_flags="
-                      << hex4(static_cast<uint16_t>(actorBefore.flags)) << ','
-                      << hex4(static_cast<uint16_t>(actorAfter.flags))
-                      << " scan_subject=" << contactScan.subjectSlot
-                      << " scan_other=" << contactScan.otherSlot
-                      << " scan_contact=" << contactScan.contact
-                      << " player_contact=" << contactScan.playerContact
-                      << " monster_contact=" << contactScan.monsterContact
-                      << " object_contact=" << contactScan.objectContact
-                      << " damage_pending=" << contactScan.damagePending
-                      << " tile_probe=" << tileProbe.tileX << ',' << tileProbe.tileY
-                      << " tile=" << hex4(static_cast<uint16_t>(tileProbe.tile))
-                      << " object=" << hex4(static_cast<uint16_t>(tileProbe.object))
-                      << " passable=" << tileProbe.passable
-                      << " standable=" << tileProbe.standable
-                      << " breaks=" << breakCount
-                      << " dump_bytes=" << dumpBytes
-                      << " temp_copy=" << (tempCopy ? 1 : 0)
-                      << " visual_claim=0"
-                      << " dispatch_gates=" << dispatchGates << "\n";
-            if (expectError) {
-                std::cout << "actor_update_runtime_oracle=error fixture=" << fixture
-                          << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
-    }
-
-    int debugContactScannerRuntimeOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto hex4 = [&](uint16_t value) { return "0x" + bareHex4(value); };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("contact_scanner_runtime_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto parseHex16 = [&](const std::string& token,
-                              const std::string& field) -> uint16_t {
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        auto parseIntAuto = [&](const std::string& token,
-                                const std::string& field) -> int {
-            try {
-                size_t parsed = 0;
-                long value = std::stol(token, &parsed, 0);
-                if (parsed != token.size()) {
-                    fail("bad_int field=" + field + " token=" + token);
-                }
-                return static_cast<int>(value);
-            } catch (const std::exception&) {
-                fail("bad_int field=" + field + " token=" + token);
-            }
-            return 0;
-        };
-        auto parseFields = [&](const std::string& body,
-                               const std::string& record) {
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(body);
-            std::string token;
-            while (stream >> token) {
-                size_t equals = token.find('=');
-                if (equals == std::string::npos || equals == 0 ||
-                    equals + 1 >= token.size()) {
-                    fail("bad_field record=" + record + " token=" + token);
-                }
-                fields[token.substr(0, equals)] = token.substr(equals + 1);
-            }
-            return fields;
-        };
-        auto fieldInt = [&](const std::map<std::string, std::string>& fields,
-                            const std::string& name,
-                            const std::string& record) -> int {
-            auto found = fields.find(name);
-            if (found == fields.end()) {
-                fail("missing_field record=" + record + " field=" + name);
-            }
-            return parseIntAuto(found->second, record + "." + name);
-        };
-
-        struct ContactActorRecord {
-            bool present = false;
-            int slot = 0;
-            int kind = 0;
-            int state = 0;
-            int x = 0;
-            int y = 0;
-            int w = 0;
-            int h = 0;
-            int flags = 0;
-        };
-        struct ContactRecord {
-            bool present = false;
-            int subjectSlot = 0;
-            int otherSlot = 0;
-            int flagsBefore = 0;
-            int flagsAfter = 0;
-            int contact = 0;
-            int playerContact = 0;
-            int monsterContact = 0;
-            int objectContact = 0;
-            int damagePending = 0;
-            int overlapX = 0;
-            int overlapY = 0;
-        };
-
-        try {
-            std::string text = readTextFile(path);
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            bool visualClaim = false;
-            bool haveScenario = false;
-            bool haveLevel = false;
-            std::string scenario;
-            int level = 0;
-            ContactActorRecord subject;
-            ContactActorRecord other;
-            ContactRecord contactScan;
-            int breakCount = 0;
-            int dumpBytes = 0;
-            constexpr std::array<uint16_t, 2> kRequiredOffsets{0x5cb0, 0x604f};
-            std::array<bool, 2> sawRequired{};
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    } else if (key == "visual_claim") {
-                        visualClaim = value != "0";
-                    } else if (key == "scenario") {
-                        scenario = value;
-                        haveScenario = true;
-                    } else if (key == "level") {
-                        level = parseIntAuto(value, key);
-                        haveLevel = true;
-                    }
-                    continue;
-                }
-
-                if (line.rfind("subject_actor ", 0) == 0 ||
-                    line.rfind("other_actor ", 0) == 0) {
-                    bool isSubject = line.rfind("subject_actor ", 0) == 0;
-                    const std::string record =
-                        isSubject ? "subject_actor" : "other_actor";
-                    auto fields = parseFields(
-                        line.substr(isSubject ? 14 : 12), record);
-                    ContactActorRecord parsed;
-                    parsed.present = true;
-                    parsed.slot = fieldInt(fields, "slot", record);
-                    parsed.kind = fieldInt(fields, "kind", record);
-                    parsed.state = fieldInt(fields, "state", record);
-                    parsed.x = fieldInt(fields, "x", record);
-                    parsed.y = fieldInt(fields, "y", record);
-                    parsed.w = fieldInt(fields, "w", record);
-                    parsed.h = fieldInt(fields, "h", record);
-                    parsed.flags = fieldInt(fields, "flags", record);
-                    if (isSubject) {
-                        subject = parsed;
-                    } else {
-                        other = parsed;
-                    }
-                    continue;
-                }
-                if (line.rfind("contact_scan ", 0) == 0) {
-                    auto fields = parseFields(line.substr(13), "contact_scan");
-                    contactScan.present = true;
-                    contactScan.subjectSlot =
-                        fieldInt(fields, "subject_slot", "contact_scan");
-                    contactScan.otherSlot =
-                        fieldInt(fields, "other_slot", "contact_scan");
-                    contactScan.flagsBefore =
-                        fieldInt(fields, "flags_before", "contact_scan");
-                    contactScan.flagsAfter =
-                        fieldInt(fields, "flags_after", "contact_scan");
-                    contactScan.contact =
-                        fieldInt(fields, "contact", "contact_scan");
-                    contactScan.playerContact =
-                        fieldInt(fields, "player_contact", "contact_scan");
-                    contactScan.monsterContact =
-                        fieldInt(fields, "monster_contact", "contact_scan");
-                    contactScan.objectContact =
-                        fieldInt(fields, "object_contact", "contact_scan");
-                    contactScan.damagePending =
-                        fieldInt(fields, "damage_pending", "contact_scan");
-                    contactScan.overlapX =
-                        fieldInt(fields, "overlap_x", "contact_scan");
-                    contactScan.overlapY =
-                        fieldInt(fields, "overlap_y", "contact_scan");
-                    continue;
-                }
-
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    ++breakCount;
-                    for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                        if (ghidraOffset == kRequiredOffsets[i]) sawRequired[i] = true;
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        (void)parseHexByte(token, cursor);
-                        ++cursor;
-                        ++dumpBytes;
-                    }
-                    continue;
-                }
-
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (!haveScenario) fail("scenario_missing");
-            if (!haveLevel) fail("level_missing");
-            if (visualClaim) fail("visual_claim_not_supported");
-            if (!subject.present) fail("subject_actor_missing");
-            if (!other.present) fail("other_actor_missing");
-            if (!contactScan.present) fail("contact_scan_missing");
-            for (size_t i = 0; i < kRequiredOffsets.size(); ++i) {
-                if (!sawRequired[i]) {
-                    fail("missing_breakpoint offset=" + bareHex4(kRequiredOffsets[i]));
-                }
-            }
-            if (subject.slot != contactScan.subjectSlot) {
-                fail("contact_scan_subject_mismatch actor=" +
-                     std::to_string(subject.slot) + " scan=" +
-                     std::to_string(contactScan.subjectSlot));
-            }
-            if (other.slot != contactScan.otherSlot) {
-                fail("contact_scan_other_mismatch actor=" +
-                     std::to_string(other.slot) + " scan=" +
-                     std::to_string(contactScan.otherSlot));
-            }
-            if (subject.flags != contactScan.flagsBefore) {
-                fail("contact_flags_before_mismatch actor=" +
-                     hex4(static_cast<uint16_t>(subject.flags)) + " scan=" +
-                     hex4(static_cast<uint16_t>(contactScan.flagsBefore)));
-            }
-
-            std::cout << "contact_scanner_runtime_oracle=ok fixture=" << fixture
-                      << " scenario=" << scenario
-                      << " level=" << level
-                      << " runtime_cs=" << hex4(runtimeCs)
-                      << " runtime_ds=" << hex4(runtimeDs)
-                      << " subject_slot=" << subject.slot
-                      << " other_slot=" << other.slot
-                      << " subject_kind=" << subject.kind
-                      << " other_kind=" << other.kind
-                      << " subject_xy=" << hex4(static_cast<uint16_t>(subject.x))
-                      << ',' << hex4(static_cast<uint16_t>(subject.y))
-                      << " other_xy=" << hex4(static_cast<uint16_t>(other.x))
-                      << ',' << hex4(static_cast<uint16_t>(other.y))
-                      << " subject_size=" << subject.w << ',' << subject.h
-                      << " other_size=" << other.w << ',' << other.h
-                      << " subject_flags="
-                      << hex4(static_cast<uint16_t>(subject.flags)) << ','
-                      << hex4(static_cast<uint16_t>(contactScan.flagsAfter))
-                      << " contact=" << contactScan.contact
-                      << " player_contact=" << contactScan.playerContact
-                      << " monster_contact=" << contactScan.monsterContact
-                      << " object_contact=" << contactScan.objectContact
-                      << " damage_pending=" << contactScan.damagePending
-                      << " overlap=" << contactScan.overlapX << ','
-                      << contactScan.overlapY
-                      << " breaks=" << breakCount
-                      << " dump_bytes=" << dumpBytes
-                      << " temp_copy=" << (tempCopy ? 1 : 0)
-                      << " visual_claim=0\n";
-            if (expectError) {
-                std::cout << "contact_scanner_runtime_oracle=error fixture="
-                          << fixture << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
-    }
-
-    int debugSoundCallsiteOracle(const std::string& path, bool expectError) {
-        return lezac::diagnostics::SoundDiagnostics(sound_).debugSoundCallsiteOracle(path, expectError);
-    }
-
-    int debugExplosionPlaybackOracle(const std::string& path, bool expectError) {
-        auto fixtureName = [](const std::string& inputPath) {
-            size_t slash = inputPath.find_last_of("/\\");
-            std::string name =
-                slash == std::string::npos ? inputPath : inputPath.substr(slash + 1);
-            size_t dot = name.find_last_of('.');
-            if (dot != std::string::npos) name = name.substr(0, dot);
-            return name;
-        };
-        const std::string fixture = fixtureName(path);
-
-        auto hex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto hexByte = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto hexBytePrefix = [&](uint8_t value) {
-            return "0x" + hexByte(value);
-        };
-        auto bareHex4 = [](uint16_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(4)
-                << std::setfill('0') << value;
-            return oss.str();
-        };
-        auto fail = [&](const std::string& reason) {
-            throw std::runtime_error("explosion_playback_oracle=error fixture=" +
-                                     fixture + " reason=" + reason);
-        };
-        auto parseHex16 = [&](const std::string& token,
-                              const std::string& field) -> uint16_t {
-            if (token.empty() || token.size() > 4 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex16 field=" + field + " token=" + token);
-            }
-            return static_cast<uint16_t>(std::stoul(token, nullptr, 16));
-        };
-        auto parseHex16Auto = [&](std::string token,
-                                  const std::string& field) -> uint16_t {
-            if (token.rfind("0x", 0) == 0 || token.rfind("0X", 0) == 0) {
-                token = token.substr(2);
-            }
-            return parseHex16(token, field);
-        };
-        auto parseHexByte = [&](const std::string& token,
-                                uint16_t address) -> uint8_t {
-            if (token.size() != 2 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("non_hex_byte token=" + token + " address=" +
-                     bareHex4(address));
-            }
-            return static_cast<uint8_t>(std::stoul(token, nullptr, 16));
-        };
-        auto trim = [](std::string value) {
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.front()))) {
-                value.erase(value.begin());
-            }
-            while (!value.empty() &&
-                   std::isspace(static_cast<unsigned char>(value.back()))) {
-                value.pop_back();
-            }
-            return value;
-        };
-        auto normalizeHexBytes = [&](std::string token,
-                                     const std::string& field) {
-            if (token.rfind("0x", 0) == 0 || token.rfind("0X", 0) == 0) {
-                token = token.substr(2);
-            }
-            if ((token.size() % 2) != 0 ||
-                !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
-                    return std::isxdigit(ch) != 0;
-                })) {
-                fail("bad_hex_bytes field=" + field + " token=" + token);
-            }
-            std::transform(token.begin(), token.end(), token.begin(),
-                           [](unsigned char ch) {
-                               return static_cast<char>(std::tolower(ch));
-                           });
-            return token;
-        };
-
-        try {
-            std::string text = readTextFile(path);
-            std::vector<uint8_t> memory(0x10000);
-            std::vector<bool> present(0x10000, false);
-            uint16_t runtimeCs = 0;
-            uint16_t runtimeDs = 0;
-            bool haveRuntimeCs = false;
-            bool haveRuntimeDs = false;
-            bool tempCopy = false;
-            bool visualClaim = false;
-            bool instrumentedFreezeObserved = false;
-            bool haveInstrumentedFreezeObserved = false;
-            bool runtimeFreezePatchApplied = false;
-            bool haveRuntimeFreezePatchApplied = false;
-            bool haveFreezeExpectedOldBytes = false;
-            bool haveFreezeOldBytes = false;
-            std::string freezeExpectedOldBytes;
-            std::string freezeOldBytes;
-            int dispatcherBreaks = 0;
-            int damageBreaks = 0;
-            int playbackBreaks = 0;
-            int observedFreezeBreaks = 0;
-            uint16_t firstObservedFreezeOffset = 0;
-            bool observedHighZeroBranch = false;
-            bool observedHighWordGate = false;
-            bool observedEffectForwardCall = false;
-            bool observedEffectReverseCall = false;
-            bool observedEffectForwardReturn = false;
-            bool observedEffectReverseReturn = false;
-            bool observedLaneForwardDivide = false;
-            bool observedLaneReverseDivide = false;
-            bool observedLaneForwardWrite = false;
-            bool observedLaneReverseWrite = false;
-            bool observedLaneCollapseWrite = false;
-            bool observedLaneDebrisWrite = false;
-            bool observedLaneForwardResult = false;
-            bool observedLaneReverseResult = false;
-            uint16_t selectedDebrisBase = 0;
-            uint16_t selectedCollapseBase = 0;
-            uint16_t selectedEffectBase = 0xc21e;
-            bool haveSelectedDebrisBase = false;
-            bool haveSelectedCollapseBase = false;
-            uint16_t highDebrisTargetDelta = 0;
-            uint16_t highDebrisTargetOffset = 0;
-            uint16_t highDebrisLookupSegment = 0;
-            uint16_t highDebrisWordLayerOffset = 0;
-            uint16_t highDebrisWordLayerSegment = 0;
-            uint16_t highDebrisWordLayerAddress = 0;
-            uint16_t highDebrisC204 = 0;
-            uint8_t highDebrisTargetByte = 0;
-            uint16_t highDebrisWordLayerValue = 0;
-            bool haveHighDebrisTargetOffset = false;
-            bool haveHighDebrisTargetByte = false;
-            bool haveHighDebrisWordLayerValue = false;
-            bool haveInstrumentedBp4LocalPresent = false;
-            bool instrumentedBp4LocalPresent = false;
-            bool haveInstrumentedBp4LocalOffset = false;
-            bool haveInstrumentedBp4LocalValue = false;
-            uint16_t instrumentedBp4LocalOffset = 0;
-            uint16_t instrumentedBp4LocalValue = 0;
-            bool haveInstrumentedLaneDivScratchPresent = false;
-            bool instrumentedLaneDivScratchPresent = false;
-            bool haveInstrumentedLaneDivOffset = false;
-            bool haveInstrumentedLaneDivKind = false;
-            std::string instrumentedLaneDivKind;
-            uint16_t instrumentedLaneDivOffset = 0;
-            std::array<uint16_t, 9> instrumentedLaneDivValues{};
-            std::array<bool, 9> haveInstrumentedLaneDivValues{};
-            constexpr std::array<const char*, 9> kLaneDivFieldNames{
-                "ax", "dx", "cx", "bx", "active_count", "loop_index",
-                "weight_local", "numerator_low", "numerator_high",
-            };
-            auto laneDivFieldIndex = [&](const std::string& name) -> int {
-                for (size_t i = 0; i < kLaneDivFieldNames.size(); ++i) {
-                    if (name == kLaneDivFieldNames[i]) return static_cast<int>(i);
-                }
-                return -1;
-            };
-            bool haveInstrumentedLaneWriteScratchPresent = false;
-            bool instrumentedLaneWriteScratchPresent = false;
-            bool haveInstrumentedLaneWriteOffset = false;
-            bool haveInstrumentedLaneWriteKind = false;
-            bool haveInstrumentedLaneWriteTarget = false;
-            std::string instrumentedLaneWriteKind;
-            std::string instrumentedLaneWriteTarget;
-            uint16_t instrumentedLaneWriteOffset = 0;
-            std::array<uint16_t, 6> instrumentedLaneWriteValues{};
-            std::array<bool, 6> haveInstrumentedLaneWriteValues{};
-            constexpr std::array<const char*, 6> kLaneWriteFieldNames{
-                "output", "di", "tag", "active_count", "loop_index",
-                "result_local",
-            };
-            auto laneWriteFieldIndex = [&](const std::string& name) -> int {
-                for (size_t i = 0; i < kLaneWriteFieldNames.size(); ++i) {
-                    if (name == kLaneWriteFieldNames[i]) return static_cast<int>(i);
-                }
-                return -1;
-            };
-            bool haveInstrumentedLaneResultScratchPresent = false;
-            bool instrumentedLaneResultScratchPresent = false;
-            bool haveInstrumentedLaneResultOffset = false;
-            bool haveInstrumentedLaneResultKind = false;
-            std::string instrumentedLaneResultKind;
-            uint16_t instrumentedLaneResultOffset = 0;
-            std::array<uint16_t, 9> instrumentedLaneResultValues{};
-            std::array<bool, 9> haveInstrumentedLaneResultValues{};
-            constexpr std::array<const char*, 9> kLaneResultFieldNames{
-                "output", "es", "di", "arg_offset", "arg_segment",
-                "result_local", "active_count", "loop_index", "target_before",
-            };
-            auto laneResultFieldIndex = [&](const std::string& name) -> int {
-                for (size_t i = 0; i < kLaneResultFieldNames.size(); ++i) {
-                    if (name == kLaneResultFieldNames[i]) return static_cast<int>(i);
-                }
-                return -1;
-            };
-            bool haveRuntimeSeeded = false;
-            bool runtimeSeeded = false;
-            bool haveRuntimeSeedKind = false;
-            bool haveRuntimeSeedDirection = false;
-            bool haveRuntimeSeedWord = false;
-            bool haveRuntimeSeedPatchApplied = false;
-            bool runtimeSeedPatchApplied = false;
-            std::string runtimeSeedKind;
-            std::string runtimeSeedDirection;
-            uint16_t runtimeSeedWord = 0;
-
-            std::istringstream lines(text);
-            std::string line;
-            std::regex keyRe("^([A-Za-z0-9_]+)=(.*)$");
-            std::regex breakRe(
-                "^break\\s+ghidra=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+"
-                "runtime=([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+label=([^\\s]+).*$");
-            std::regex dumpRe("^dump\\s+DS:([0-9A-Fa-f]{4}).*$");
-            std::regex rowRe("^([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\\s+(.+)$");
-            uint16_t currentDump = 0;
-            bool inDump = false;
-            while (std::getline(lines, line)) {
-                line = trim(line);
-                if (line.empty() || line[0] == '#') continue;
-
-                std::smatch match;
-                if (std::regex_match(line, match, keyRe)) {
-                    std::string key = match[1].str();
-                    std::string value = trim(match[2].str());
-                    if (key == "runtime_cs") {
-                        runtimeCs = parseHex16(value, key);
-                        haveRuntimeCs = true;
-                    } else if (key == "runtime_ds") {
-                        runtimeDs = parseHex16(value, key);
-                        haveRuntimeDs = true;
-                    } else if (key == "temp_copy") {
-                        tempCopy = value == "1";
-                    } else if (key == "visual_claim") {
-                        visualClaim = value != "0";
-                    } else if (key == "instrumented_freeze_observed") {
-                        instrumentedFreezeObserved = value == "1";
-                        haveInstrumentedFreezeObserved = true;
-                    } else if (key == "runtime_freeze_patch_applied") {
-                        runtimeFreezePatchApplied = value == "1";
-                        haveRuntimeFreezePatchApplied = true;
-                    } else if (key == "freeze_expected_old_bytes") {
-                        freezeExpectedOldBytes = normalizeHexBytes(value, key);
-                        haveFreezeExpectedOldBytes = true;
-                    } else if (key == "freeze_old_bytes") {
-                        freezeOldBytes = normalizeHexBytes(value, key);
-                        haveFreezeOldBytes = true;
-                    } else if (key == "runtime_seeded") {
-                        runtimeSeeded = value == "1";
-                        haveRuntimeSeeded = true;
-                    } else if (key == "runtime_seed_kind") {
-                        if (value != "debris-writeback") {
-                            fail("bad_runtime_seed_kind value=" + value);
-                        }
-                        runtimeSeedKind = value;
-                        haveRuntimeSeedKind = true;
-                    } else if (key == "runtime_seed_direction") {
-                        if (value != "forward" && value != "reverse") {
-                            fail("bad_runtime_seed_direction value=" + value);
-                        }
-                        runtimeSeedDirection = value;
-                        haveRuntimeSeedDirection = true;
-                    } else if (key == "runtime_seed_word") {
-                        runtimeSeedWord = parseHex16Auto(value, key);
-                        haveRuntimeSeedWord = true;
-                    } else if (key == "runtime_seed_patch_applied") {
-                        runtimeSeedPatchApplied = value == "1";
-                        haveRuntimeSeedPatchApplied = true;
-                    } else if (key == "selected_debris_base") {
-                        selectedDebrisBase = parseHex16(value, key);
-                        haveSelectedDebrisBase = true;
-                    } else if (key == "selected_collapse_base") {
-                        selectedCollapseBase = parseHex16(value, key);
-                        haveSelectedCollapseBase = true;
-                    } else if (key == "selected_effect_base") {
-                        selectedEffectBase = parseHex16(value, key);
-                    } else if (key == "high_debris_target_delta") {
-                        highDebrisTargetDelta = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_target_offset") {
-                        highDebrisTargetOffset = parseHex16Auto(value, key);
-                        haveHighDebrisTargetOffset = true;
-                    } else if (key == "high_debris_lookup_segment") {
-                        highDebrisLookupSegment = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_word_layer_offset") {
-                        highDebrisWordLayerOffset = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_word_layer_segment") {
-                        highDebrisWordLayerSegment = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_word_layer_address") {
-                        highDebrisWordLayerAddress = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_c204") {
-                        highDebrisC204 = parseHex16Auto(value, key);
-                    } else if (key == "high_debris_target_byte") {
-                        highDebrisTargetByte = static_cast<uint8_t>(
-                            parseHex16Auto(value, key) & 0xff);
-                        haveHighDebrisTargetByte = true;
-                    } else if (key == "high_debris_word_layer_value") {
-                        highDebrisWordLayerValue = parseHex16Auto(value, key);
-                        haveHighDebrisWordLayerValue = true;
-                    } else if (key == "instrumented_bp4_local_present") {
-                        instrumentedBp4LocalPresent = value == "1";
-                        haveInstrumentedBp4LocalPresent = true;
-                    } else if (key == "instrumented_bp4_local_cs_offset") {
-                        instrumentedBp4LocalOffset = parseHex16Auto(value, key);
-                        haveInstrumentedBp4LocalOffset = true;
-                    } else if (key == "instrumented_bp4_local_value") {
-                        instrumentedBp4LocalValue = parseHex16Auto(value, key);
-                        haveInstrumentedBp4LocalValue = true;
-                    } else if (key == "instrumented_lane_div_scratch_present") {
-                        instrumentedLaneDivScratchPresent = value == "1";
-                        haveInstrumentedLaneDivScratchPresent = true;
-                    } else if (key == "instrumented_lane_div_cs_offset") {
-                        instrumentedLaneDivOffset = parseHex16Auto(value, key);
-                        haveInstrumentedLaneDivOffset = true;
-                    } else if (key == "instrumented_lane_div_kind") {
-                        if (value != "forward" && value != "reverse") {
-                            fail("bad_lane_div_kind value=" + value);
-                        }
-                        instrumentedLaneDivKind = value;
-                        haveInstrumentedLaneDivKind = true;
-                    } else if (key.rfind("instrumented_lane_div_", 0) == 0) {
-                        std::string field =
-                            key.substr(std::string("instrumented_lane_div_").size());
-                        int index = laneDivFieldIndex(field);
-                        if (index < 0) {
-                            fail("bad_lane_div_field field=" + field);
-                        }
-                        instrumentedLaneDivValues[static_cast<size_t>(index)] =
-                            parseHex16Auto(value, key);
-                        haveInstrumentedLaneDivValues[static_cast<size_t>(index)] =
-                            true;
-                    } else if (key == "instrumented_lane_write_scratch_present") {
-                        instrumentedLaneWriteScratchPresent = value == "1";
-                        haveInstrumentedLaneWriteScratchPresent = true;
-                    } else if (key == "instrumented_lane_write_cs_offset") {
-                        instrumentedLaneWriteOffset = parseHex16Auto(value, key);
-                        haveInstrumentedLaneWriteOffset = true;
-                    } else if (key == "instrumented_lane_write_kind") {
-                        if (value != "forward" && value != "reverse") {
-                            fail("bad_lane_write_kind value=" + value);
-                        }
-                        instrumentedLaneWriteKind = value;
-                        haveInstrumentedLaneWriteKind = true;
-                    } else if (key == "instrumented_lane_write_target") {
-                        if (value != "collapse" && value != "debris") {
-                            fail("bad_lane_write_target value=" + value);
-                        }
-                        instrumentedLaneWriteTarget = value;
-                        haveInstrumentedLaneWriteTarget = true;
-                    } else if (key.rfind("instrumented_lane_write_", 0) == 0) {
-                        std::string field =
-                            key.substr(std::string("instrumented_lane_write_").size());
-                        int index = laneWriteFieldIndex(field);
-                        if (index < 0) {
-                            fail("bad_lane_write_field field=" + field);
-                        }
-                        instrumentedLaneWriteValues[static_cast<size_t>(index)] =
-                            parseHex16Auto(value, key);
-                        haveInstrumentedLaneWriteValues[static_cast<size_t>(index)] =
-                            true;
-                    } else if (key == "instrumented_lane_result_scratch_present") {
-                        instrumentedLaneResultScratchPresent = value == "1";
-                        haveInstrumentedLaneResultScratchPresent = true;
-                    } else if (key == "instrumented_lane_result_cs_offset") {
-                        instrumentedLaneResultOffset = parseHex16Auto(value, key);
-                        haveInstrumentedLaneResultOffset = true;
-                    } else if (key == "instrumented_lane_result_kind") {
-                        if (value != "forward" && value != "reverse") {
-                            fail("bad_lane_result_kind value=" + value);
-                        }
-                        instrumentedLaneResultKind = value;
-                        haveInstrumentedLaneResultKind = true;
-                    } else if (key.rfind("instrumented_lane_result_", 0) == 0) {
-                        std::string field =
-                            key.substr(std::string("instrumented_lane_result_").size());
-                        int index = laneResultFieldIndex(field);
-                        if (index < 0) {
-                            fail("bad_lane_result_field field=" + field);
-                        }
-                        instrumentedLaneResultValues[static_cast<size_t>(index)] =
-                            parseHex16Auto(value, key);
-                        haveInstrumentedLaneResultValues[static_cast<size_t>(index)] =
-                            true;
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, breakRe)) {
-                    if (!haveRuntimeCs) fail("runtime_cs_missing_before_break");
-                    uint16_t ghidraSegment = parseHex16(match[1].str(), "ghidra");
-                    uint16_t ghidraOffset = parseHex16(match[2].str(), "ghidra");
-                    uint16_t runtimeSegment = parseHex16(match[3].str(), "runtime");
-                    uint16_t runtimeOffset = parseHex16(match[4].str(), "runtime");
-                    if (ghidraSegment != 0x1000) {
-                        fail("breakpoint_ghidra_segment expected=0x1000 actual=" +
-                             hex4(ghidraSegment));
-                    }
-                    if (runtimeSegment != runtimeCs) {
-                        fail("breakpoint_segment_mismatch expected=" + hex4(runtimeCs) +
-                             " actual=" + hex4(runtimeSegment));
-                    }
-                    if (runtimeOffset != ghidraOffset) {
-                        fail("breakpoint_offset_mismatch expected=" +
-                             bareHex4(ghidraOffset) + " actual=" +
-                             bareHex4(runtimeOffset));
-                    }
-                    if (ghidraOffset == 0x414a) ++dispatcherBreaks;
-                    if (ghidraOffset == 0x370e) ++damageBreaks;
-                    bool freezeObserved =
-                        line.find("observed=runtime_child_memory_freeze_observed") !=
-                            std::string::npos ||
-                        line.find("observed=instrumented_temp_copy_freeze_observed") !=
-                            std::string::npos;
-                    if (freezeObserved) {
-                        if (observedFreezeBreaks == 0) {
-                            firstObservedFreezeOffset = ghidraOffset;
-                        }
-                        ++observedFreezeBreaks;
-                    }
-                    if (ghidraOffset == 0x3a7e || ghidraOffset == 0x3b18 ||
-                        ghidraOffset == 0x3bb2 || ghidraOffset == 0x3d46 ||
-                        ghidraOffset == 0x3cd4 || ghidraOffset == 0x3ce3 ||
-                        ghidraOffset == 0x3e68 || ghidraOffset == 0x3e77 ||
-                        ghidraOffset == 0x3d1b || ghidraOffset == 0x3d2d ||
-                        ghidraOffset == 0x3d3f ||
-                        ghidraOffset == 0x3eaf || ghidraOffset == 0x3ec1 ||
-                        ghidraOffset == 0x3ed3 ||
-                        ghidraOffset == 0x45fa || ghidraOffset == 0x492f ||
-                        ghidraOffset == 0x4b3f || ghidraOffset == 0x4b61 ||
-                        ghidraOffset == 0x4b6a || ghidraOffset == 0x4c20 ||
-                        ghidraOffset == 0x4c75 || ghidraOffset == 0x4c96 ||
-                        ghidraOffset == 0x4c99 || ghidraOffset == 0x4ca9 ||
-                        ghidraOffset == 0x4cac) {
-                        ++playbackBreaks;
-                    }
-                    if (freezeObserved) {
-                        if (ghidraOffset == 0x4b6a) observedHighZeroBranch = true;
-                        if (ghidraOffset == 0x4c75) observedHighWordGate = true;
-                        if (ghidraOffset == 0x4c96) observedEffectForwardCall = true;
-                        if (ghidraOffset == 0x4ca9) observedEffectReverseCall = true;
-                        if (ghidraOffset == 0x4c99) {
-                            observedEffectForwardReturn = true;
-                        }
-                        if (ghidraOffset == 0x4cac) {
-                            observedEffectReverseReturn = true;
-                        }
-                        if (ghidraOffset == 0x3cd4 || ghidraOffset == 0x3ce3) {
-                            observedLaneForwardDivide = true;
-                        }
-                        if (ghidraOffset == 0x3e68 || ghidraOffset == 0x3e77) {
-                            observedLaneReverseDivide = true;
-                        }
-                        if (ghidraOffset == 0x3d1b || ghidraOffset == 0x3d2d) {
-                            observedLaneForwardWrite = true;
-                        }
-                        if (ghidraOffset == 0x3eaf || ghidraOffset == 0x3ec1) {
-                            observedLaneReverseWrite = true;
-                        }
-                        if (ghidraOffset == 0x3d1b || ghidraOffset == 0x3eaf) {
-                            observedLaneCollapseWrite = true;
-                        }
-                        if (ghidraOffset == 0x3d2d || ghidraOffset == 0x3ec1) {
-                            observedLaneDebrisWrite = true;
-                        }
-                        if (ghidraOffset == 0x3d3f) {
-                            observedLaneForwardResult = true;
-                        }
-                        if (ghidraOffset == 0x3ed3) {
-                            observedLaneReverseResult = true;
-                        }
-                    }
-                    continue;
-                }
-
-                if (std::regex_match(line, match, dumpRe)) {
-                    currentDump = parseHex16(match[1].str(), "dump");
-                    inDump = true;
-                    continue;
-                }
-
-                if (std::regex_match(line, match, rowRe)) {
-                    if (!inDump) fail("dump_row_without_header");
-                    if (!haveRuntimeDs) fail("runtime_ds_missing_before_dump");
-                    uint16_t segment = parseHex16(match[1].str(), "row_segment");
-                    uint16_t address = parseHex16(match[2].str(), "row_address");
-                    if (segment != runtimeDs) {
-                        fail("dump_segment_mismatch expected=" + hex4(runtimeDs) +
-                             " actual=" + hex4(segment) +
-                             " address=" + bareHex4(address));
-                    }
-                    if (address < currentDump) {
-                        fail("dump_address_before_header header=" + bareHex4(currentDump) +
-                             " address=" + bareHex4(address));
-                    }
-                    std::istringstream byteStream(match[3].str());
-                    std::string token;
-                    uint16_t cursor = address;
-                    while (byteStream >> token) {
-                        memory[cursor] = parseHexByte(token, cursor);
-                        present[cursor] = true;
-                        ++cursor;
-                    }
-                    continue;
-                }
-
-                fail("unrecognized_line");
-            }
-
-            if (!haveRuntimeCs) fail("runtime_cs_missing");
-            if (!haveRuntimeDs) fail("runtime_ds_missing");
-            if (!tempCopy) fail("temp_copy_required");
-            if (visualClaim) fail("visual_claim_not_allowed");
-            if (dispatcherBreaks == 0) fail("dispatcher_break_missing");
-            if (damageBreaks == 0) fail("damage_break_missing");
-            if (playbackBreaks == 0) fail("playback_break_missing");
-            if (observedFreezeBreaks > 1) {
-                fail("multiple_observed_freeze_breaks");
-            }
-            if (haveInstrumentedFreezeObserved && instrumentedFreezeObserved &&
-                haveRuntimeFreezePatchApplied && !runtimeFreezePatchApplied) {
-                fail("instrumented_freeze_without_runtime_patch");
-            }
-            if (haveInstrumentedFreezeObserved && instrumentedFreezeObserved &&
-                observedFreezeBreaks == 0) {
-                fail("instrumented_freeze_without_observed_break");
-            }
-            if (haveInstrumentedFreezeObserved && !instrumentedFreezeObserved &&
-                observedFreezeBreaks != 0) {
-                fail("observed_break_without_instrumented_freeze");
-            }
-            if (haveRuntimeFreezePatchApplied && !runtimeFreezePatchApplied &&
-                observedFreezeBreaks != 0) {
-                fail("observed_break_without_runtime_patch");
-            }
-            if (haveFreezeExpectedOldBytes) {
-                if (!haveFreezeOldBytes) {
-                    fail("freeze_expected_without_old_bytes");
-                }
-                if (freezeOldBytes.rfind(freezeExpectedOldBytes, 0) != 0) {
-                    fail("freeze_expected_old_bytes_mismatch");
-                }
-            }
-            if (haveInstrumentedBp4LocalPresent && instrumentedBp4LocalPresent) {
-                if (!observedHighWordGate) {
-                    fail("bp4_local_without_word_gate_freeze");
-                }
-                if (!haveInstrumentedBp4LocalOffset) {
-                    fail("bp4_local_offset_missing");
-                }
-                if (!haveInstrumentedBp4LocalValue) {
-                    fail("bp4_local_value_missing");
-                }
-            }
-            if (haveInstrumentedBp4LocalValue &&
-                (!haveInstrumentedBp4LocalPresent || !instrumentedBp4LocalPresent)) {
-                fail("bp4_local_value_without_present");
-            }
-            if (haveInstrumentedLaneDivScratchPresent &&
-                instrumentedLaneDivScratchPresent) {
-                if (!observedLaneForwardDivide && !observedLaneReverseDivide) {
-                    fail("lane_div_scratch_without_lane_divide_freeze");
-                }
-                if (!haveInstrumentedLaneDivOffset) {
-                    fail("lane_div_offset_missing");
-                }
-                if (!haveInstrumentedLaneDivKind) {
-                    fail("lane_div_kind_missing");
-                }
-                if (instrumentedLaneDivKind == "forward" &&
-                    !observedLaneForwardDivide) {
-                    fail("lane_div_forward_kind_without_forward_freeze");
-                }
-                if (instrumentedLaneDivKind == "reverse" &&
-                    !observedLaneReverseDivide) {
-                    fail("lane_div_reverse_kind_without_reverse_freeze");
-                }
-                for (size_t i = 0; i < haveInstrumentedLaneDivValues.size(); ++i) {
-                    if (!haveInstrumentedLaneDivValues[i]) {
-                        fail(std::string("lane_div_field_missing field=") +
-                             kLaneDivFieldNames[i]);
-                    }
-                }
-                if (instrumentedLaneDivValues[0] !=
-                        instrumentedLaneDivValues[7] ||
-                    instrumentedLaneDivValues[1] !=
-                        instrumentedLaneDivValues[8] ||
-                    instrumentedLaneDivValues[2] !=
-                        instrumentedLaneDivValues[6] ||
-                    instrumentedLaneDivValues[3] != 0) {
-                    fail("lane_div_register_local_mismatch");
-                }
-            }
-            bool haveAnyLaneDivValueField = false;
-            for (bool haveField : haveInstrumentedLaneDivValues) {
-                haveAnyLaneDivValueField = haveAnyLaneDivValueField || haveField;
-            }
-            if (haveAnyLaneDivValueField &&
-                (!haveInstrumentedLaneDivScratchPresent ||
-                 !instrumentedLaneDivScratchPresent)) {
-                fail("lane_div_field_without_present");
-            }
-            if (haveInstrumentedLaneWriteScratchPresent &&
-                instrumentedLaneWriteScratchPresent) {
-                if (!observedLaneForwardWrite && !observedLaneReverseWrite) {
-                    fail("lane_write_scratch_without_lane_write_freeze");
-                }
-                if (!haveInstrumentedLaneWriteOffset) {
-                    fail("lane_write_offset_missing");
-                }
-                if (!haveInstrumentedLaneWriteKind) {
-                    fail("lane_write_kind_missing");
-                }
-                if (!haveInstrumentedLaneWriteTarget) {
-                    fail("lane_write_target_missing");
-                }
-                if (instrumentedLaneWriteKind == "forward" &&
-                    !observedLaneForwardWrite) {
-                    fail("lane_write_forward_kind_without_forward_freeze");
-                }
-                if (instrumentedLaneWriteKind == "reverse" &&
-                    !observedLaneReverseWrite) {
-                    fail("lane_write_reverse_kind_without_reverse_freeze");
-                }
-                if (instrumentedLaneWriteTarget == "collapse" &&
-                    !observedLaneCollapseWrite) {
-                    fail("lane_write_collapse_target_without_collapse_freeze");
-                }
-                if (instrumentedLaneWriteTarget == "debris" &&
-                    !observedLaneDebrisWrite) {
-                    fail("lane_write_debris_target_without_debris_freeze");
-                }
-                for (size_t i = 0; i < haveInstrumentedLaneWriteValues.size(); ++i) {
-                    if (!haveInstrumentedLaneWriteValues[i]) {
-                        fail(std::string("lane_write_field_missing field=") +
-                             kLaneWriteFieldNames[i]);
-                    }
-                }
-                uint16_t output = instrumentedLaneWriteValues[0];
-                uint16_t di = instrumentedLaneWriteValues[1];
-                uint16_t tag = instrumentedLaneWriteValues[2];
-                uint16_t activeCount = instrumentedLaneWriteValues[3];
-                uint16_t loopIndex = instrumentedLaneWriteValues[4];
-                uint16_t resultLocal = instrumentedLaneWriteValues[5];
-                if (output != resultLocal || (output & 0xff00u) != 0) {
-                    fail("lane_write_output_local_mismatch");
-                }
-                if (loopIndex == 0 || activeCount == 0 || loopIndex > activeCount) {
-                    fail("lane_write_loop_bounds");
-                }
-                if (instrumentedLaneWriteTarget == "collapse") {
-                    if (tag >= 0x4e20u || di != static_cast<uint16_t>(tag * 0x0fu)) {
-                        fail("lane_write_collapse_tag_di_mismatch");
-                    }
-                } else {
-                    if (tag < 0x4e20u ||
-                        di != static_cast<uint16_t>((tag - 0x4e20u) * 0x0bu)) {
-                        fail("lane_write_debris_tag_di_mismatch");
-                    }
-                }
-            }
-            bool haveAnyLaneWriteValueField = false;
-            for (bool haveField : haveInstrumentedLaneWriteValues) {
-                haveAnyLaneWriteValueField = haveAnyLaneWriteValueField || haveField;
-            }
-            if (haveAnyLaneWriteValueField &&
-                (!haveInstrumentedLaneWriteScratchPresent ||
-                 !instrumentedLaneWriteScratchPresent)) {
-                fail("lane_write_field_without_present");
-            }
-            if (haveInstrumentedLaneResultScratchPresent &&
-                instrumentedLaneResultScratchPresent) {
-                if (!observedLaneForwardResult && !observedLaneReverseResult) {
-                    fail("lane_result_scratch_without_lane_result_freeze");
-                }
-                if (!haveFreezeExpectedOldBytes ||
-                    freezeExpectedOldBytes != "268805") {
-                    fail("lane_result_expected_old_bytes_missing");
-                }
-                if (!haveInstrumentedLaneResultOffset) {
-                    fail("lane_result_offset_missing");
-                }
-                if (instrumentedLaneResultOffset != 0xf280u) {
-                    fail("lane_result_scratch_offset_mismatch");
-                }
-                if (!haveInstrumentedLaneResultKind) {
-                    fail("lane_result_kind_missing");
-                }
-                if (instrumentedLaneResultKind == "forward" &&
-                    !observedLaneForwardResult) {
-                    fail("lane_result_forward_kind_without_forward_freeze");
-                }
-                if (instrumentedLaneResultKind == "reverse" &&
-                    !observedLaneReverseResult) {
-                    fail("lane_result_reverse_kind_without_reverse_freeze");
-                }
-                for (size_t i = 0; i < haveInstrumentedLaneResultValues.size(); ++i) {
-                    if (!haveInstrumentedLaneResultValues[i]) {
-                        fail(std::string("lane_result_field_missing field=") +
-                             kLaneResultFieldNames[i]);
-                    }
-                }
-                uint16_t output = instrumentedLaneResultValues[0];
-                uint16_t es = instrumentedLaneResultValues[1];
-                uint16_t di = instrumentedLaneResultValues[2];
-                uint16_t argOffset = instrumentedLaneResultValues[3];
-                uint16_t argSegment = instrumentedLaneResultValues[4];
-                uint16_t resultLocal = instrumentedLaneResultValues[5];
-                uint16_t activeCount = instrumentedLaneResultValues[6];
-                uint16_t loopIndex = instrumentedLaneResultValues[7];
-                uint16_t targetBefore = instrumentedLaneResultValues[8];
-                if (output != resultLocal || (output & 0xff00u) != 0) {
-                    fail("lane_result_output_local_mismatch");
-                }
-                if ((targetBefore & 0xff00u) != 0) {
-                    fail("lane_result_target_before_width");
-                }
-                if (es != argSegment || di != argOffset) {
-                    fail("lane_result_far_pointer_mismatch");
-                }
-                if (loopIndex == 0 || activeCount == 0 || loopIndex > activeCount) {
-                    fail("lane_result_loop_bounds");
-                }
-            }
-            bool haveAnyLaneResultValueField = false;
-            for (bool haveField : haveInstrumentedLaneResultValues) {
-                haveAnyLaneResultValueField = haveAnyLaneResultValueField || haveField;
-            }
-            if (haveAnyLaneResultValueField &&
-                (!haveInstrumentedLaneResultScratchPresent ||
-                 !instrumentedLaneResultScratchPresent)) {
-                fail("lane_result_field_without_present");
-            }
-            if (haveRuntimeSeeded && runtimeSeeded) {
-                if (!haveRuntimeSeedKind) {
-                    fail("runtime_seed_kind_missing");
-                }
-                if (!haveRuntimeSeedDirection) {
-                    fail("runtime_seed_direction_missing");
-                }
-                if (!haveRuntimeSeedWord) {
-                    fail("runtime_seed_word_missing");
-                }
-                if (!haveRuntimeSeedPatchApplied || !runtimeSeedPatchApplied) {
-                    fail("runtime_seed_patch_not_applied");
-                }
-                if (haveInstrumentedLaneWriteKind &&
-                    instrumentedLaneWriteKind != runtimeSeedDirection) {
-                    fail("runtime_seed_direction_mismatch");
-                }
-            }
-
-            auto requireByte = [&](uint16_t address) -> uint8_t {
-                if (!present[address]) {
-                    fail("missing_byte address=" + bareHex4(address));
-                }
-                return memory[address];
-            };
-            auto byteList = [&](uint16_t address, int len) {
-                std::ostringstream oss;
-                for (int i = 0; i < len; ++i) {
-                    if (i > 0) oss << ',';
-                    oss << hexByte(requireByte(static_cast<uint16_t>(address + i)));
-                }
-                return oss.str();
-            };
-            auto requireLe16 = [&](uint16_t address) {
-                return static_cast<uint16_t>(
-                    requireByte(address) |
-                    (requireByte(static_cast<uint16_t>(address + 1)) << 8));
-            };
-            auto bytesPresent = [&](uint16_t address, size_t len) {
-                uint32_t end = static_cast<uint32_t>(address) + static_cast<uint32_t>(len);
-                if (end > present.size()) return false;
-                for (size_t i = 0; i < len; ++i) {
-                    if (!present[static_cast<uint16_t>(address + i)]) return false;
-                }
-                return true;
-            };
-            auto countedBase = [&](uint16_t base, size_t stride, uint16_t count,
-                                   size_t len, uint16_t& out) {
-                if (count == 0) return false;
-                uint32_t address = static_cast<uint32_t>(base) +
-                                   static_cast<uint32_t>(stride) * count;
-                if (address + len > 0x10000u) return false;
-                out = static_cast<uint16_t>(address);
-                return bytesPresent(out, len);
-            };
-
-            constexpr uint16_t kLookupBase = 0xc1e0;
-            constexpr uint16_t kDebrisRecordBase = 0x2093;
-            constexpr uint16_t kCollapseRecordBase = 0x6611;
-            bool haveDebrisCount = bytesPresent(0x207e, 2);
-            bool haveCollapseCount = bytesPresent(0x2080, 2);
-            uint16_t debrisQueueCount = haveDebrisCount ? requireLe16(0x207e) : 0;
-            uint16_t collapseQueueCount = haveCollapseCount ? requireLe16(0x2080) : 0;
-            uint16_t debrisCountBase = 0;
-            uint16_t collapseCountBase = 0;
-            bool haveDebrisCountBase = countedBase(kDebrisRecordBase, kDebrisStride,
-                                                   debrisQueueCount, kDebrisStride,
-                                                   debrisCountBase);
-            bool haveCollapseCountBase = countedBase(kCollapseRecordBase, kCollapseStride,
-                                                     collapseQueueCount, kCollapseStride,
-                                                     collapseCountBase);
-            if (!haveSelectedDebrisBase && haveDebrisCountBase) {
-                selectedDebrisBase = debrisCountBase;
-                haveSelectedDebrisBase = true;
-            }
-            if (!haveSelectedCollapseBase && haveCollapseCountBase) {
-                selectedCollapseBase = collapseCountBase;
-                haveSelectedCollapseBase = true;
-            }
-            if (!haveSelectedDebrisBase) selectedDebrisBase = kDebrisRecordBase;
-            if (!haveSelectedCollapseBase) selectedCollapseBase = kCollapseRecordBase;
-
-            std::string debris0 =
-                byteList(selectedDebrisBase, static_cast<int>(kDebrisStride));
-            std::string collapse0 =
-                byteList(selectedCollapseBase, static_cast<int>(kCollapseStride));
-            std::string effect0 = byteList(selectedEffectBase, 8);
-            uint8_t lookup0 = requireByte(kLookupBase);
-            uint16_t debrisTileIndex = requireLe16(selectedDebrisBase);
-            uint16_t debrisFlagged =
-                requireLe16(static_cast<uint16_t>(selectedDebrisBase + 2));
-            uint8_t debrisForward =
-                requireByte(static_cast<uint16_t>(selectedDebrisBase + 4));
-            uint8_t debrisReverse =
-                requireByte(static_cast<uint16_t>(selectedDebrisBase + 5));
-            uint8_t debrisLookup =
-                requireByte(static_cast<uint16_t>(selectedDebrisBase + 9));
-            uint16_t collapseStart = requireLe16(selectedCollapseBase);
-            uint16_t collapseEnd =
-                requireLe16(static_cast<uint16_t>(selectedCollapseBase + 2));
-            uint16_t collapseStoredWord =
-                requireLe16(static_cast<uint16_t>(selectedCollapseBase + 4));
-            uint16_t collapseWord =
-                static_cast<uint16_t>(collapseStoredWord & ~kDamagedWordBit);
-            uint16_t collapseFlagged = collapseStoredWord;
-            uint8_t collapseForward =
-                requireByte(static_cast<uint16_t>(selectedCollapseBase + 6));
-            uint8_t collapseReverse =
-                requireByte(static_cast<uint16_t>(selectedCollapseBase + 7));
-            uint8_t collapseLane8 =
-                requireByte(static_cast<uint16_t>(selectedCollapseBase + 8));
-            uint8_t collapseLane9 =
-                requireByte(static_cast<uint16_t>(selectedCollapseBase + 9));
-            uint16_t collapseMagnitude =
-                requireLe16(static_cast<uint16_t>(selectedCollapseBase + 0x0a));
-            uint8_t collapseAffectedBytes =
-                requireByte(static_cast<uint16_t>(selectedCollapseBase + 0x0e));
-            uint8_t collapseCount = static_cast<uint8_t>(collapseAffectedBytes / 2);
-            uint16_t effectX = requireLe16(selectedEffectBase);
-            uint16_t effectY = requireLe16(static_cast<uint16_t>(selectedEffectBase + 2));
-            uint8_t effectSprite =
-                requireByte(static_cast<uint16_t>(selectedEffectBase + 4));
-            uint8_t effectDetail =
-                requireByte(static_cast<uint16_t>(selectedEffectBase + 5));
-            uint8_t effectTimer =
-                requireByte(static_cast<uint16_t>(selectedEffectBase + 6));
-            uint8_t effectVariant =
-                requireByte(static_cast<uint16_t>(selectedEffectBase + 7));
-            bool haveLaneGlobals =
-                bytesPresent(kHighDebrisLaneUpdateFlag, 1) &&
-                bytesPresent(kHighDebrisLaneWordGlobal, 2) &&
-                bytesPresent(kHighDebrisLaneTargetOffsetGlobal, 2);
-            uint8_t laneUpdateFlag =
-                haveLaneGlobals ? requireByte(kHighDebrisLaneUpdateFlag) : 0;
-            uint16_t laneWordGlobal =
-                haveLaneGlobals ? requireLe16(kHighDebrisLaneWordGlobal) : 0;
-            uint16_t laneTargetOffsetGlobal =
-                haveLaneGlobals ? requireLe16(kHighDebrisLaneTargetOffsetGlobal) : 0;
-            bool haveEffectInputGlobals =
-                bytesPresent(kExplosionEffectForwardInputGlobal, 1) &&
-                bytesPresent(kExplosionEffectReverseInputGlobal, 1);
-            uint8_t effectForwardInputGlobal =
-                haveEffectInputGlobals
-                    ? requireByte(kExplosionEffectForwardInputGlobal)
-                    : 0;
-            uint8_t effectReverseInputGlobal =
-                haveEffectInputGlobals
-                    ? requireByte(kExplosionEffectReverseInputGlobal)
-                    : 0;
-
-            std::cout << "explosion_playback_oracle=ok fixture=" << fixture
-                      << " runtime_cs=" << hex4(runtimeCs)
-                      << " runtime_ds=" << hex4(runtimeDs)
-                      << " dispatcher_break=" << dispatcherBreaks
-                      << " damage_break=" << damageBreaks
-                      << " playback_breaks=" << playbackBreaks
-                      << " observed_freeze_count=" << observedFreezeBreaks
-                      << " observed_freeze_offset=" << hex4(firstObservedFreezeOffset)
-                      << " observed_high_zero_branch="
-                      << (observedHighZeroBranch ? 1 : 0)
-                      << " observed_high_word_gate="
-                      << (observedHighWordGate ? 1 : 0)
-                      << " observed_effect_forward_call="
-                      << (observedEffectForwardCall ? 1 : 0)
-                      << " observed_effect_reverse_call="
-                      << (observedEffectReverseCall ? 1 : 0)
-                      << " observed_effect_forward_return="
-                      << (observedEffectForwardReturn ? 1 : 0)
-                      << " observed_effect_reverse_return="
-                      << (observedEffectReverseReturn ? 1 : 0)
-                      << " observed_lane_forward_divide="
-                      << (observedLaneForwardDivide ? 1 : 0)
-                      << " observed_lane_reverse_divide="
-                      << (observedLaneReverseDivide ? 1 : 0)
-                      << " observed_lane_forward_write="
-                      << (observedLaneForwardWrite ? 1 : 0)
-                      << " observed_lane_reverse_write="
-                      << (observedLaneReverseWrite ? 1 : 0)
-                      << " observed_lane_collapse_write="
-                      << (observedLaneCollapseWrite ? 1 : 0)
-                      << " observed_lane_debris_write="
-                      << (observedLaneDebrisWrite ? 1 : 0)
-                      << " observed_lane_forward_result="
-                      << (observedLaneForwardResult ? 1 : 0)
-                      << " observed_lane_reverse_result="
-                      << (observedLaneReverseResult ? 1 : 0)
-                      << " bp4_local_present="
-                      << (instrumentedBp4LocalPresent ? 1 : 0)
-                      << (instrumentedBp4LocalPresent
-                              ? std::string(" bp4_local_cs_offset=") +
-                                    hex4(instrumentedBp4LocalOffset) +
-                                    " bp4_local_value=" +
-                                    hex4(instrumentedBp4LocalValue)
-                              : "")
-                      << " lane_div_scratch_present="
-                      << (instrumentedLaneDivScratchPresent ? 1 : 0)
-                      << (instrumentedLaneDivScratchPresent
-                              ? std::string(" lane_div_kind=") +
-                                    instrumentedLaneDivKind +
-                                    " lane_div_cs_offset=" +
-                                    hex4(instrumentedLaneDivOffset) +
-                                    " lane_div_ax=" +
-                                    hex4(instrumentedLaneDivValues[0]) +
-                                    " lane_div_dx=" +
-                                    hex4(instrumentedLaneDivValues[1]) +
-                                    " lane_div_cx=" +
-                                    hex4(instrumentedLaneDivValues[2]) +
-                                    " lane_div_bx=" +
-                                    hex4(instrumentedLaneDivValues[3]) +
-                                    " lane_div_active_count=" +
-                                    hex4(instrumentedLaneDivValues[4]) +
-                                    " lane_div_loop_index=" +
-                                    hex4(instrumentedLaneDivValues[5]) +
-                                    " lane_div_weight_local=" +
-                                    hex4(instrumentedLaneDivValues[6]) +
-                                    " lane_div_numerator_low=" +
-                                    hex4(instrumentedLaneDivValues[7]) +
-                                    " lane_div_numerator_high=" +
-                                    hex4(instrumentedLaneDivValues[8])
-                              : "")
-                      << " lane_write_scratch_present="
-                      << (instrumentedLaneWriteScratchPresent ? 1 : 0)
-                      << (instrumentedLaneWriteScratchPresent
-                              ? std::string(" lane_write_kind=") +
-                                    instrumentedLaneWriteKind +
-                                    " lane_write_target=" +
-                                    instrumentedLaneWriteTarget +
-                                    " lane_write_cs_offset=" +
-                                    hex4(instrumentedLaneWriteOffset) +
-                                    " lane_write_output=" +
-                                    hex4(instrumentedLaneWriteValues[0]) +
-                                    " lane_write_di=" +
-                                    hex4(instrumentedLaneWriteValues[1]) +
-                                    " lane_write_tag=" +
-                                    hex4(instrumentedLaneWriteValues[2]) +
-                                    " lane_write_active_count=" +
-                                    hex4(instrumentedLaneWriteValues[3]) +
-                                    " lane_write_loop_index=" +
-                                    hex4(instrumentedLaneWriteValues[4]) +
-                                    " lane_write_result_local=" +
-                                    hex4(instrumentedLaneWriteValues[5])
-                              : "")
-                      << " lane_result_scratch_present="
-                      << (instrumentedLaneResultScratchPresent ? 1 : 0)
-                      << (instrumentedLaneResultScratchPresent
-                              ? std::string(" lane_result_kind=") +
-                                    instrumentedLaneResultKind +
-                                    " lane_result_cs_offset=" +
-                                    hex4(instrumentedLaneResultOffset) +
-                                    " lane_result_output=" +
-                                    hex4(instrumentedLaneResultValues[0]) +
-                                    " lane_result_es=" +
-                                    hex4(instrumentedLaneResultValues[1]) +
-                                    " lane_result_di=" +
-                                    hex4(instrumentedLaneResultValues[2]) +
-                                    " lane_result_arg_offset=" +
-                                    hex4(instrumentedLaneResultValues[3]) +
-                                    " lane_result_arg_segment=" +
-                                    hex4(instrumentedLaneResultValues[4]) +
-                                    " lane_result_result_local=" +
-                                    hex4(instrumentedLaneResultValues[5]) +
-                                    " lane_result_active_count=" +
-                                    hex4(instrumentedLaneResultValues[6]) +
-                                    " lane_result_loop_index=" +
-                                    hex4(instrumentedLaneResultValues[7]) +
-                                    " lane_result_target_before=" +
-                                    hex4(instrumentedLaneResultValues[8])
-                              : "")
-                      << " freeze_expected_old_bytes_present="
-                      << (haveFreezeExpectedOldBytes ? 1 : 0)
-                      << (haveFreezeExpectedOldBytes
-                              ? std::string(" freeze_expected_old_bytes=") +
-                                    freezeExpectedOldBytes +
-                                    " freeze_old_bytes=" + freezeOldBytes
-                              : "")
-                      << " runtime_seeded=" << (runtimeSeeded ? 1 : 0)
-                      << (runtimeSeeded
-                              ? std::string(" runtime_seed_kind=") +
-                                    runtimeSeedKind +
-                                    " runtime_seed_direction=" +
-                                    runtimeSeedDirection +
-                                    " runtime_seed_word=" +
-                                    hex4(runtimeSeedWord) +
-                                    " runtime_seed_patch_applied=" +
-                                    std::to_string(runtimeSeedPatchApplied ? 1 : 0)
-                              : "")
-                      << " lane_globals_present=" << (haveLaneGlobals ? 1 : 0)
-                      << " lane_update_flag=" << hexBytePrefix(laneUpdateFlag)
-                      << " lane_word_global_value=" << hex4(laneWordGlobal)
-                      << " lane_target_offset_global_value="
-                      << hex4(laneTargetOffsetGlobal)
-                      << " effect_input_globals_present="
-                      << (haveEffectInputGlobals ? 1 : 0)
-                      << " effect_forward_input_global_value="
-                      << hexBytePrefix(effectForwardInputGlobal)
-                      << " effect_reverse_input_global_value="
-                      << hexBytePrefix(effectReverseInputGlobal)
-                      << " debris_count_present=" << (haveDebrisCount ? 1 : 0)
-                      << " debris_count=" << hex4(debrisQueueCount)
-                      << " debris_count_base=" << hex4(debrisCountBase)
-                      << " debris_base=" << hex4(selectedDebrisBase)
-                      << " debris_stride=" << kDebrisStride
-                      << " debris0=" << debris0
-                      << " debris0_tile_index=" << hex4(debrisTileIndex)
-                      << " debris0_flagged=" << hex4(debrisFlagged)
-                      << " debris0_forward=" << hexBytePrefix(debrisForward)
-                      << " debris0_reverse=" << hexBytePrefix(debrisReverse)
-                      << " debris0_lookup=" << hexBytePrefix(debrisLookup)
-                      << " collapse_count_present=" << (haveCollapseCount ? 1 : 0)
-                      << " collapse_count=" << hex4(collapseQueueCount)
-                      << " collapse_count_base=" << hex4(collapseCountBase)
-                      << " collapse_base=" << hex4(selectedCollapseBase)
-                      << " collapse_stride=" << kCollapseStride
-                      << " collapse0=" << collapse0
-                      << " collapse0_start=" << hex4(collapseStart)
-                      << " collapse0_end=" << hex4(collapseEnd)
-                      << " collapse0_word=" << hex4(collapseWord)
-                      << " collapse0_flagged=" << hex4(collapseFlagged)
-                      << " collapse0_forward=" << hexBytePrefix(collapseForward)
-                      << " collapse0_reverse=" << hexBytePrefix(collapseReverse)
-                      << " collapse0_lane8=" << hexBytePrefix(collapseLane8)
-                      << " collapse0_lane9=" << hexBytePrefix(collapseLane9)
-                      << " collapse0_magnitude=" << hex4(collapseMagnitude)
-                      << " collapse0_affected_bytes="
-                      << hexBytePrefix(collapseAffectedBytes)
-                      << " collapse0_count=" << hexBytePrefix(collapseCount)
-                      << " lookup_base=0xc1e0 lookup0=0x" << hexByte(lookup0)
-                      << (haveHighDebrisTargetOffset
-                              ? std::string(" high_debris_target_delta=") +
-                                    hex4(highDebrisTargetDelta) +
-                                    " high_debris_target_offset=" +
-                                    hex4(highDebrisTargetOffset) +
-                                    " high_debris_lookup_segment=" +
-                                    hex4(highDebrisLookupSegment) +
-                                    " high_debris_word_layer_offset=" +
-                                    hex4(highDebrisWordLayerOffset) +
-                                    " high_debris_word_layer_segment=" +
-                                    hex4(highDebrisWordLayerSegment) +
-                                    " high_debris_word_layer_address=" +
-                                    hex4(highDebrisWordLayerAddress) +
-                                    " high_debris_c204=" + hex4(highDebrisC204)
-                              : "")
-                      << (haveHighDebrisTargetByte
-                              ? std::string(" high_debris_target_byte=") +
-                                    hexBytePrefix(highDebrisTargetByte)
-                              : "")
-                      << (haveHighDebrisWordLayerValue
-                              ? std::string(" high_debris_word_layer_value=") +
-                                    hex4(highDebrisWordLayerValue)
-                              : "")
-                      << " effect_base=" << hex4(selectedEffectBase)
-                      << " effect0=" << effect0
-                      << " effect0_xy=" << hex4(effectX) << ',' << hex4(effectY)
-                      << " effect0_sprite=" << hexBytePrefix(effectSprite)
-                      << " effect0_detail=" << hexBytePrefix(effectDetail)
-                      << " effect0_timer=" << hexBytePrefix(effectTimer)
-                      << " effect0_variant=" << hexBytePrefix(effectVariant)
-                      << " temp_copy=" << (tempCopy ? 1 : 0)
-                      << " visual_claim=0\n";
-            if (expectError) {
-                std::cout << "explosion_playback_oracle=error fixture=" << fixture
-                          << " reason=expected_error_missing\n";
-                return 1;
-            }
-            return 0;
-        } catch (const std::exception& e) {
-            std::cout << e.what() << '\n';
-            return expectError ? 0 : 1;
-        }
     }
 
     void debugLaneWriteStaticModel() {
@@ -15898,24 +12188,7 @@ public:
         // (0 -> 1) as the final life is lost on the 1000:7ef8..7f2a path.
         int reachability = 0;
         if (!fixturePath.empty()) {
-            std::ifstream in(fixturePath);
-            if (!in) throw std::runtime_error("cannot open " + fixturePath);
-            std::map<std::string, std::string> kv;
-            std::string line;
-            while (std::getline(in, line)) {
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (line.empty() || line[0] == '#') continue;
-                auto eq = line.find('=');
-                if (eq == std::string::npos) continue;
-                kv[line.substr(0, eq)] = line.substr(eq + 1);
-            }
-            auto req = [&](const char* key) -> std::string {
-                auto it = kv.find(key);
-                if (it == kv.end()) {
-                    throw std::runtime_error(std::string("missing key ") + key);
-                }
-                return it->second;
-            };
+            const lezac::diagnostics::EvidenceFields req(fixturePath);
             if (req("ds79b9_fallback_original") != "level1" ||
                 req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
                 req("counter_offset") != "0x79b9" ||
@@ -18048,36 +14321,21 @@ public:
     // withdrawn: the sampler included inactive slots and the fixture omitted
     // their live bounds. debugDebrisImpacts(..., true) replays bounded stops.
     void debugDebrisShatterPlayback(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::pair<long, std::string>> rows;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("row ", 0) == 0) {
-                std::istringstream r(line.substr(4));
-                std::string field;
-                long frame = 0; std::string raw;
-                while (r >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    if (field.substr(0, eq) == "frame") frame = std::stol(field.substr(eq + 1));
-                    else if (field.substr(0, eq) == "raw") raw = field.substr(eq + 1);
-                }
-                rows.emplace_back(frame, raw);
-                continue;
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("row ")) return false;
+            std::istringstream r(line.substr(4));
+            std::string field;
+            long frame = 0; std::string raw;
+            while (r >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                if (field.substr(0, eq) == "frame") frame = std::stol(field.substr(eq + 1));
+                else if (field.substr(0, eq) == "raw") raw = field.substr(eq + 1);
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) throw std::runtime_error(std::string("missing key ") + key);
-            return it->second;
-        };
+            rows.emplace_back(frame, raw);
+            return true;
+        });
         if (req("debris_shatter_playback_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("rest_interpretation") != "withdrawn_unbounded_slot_scan" ||
@@ -18146,16 +14404,10 @@ public:
     }
 
     void debugNaturalForwardDebrisWriteback(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         struct Row { long frame; int record; std::string raw; };
         std::vector<Row> rows;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.find("row ") != std::string::npos) {
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (line.contains("row ")) {
                 std::istringstream r(line.substr(line.find("row ") + 4));
                 std::string field;
                 Row row{0, 0, ""};
@@ -18168,20 +14420,10 @@ public:
                     else if (k == "raw") row.raw = v;
                 }
                 rows.push_back(row);
-                continue;
+                return true;
             }
-            if (line.rfind("event ", 0) == 0) continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            return line.starts_with("event ");
+        });
         if (req("natural_forward_debris_writeback_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("debris_table_offset") != "0x2093" ||
@@ -19073,24 +15315,9 @@ public:
     }
 
     void debugActorContactLevel2Evidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#' || line.rfind("tick ", 0) == 0) continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [](const std::string& line) {
+            return line.starts_with("tick ");
+        });
         if (req("actor_contact_level2_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("actor_table_offset") != "0x1bae" ||
@@ -19182,46 +15409,29 @@ public:
     }
 
     void debugBehavior4MotionEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::array<long, 4>> ticks;  // frame, vx, vy, anim
         std::vector<uint32_t> seeds;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string field;
-                long frame = 0, vx = 0, vy = 0, anim = 0;
-                unsigned long rng = 0;
-                while (row >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    const std::string k = field.substr(0, eq);
-                    const std::string v = field.substr(eq + 1);
-                    if (k == "frame") frame = std::stol(v);
-                    else if (k == "vx") vx = std::stol(v);
-                    else if (k == "vy") vy = std::stol(v);
-                    else if (k == "anim") anim = std::stol(v, nullptr, 16);
-                    else if (k == "rng") rng = std::stoul(v, nullptr, 16);
-                }
-                ticks.push_back({frame, vx, vy, anim});
-                seeds.push_back(rng);
-                continue;
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string field;
+            long frame = 0, vx = 0, vy = 0, anim = 0;
+            unsigned long rng = 0;
+            while (row >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string k = field.substr(0, eq);
+                const std::string v = field.substr(eq + 1);
+                if (k == "frame") frame = std::stol(v);
+                else if (k == "vx") vx = std::stol(v);
+                else if (k == "vy") vy = std::stol(v);
+                else if (k == "anim") anim = std::stol(v, nullptr, 16);
+                else if (k == "rng") rng = std::stoul(v, nullptr, 16);
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            ticks.push_back({frame, vx, vy, anim});
+            seeds.push_back(rng);
+            return true;
+        });
         if (req("behavior4_motion_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("actor_table_offset") != "0x1bae" ||
@@ -20988,42 +17198,25 @@ public:
     void debugMonsterImpactSprites(const std::string& fixturePath) {
         // The right-facing half comes from the fixture; the left-facing half
         // is the already-committed monster_sprite_consumption capture.
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::pair<int, int>> fixtureTicks;  // frame, sprite index
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string field;
-                int frame = -1, index = -1;
-                while (row >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    const std::string key = field.substr(0, eq);
-                    const std::string value = field.substr(eq + 1);
-                    if (key == "frame") frame = std::stoi(value);
-                    if (key == "sprite_index" && value != "-") {
-                        index = std::stoi(value);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string field;
+            int frame = -1, index = -1;
+            while (row >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string key = field.substr(0, eq);
+                const std::string value = field.substr(eq + 1);
+                if (key == "frame") frame = std::stoi(value);
+                if (key == "sprite_index" && value != "-") {
+                    index = std::stoi(value);
                 }
-                fixtureTicks.emplace_back(frame, index);
-                continue;
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            fixtureTicks.emplace_back(frame, index);
+            return true;
+        });
         if (req("monster_impact_sprites_original") != "level1" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("facing") != "right") {
@@ -22041,8 +18234,6 @@ public:
     }
 
     void debugBehavior4LockstepEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct Behavior4Tick {
             int frame = 0;
             std::string phase;
@@ -22068,85 +18259,69 @@ public:
             uint32_t seed = 0;
             std::string raw;
         };
-        std::map<std::string, std::string> kv;
         std::vector<Behavior4Tick> ticks;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                Behavior4Tick tick;
-                row >> tick.frame;
-                std::set<std::string> seen;
-                std::string token;
-                while (row >> token) {
-                    const size_t equals = token.find('=');
-                    if (equals == std::string::npos) {
-                        throw std::runtime_error(
-                            "malformed behavior4 tick row: " + line);
-                    }
-                    const std::string key = token.substr(0, equals);
-                    const std::string value = token.substr(equals + 1);
-                    if (!seen.insert(key).second) {
-                        throw std::runtime_error("duplicate behavior4 tick key: " + key);
-                    }
-                    auto integer = [&]() {
-                        size_t end = 0;
-                        const int result = std::stoi(value, &end, 0);
-                        if (end != value.size()) {
-                            throw std::runtime_error("invalid behavior4 integer: " + key);
-                        }
-                        return result;
-                    };
-                    if (key == "phase") tick.phase = value;
-                    else if (key == "seeded") tick.seeded = integer();
-                    else if (key == "slot") tick.slot = integer();
-                    else if (key == "kind") tick.kind = integer();
-                    else if (key == "behavior") tick.behavior = integer();
-                    else if (key == "visual") tick.visual = integer();
-                    else if (key == "x") tick.x = integer();
-                    else if (key == "y") tick.y = integer();
-                    else if (key == "fx") tick.fx = integer();
-                    else if (key == "fy") tick.fy = integer();
-                    else if (key == "vx") tick.vx = integer();
-                    else if (key == "vy") tick.vy = integer();
-                    else if (key == "ai0") tick.ai0 = integer();
-                    else if (key == "ai1") tick.ai1 = integer();
-                    else if (key == "ai2") tick.ai2 = integer();
-                    else if (key == "hotspot_y") tick.hotspotY = integer();
-                    else if (key == "hp") tick.hp = integer();
-                    else if (key == "source") tick.source = integer();
-                    else if (key == "p1x") tick.p1x = integer();
-                    else if (key == "p1y") tick.p1y = integer();
-                    else if (key == "seed") {
-                        tick.seed = static_cast<uint32_t>(
-                            std::stoul(value, nullptr, 0));
-                    } else if (key == "raw") {
-                        tick.raw = value;
-                    } else {
-                        throw std::runtime_error(
-                            "unknown behavior4 tick key: " + key);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            Behavior4Tick tick;
+            row >> tick.frame;
+            std::set<std::string> seen;
+            std::string token;
+            while (row >> token) {
+                const size_t equals = token.find('=');
+                if (equals == std::string::npos) {
+                    throw std::runtime_error(
+                        "malformed behavior4 tick row: " + line);
                 }
-                if (seen.size() != 22) {
-                    throw std::runtime_error("missing behavior4 tick field");
+                const std::string key = token.substr(0, equals);
+                const std::string value = token.substr(equals + 1);
+                if (!seen.insert(key).second) {
+                    throw std::runtime_error("duplicate behavior4 tick key: " + key);
                 }
-                ticks.push_back(std::move(tick));
-                continue;
+                auto integer = [&]() {
+                    size_t end = 0;
+                    const int result = std::stoi(value, &end, 0);
+                    if (end != value.size()) {
+                        throw std::runtime_error("invalid behavior4 integer: " + key);
+                    }
+                    return result;
+                };
+                if (key == "phase") tick.phase = value;
+                else if (key == "seeded") tick.seeded = integer();
+                else if (key == "slot") tick.slot = integer();
+                else if (key == "kind") tick.kind = integer();
+                else if (key == "behavior") tick.behavior = integer();
+                else if (key == "visual") tick.visual = integer();
+                else if (key == "x") tick.x = integer();
+                else if (key == "y") tick.y = integer();
+                else if (key == "fx") tick.fx = integer();
+                else if (key == "fy") tick.fy = integer();
+                else if (key == "vx") tick.vx = integer();
+                else if (key == "vy") tick.vy = integer();
+                else if (key == "ai0") tick.ai0 = integer();
+                else if (key == "ai1") tick.ai1 = integer();
+                else if (key == "ai2") tick.ai2 = integer();
+                else if (key == "hotspot_y") tick.hotspotY = integer();
+                else if (key == "hp") tick.hp = integer();
+                else if (key == "source") tick.source = integer();
+                else if (key == "p1x") tick.p1x = integer();
+                else if (key == "p1y") tick.p1y = integer();
+                else if (key == "seed") {
+                    tick.seed = static_cast<uint32_t>(
+                        std::stoul(value, nullptr, 0));
+                } else if (key == "raw") {
+                    tick.raw = value;
+                } else {
+                    throw std::runtime_error(
+                        "unknown behavior4 tick key: " + key);
+                }
             }
-            const size_t equals = line.find('=');
-            if (equals != std::string::npos) {
-                kv[line.substr(0, equals)] = line.substr(equals + 1);
+            if (seen.size() != 22) {
+                throw std::runtime_error("missing behavior4 tick field");
             }
-        }
-        auto req = [&](const char* key) -> const std::string& {
-            auto found = kv.find(key);
-            if (found == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return found->second;
-        };
+            ticks.push_back(std::move(tick));
+            return true;
+        });
         if (req("behavior4_lockstep_original") != "level3" ||
             req("schema") != "lezac_original_behavior4_lockstep_v1" ||
             req("runtime_ds") != "0c8f" || req("temp_copy") != "1" ||
@@ -22387,8 +18562,6 @@ public:
     // regression on their own; stages 5-6 are what make this a real lockstep,
     // and each recovered rule was checked to actually fail them when undone.
     void debugBossLockstepEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct BossTick {
             int frame = 0;
             int x = 0;
@@ -22408,14 +18581,10 @@ public:
             int offX = 0;
             std::vector<int> phaseDy;
         };
-        std::map<std::string, std::string> kv;
         std::vector<BossTick> ticks;
         std::map<int, OrbitLink> orbits;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("orbit_link ", 0) == 0) {
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (line.starts_with("orbit_link ")) {
                 std::istringstream row(line.substr(11));
                 int index = 0;
                 row >> index;
@@ -22438,9 +18607,9 @@ public:
                         throw std::runtime_error("boss lockstep orbit rule is not exact: " + line);
                     }
                 }
-                continue;
+                return true;
             }
-            if (line.rfind("orbit_phase_dy ", 0) == 0) {
+            if (line.starts_with("orbit_phase_dy ")) {
                 std::istringstream row(line.substr(15));
                 int index = 0;
                 std::string series;
@@ -22452,9 +18621,9 @@ public:
                 while (std::getline(values, value, ',')) {
                     orbit.phaseDy.push_back(std::stoi(value));
                 }
-                continue;
+                return true;
             }
-            if (line.rfind("tick ", 0) == 0) {
+            if (line.starts_with("tick ")) {
                 std::istringstream row(line.substr(5));
                 std::string token;
                 BossTick tick;
@@ -22477,19 +18646,10 @@ public:
                     else throw std::runtime_error("unknown boss tick key: " + key);
                 }
                 ticks.push_back(tick);
-                continue;
+                return true;
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            return false;
+        });
         if (req("boss_lockstep_original") != "level7" || req("runtime_ds") != "0c8f" ||
             req("visual_claim") != "0" || req("head_behavior") != "6" ||
             req("gravity_clamp") != "none" ||
@@ -22790,8 +18950,6 @@ public:
     // fixture's energy_lag_ticks=1 sampler note, applied here to the FIXTURE
     // alignment, never to the port.
     void debugActorContactEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct MonSample {
             int slot = 0;
             int x = 0;
@@ -22811,65 +18969,50 @@ public:
             int hole = 0;
             std::vector<MonSample> mons;
         };
-        std::map<std::string, std::string> kv;
         std::vector<ContactTick> ticks;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string token;
-                ContactTick tick;
-                while (row >> token) {
-                    auto eq = token.find('=');
-                    if (eq == std::string::npos) {
-                        throw std::runtime_error("malformed contact tick row: " + line);
-                    }
-                    std::string key = token.substr(0, eq);
-                    std::string value = token.substr(eq + 1);
-                    if (key == "frame") tick.frame = std::stoi(value);
-                    else if (key == "seed")
-                        tick.seed = static_cast<uint32_t>(std::stoul(value, nullptr, 16));
-                    else if (key == "px") tick.px = std::stoi(value);
-                    else if (key == "py") tick.py = std::stoi(value);
-                    else if (key == "energy") tick.energy = std::stoi(value);
-                    else if (key == "lives") tick.lives = std::stoi(value);
-                    else if (key == "cd")
-                        tick.cd = static_cast<int>(std::stoul(value, nullptr, 16));
-                    else if (key == "bud") tick.bud = std::stoi(value);
-                    else if (key == "liv") tick.liv = std::stoi(value);
-                    else if (key == "hole") tick.hole = std::stoi(value);
-                    else if (key == "mons") {
-                        std::stringstream entries(value);
-                        std::string entry;
-                        while (std::getline(entries, entry, ',')) {
-                            MonSample sample;
-                            if (std::sscanf(entry.c_str(), "%d@%d:%d:%d", &sample.slot,
-                                            &sample.x, &sample.visualY,
-                                            &sample.frame) != 4) {
-                                throw std::runtime_error("malformed mons entry: " + entry);
-                            }
-                            tick.mons.push_back(sample);
-                        }
-                    } else {
-                        throw std::runtime_error("unknown contact tick key: " + key);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string token;
+            ContactTick tick;
+            while (row >> token) {
+                auto eq = token.find('=');
+                if (eq == std::string::npos) {
+                    throw std::runtime_error("malformed contact tick row: " + line);
                 }
-                ticks.push_back(tick);
-                continue;
+                std::string key = token.substr(0, eq);
+                std::string value = token.substr(eq + 1);
+                if (key == "frame") tick.frame = std::stoi(value);
+                else if (key == "seed")
+                    tick.seed = static_cast<uint32_t>(std::stoul(value, nullptr, 16));
+                else if (key == "px") tick.px = std::stoi(value);
+                else if (key == "py") tick.py = std::stoi(value);
+                else if (key == "energy") tick.energy = std::stoi(value);
+                else if (key == "lives") tick.lives = std::stoi(value);
+                else if (key == "cd")
+                    tick.cd = static_cast<int>(std::stoul(value, nullptr, 16));
+                else if (key == "bud") tick.bud = std::stoi(value);
+                else if (key == "liv") tick.liv = std::stoi(value);
+                else if (key == "hole") tick.hole = std::stoi(value);
+                else if (key == "mons") {
+                    std::stringstream entries(value);
+                    std::string entry;
+                    while (std::getline(entries, entry, ',')) {
+                        MonSample sample;
+                        if (std::sscanf(entry.c_str(), "%d@%d:%d:%d", &sample.slot,
+                                        &sample.x, &sample.visualY,
+                                        &sample.frame) != 4) {
+                            throw std::runtime_error("malformed mons entry: " + entry);
+                        }
+                        tick.mons.push_back(sample);
+                    }
+                } else {
+                    throw std::runtime_error("unknown contact tick key: " + key);
+                }
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            ticks.push_back(tick);
+            return true;
+        });
         if (req("actor_contact_original") != "level1" || req("runtime_ds") != "0c8f" ||
             req("visual_claim") != "0" || req("temp_copy") != "1" ||
             req("energy_lag_ticks") != "1" ||
@@ -24133,24 +20276,7 @@ public:
     // that DGROUP sprite-frame values are one-based over the SPR bank --
     // the -1 the port applies to every table-derived sprite range.
     void debugSpriteDescriptorEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath);
         if (req("sprite_descriptor_original") != "level1" ||
             req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
             req("descriptor_stride") != "4" || req("index_base") != "1" ||
@@ -27783,24 +23909,7 @@ public:
     }
 
     void debugRouteTimingEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath);
         if (req("route_timing_original") != "level1" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f") {
             throw std::runtime_error("route timing fixture header mismatch");
@@ -30385,25 +26494,271 @@ void initSdl() {
 
 };
 
+// Keep strict argument counts distinct from commands that accept trailing options.
+std::optional<int> dispatchCommand(App& app, std::string_view name, int argc, char** argv) {
+    using Action = void (App::*)();
+    using Path = void (App::*)(const std::string&);
+    using Pair = void (App::*)(const std::string&, const std::string&);
+    static constexpr Command<Action> actions[]{
+        {"--debug-actor-contact-static-model", &App::debugActorContactStaticModel},
+        {"--debug-actor-floor-friction-scan", &App::debugActorFloorFrictionScan},
+        {"--debug-actor-player-contact-signed-word", &App::debugActorPlayerContactSignedWord},
+        {"--debug-all-levels-render", &App::debugAllLevelsRender},
+        {"--debug-behavior4-static-model", &App::debugBehavior4StaticModel},
+        {"--debug-bomb-fuse", &App::debugBombFuse},
+        {"--debug-bomb-object-explosion-effects", &App::debugBombObjectExplosionEffects},
+        {"--debug-bomb-object-sound", &App::debugBombObjectSoundRouting},
+        {"--debug-bomb-place-sound", &App::debugBombPlaceSoundRouting},
+        {"--debug-bombs", &App::debugBombs},
+        {"--debug-bonus-reward-static-model", &App::debugBonusRewardStaticModel},
+        {"--debug-bonuses", &App::debugBonuses},
+        {"--debug-boss-head-decisions", &App::debugBossHeadDecisions},
+        {"--debug-buffered-menu-repeat", &App::debugBufferedMenuRepeat},
+        {"--debug-collision-pushout", &App::debugCollisionPushout},
+        {"--debug-core-resource-raw-roundtrip", &App::debugCoreResourceRawRoundtrip},
+        {"--debug-damage-queues", &App::debugDamageQueues},
+        {"--debug-debris-bounce-rng", &App::debugDebrisBounceRng},
+        {"--debug-debris-collapse-order", &App::debugDebrisCollapseOrder},
+        {"--debug-debris-motion-live", &App::debugDebrisMotionLive},
+        {"--debug-end-flow-frame-flow", &App::debugEndFlowFrameFlow},
+        {"--debug-end-flow-static-model", &App::debugEndFlowStaticModel},
+        {"--debug-explosions", &App::debugExplosions},
+        {"--debug-fixed", &App::debugFixed},
+        {"--debug-gran", &App::debugGran},
+        {"--debug-gran-boss-model", &App::debugGranBossModel},
+        {"--debug-gran-raw-roundtrip", &App::debugGranRawRoundtrip},
+        {"--debug-gran-static-consumer-model", &App::debugGranStaticConsumerModel},
+        {"--debug-hud-stats-live", &App::debugHudStatsLive},
+        {"--debug-input-fire-key-model", &App::debugInputFireKeyModel},
+        {"--debug-jolly-cloud-lifecycle", &App::debugJollyCloudLifecycle},
+        {"--debug-jolly-cloud-probe", &App::debugJollyCloudProbe},
+        {"--debug-lane-blend-arithmetic", &App::debugLaneBlendArithmetic},
+        {"--debug-lane-helper-model", &App::debugLaneHelperModel},
+        {"--debug-lane-write-static-model", &App::debugLaneWriteStaticModel},
+        {"--debug-lane-write-tag-model", &App::debugLaneWriteTagModel},
+        {"--debug-level-completion-denominator", &App::debugLevelCompletionDenominator},
+        {"--debug-level-raw-roundtrip", &App::debugLevelRawRoundtrip},
+        {"--debug-level1-frame-inspection", &App::debugLevel1FrameInspection},
+        {"--debug-levels", &App::debugLevels},
+        {"--debug-menu-frame-flow", &App::debugMenuFrameFlow},
+        {"--debug-monster-blast-damage", &App::debugMonsterBlastDamage},
+        {"--debug-monster-contact-damage-live", &App::debugMonsterContactDamageLive},
+        {"--debug-monster-death-sound", &App::debugMonsterDeathSoundRouting},
+        {"--debug-monster-motion-model", &App::debugMonsterMotionModel},
+        {"--debug-monster-slots", &App::debugMonsterSlots},
+        {"--debug-monster-sprite-table-model", &App::debugMonsterSpriteTableModel},
+        {"--debug-object-collision-jump-live", &App::debugObjectCollisionJumpLive},
+        {"--debug-original-asset-load", &App::debugOriginalAssetLoad},
+        {"--debug-original-damage-counters", &App::debugOriginalDamageCounters},
+        {"--debug-original-state2-animation-advance", &App::debugOriginalState2AnimationAdvance},
+        {"--debug-original-state2-animation-init", &App::debugOriginalState2AnimationInit},
+        {"--debug-original-state2-effect-placement", &App::debugOriginalState2EffectPlacement},
+        {"--debug-original-state2-return-model", &App::debugOriginalState2ReturnModel},
+        {"--debug-original-state2-visual-row-assets", &App::debugOriginalState2VisualRowAssets},
+        {"--debug-original-state2-visual-row-model", &App::debugOriginalState2VisualRowModel},
+        {"--debug-original-transient-animation-backup", &App::debugOriginalTransientAnimationBackup},
+        {"--debug-passable-objects", &App::debugPassableObjects},
+        {"--debug-player-damage-death-live", &App::debugPlayerDamageDeathLive},
+        {"--debug-player-damage-sound", &App::debugPlayerDamageSoundRouting},
+        {"--debug-player-state2-death-fields", &App::debugPlayerState2DeathFields},
+        {"--debug-port-completion-status", &App::debugPortCompletionStatus},
+        {"--debug-portal-cooldowns", &App::debugPortalCooldowns},
+        {"--debug-portal-down-key-banks", &App::debugPortalDownKeyBanks},
+        {"--debug-portal-sound", &App::debugPortalSoundRouting},
+        {"--debug-record-entry-static-model", &App::debugRecordEntryStaticModel},
+        {"--debug-record-name-entry-cursor", &App::debugRecordNameEntryCursor},
+        {"--debug-records-page-sound", &App::debugRecordsPageSoundRouting},
+        {"--debug-records-raw-roundtrip", &App::debugRecordsRawRoundtrip},
+        {"--debug-red-palette-lifecycle", &App::debugRedPaletteLifecycle},
+        {"--debug-remaining-sound-compat-hooks", &App::debugRemainingSoundCompatibilityHooks},
+        {"--debug-reward-pickup-phase", &App::debugRewardPickupPhase},
+        {"--debug-shipped-file-manifest", &App::debugShippedFileManifest},
+        {"--debug-son-raw-roundtrip", &App::debugSonRawRoundtrip},
+        {"--debug-son-step-fields", &App::debugSonStepFields},
+        {"--debug-son-tail-field-mutation", &App::debugSonTailFieldMutation},
+        {"--debug-sound-cursor-segments", &App::debugSoundCursorSegments},
+        {"--debug-sound-latch-static-model", &App::debugSoundLatchStaticModel},
+        {"--debug-sound-loader-static-model", &App::debugSoundLoaderStaticModel},
+        {"--debug-sound-priority-latch", &App::debugSoundPriorityLatch},
+        {"--debug-sound-render", &App::debugSoundRender},
+        {"--debug-sound-runtime-capture-queue", &App::debugSoundRuntimeCaptureQueue},
+        {"--debug-sound-selector-map", &App::debugSoundSelectorMap},
+        {"--debug-sound-tick-static-model", &App::debugSoundTickStaticModel},
+        {"--debug-sounds", &App::debugSounds},
+        {"--debug-spawners", &App::debugSpawners},
+        {"--debug-sprite-blit-contract", &App::debugSpriteBlitContract},
+        {"--debug-sprite-layout-static-model", &App::debugSpriteLayoutStaticModel},
+        {"--debug-sprite-raw-roundtrip", &App::debugSpriteRawRoundtrip},
+        {"--debug-sprite-transparency", &App::debugSpriteTransparency},
+        {"--debug-static-sound-contexts", &App::debugStaticSoundContexts},
+        {"--debug-static-sound-requests", &App::debugStaticSoundRequests},
+        {"--debug-static-sound-unresolved-contexts", &App::debugStaticSoundUnresolvedContexts},
+        {"--debug-transient-actor-limits", &App::debugTransientActorLimits},
+        {"--debug-trigger-accounting", &App::debugTriggerAccounting},
+        {"--debug-trigger-sound", &App::debugTriggerSoundRouting},
+        {"--debug-turbo-random", &App::debugTurboRandom},
+        {"--debug-turn-probe", &App::debugTurnProbe},
+        {"--debug-two-player-hud-panel", &App::debugTwoPlayerHudPanel},
+        {"--debug-walker-turn-points", &App::debugWalkerTurnPoints},
+        {"--debug-weapon-switch-sound", &App::debugWeaponSwitchSoundRouting},
+        {"--debug-word-layer", &App::debugWordLayer},
+        {"--smoke-controls", &App::smokeControls},
+        {"--validate", &App::validate},
+    };
+    static constexpr Command<Action> exactActions[]{
+        {"--debug-bomb-launch-word-scan", &App::debugBombLaunchWordScan},
+        {"--debug-bomb-writeback-order", &App::debugBombWritebackOrder},
+        {"--debug-hotdog-byte-health", &App::debugHotDogByteHealth},
+        {"--debug-hud-scratch-ownership", &App::debugHudScratchOwnership},
+        {"--debug-level-completion-gate", &App::debugLevelCompletionGate},
+        {"--debug-link-alias-ownership", &App::debugLinkAliasOwnership},
+        {"--debug-original-corpse-reward-animation-mode", &App::debugCorpseRewardAnimationMode},
+        {"--debug-player-health-ownership", &App::debugPlayerHealthOwnership},
+        {"--debug-player-record-ownership", &App::debugPlayerRecordOwnership},
+        {"--debug-player-visual-ownership", &App::debugPlayerVisualOwnership},
+        {"--debug-player-walk-bands", &App::debugPlayerWalkBands},
+        {"--debug-production-actor-lifecycle", &App::debugProductionActorLifecycle},
+    };
+    static constexpr Command<Path> paths[]{
+        {"--capture-death-frames", &App::captureDeathFrames},
+        {"--capture-level-frames", &App::captureLevelFrames},
+        {"--capture-state2-visual-row-game-preview", &App::captureState2VisualRowGamePreview},
+        {"--capture-state2-visual-row-preview", &App::captureState2VisualRowPreview},
+        {"--capture-two-player-frame", &App::captureTwoPlayerFrame},
+        {"--debug-active-fire-original", &App::debugActiveFireOriginal},
+        {"--debug-active-player-gravity-word-evidence", &App::debugActivePlayerGravityWordEvidence},
+        {"--debug-actor-contact-evidence", &App::debugActorContactEvidence},
+        {"--debug-actor-contact-level2-evidence", &App::debugActorContactLevel2Evidence},
+        {"--debug-ammo-hud-original", &App::debugAmmoHudOriginal},
+        {"--debug-autoplayer", &App::debugAutoplayer},
+        {"--debug-behavior4-lockstep-evidence", &App::debugBehavior4LockstepEvidence},
+        {"--debug-behavior4-motion-evidence", &App::debugBehavior4MotionEvidence},
+        {"--debug-boss-lockstep-evidence", &App::debugBossLockstepEvidence},
+        {"--debug-boss-runtime-evidence", &App::debugBossRuntimeEvidence},
+        {"--debug-debris-shatter-playback", &App::debugDebrisShatterPlayback},
+        {"--debug-dying-player-gravity-word-evidence", &App::debugDyingPlayerGravityWordEvidence},
+        {"--debug-end-flow-records", &App::debugEndFlowRecords},
+        {"--debug-flyer-contact-motion-evidence", &App::debugFlyerContactMotionEvidence},
+        {"--debug-frame-waiting-original", &App::debugFrameWaitingOriginal},
+        {"--debug-key-ownership-live", &App::debugKeyOwnershipLive},
+        {"--debug-monster-animation-original", &App::debugMonsterAnimationOriginal},
+        {"--debug-monster-impact-sprites", &App::debugMonsterImpactSprites},
+        {"--debug-monster-object-branch-original", &App::debugMonsterObjectBranchOriginal},
+        {"--debug-monster-sprite-consumption-evidence", &App::debugMonsterSpriteConsumptionEvidence},
+        {"--debug-monster-tile-damage", &App::debugMonsterTileDamage},
+        {"--debug-natural-forward-debris-writeback", &App::debugNaturalForwardDebrisWriteback},
+        {"--debug-player-start-original", &App::debugPlayerStartOriginal},
+        {"--debug-record-name-entry", &App::debugRecordNameEntry},
+        {"--debug-record-name-entry-repeat", &App::debugRecordNameEntryRepeat},
+        {"--debug-record-name-sound", &App::debugRecordNameSoundRouting},
+        {"--debug-record-save-failure", &App::debugRecordSaveFailure},
+        {"--debug-record-update", &App::debugRecordUpdate},
+        {"--debug-route-timing-evidence", &App::debugRouteTimingEvidence},
+        {"--debug-sound-hook-evidence", &App::debugSoundHookEvidence},
+        {"--debug-spawner-construction-storage", &App::debugSpawnerConstructionStorage},
+        {"--debug-sprite-descriptor-evidence", &App::debugSpriteDescriptorEvidence},
+        {"--debug-state2-prepass-original", &App::debugState2PrepassOriginal},
+        {"--debug-timed-actor-writeback", &App::debugTimedActorWriteback},
+        {"--debug-timed-gravity-word-evidence", &App::debugTimedGravityWordEvidence},
+        {"--debug-waiting-map-original", &App::debugWaitingPlacementOriginal},
+        {"--debug-walker-gravity-word-evidence", &App::debugWalkerGravityWordEvidence},
+        {"--debug-walker-ledge-original", &App::debugWalkerLedgeOriginal},
+        {"--export-background", &App::exportBackground},
+    };
+    static constexpr Command<Path> exactPaths[]{
+        {"--debug-abort-map-memory", &App::debugAbortMapMemory},
+        {"--debug-actor-steering-vectors", &App::debugActorSteeringVectors},
+        {"--debug-corpse-animation-original", &App::debugCorpseAnimationOriginal},
+        {"--debug-natural-bomb-visual-original", &App::debugNaturalBombVisualOriginal},
+        {"--debug-original-pickup-post-init", &App::debugOriginalPickupPostInit},
+    };
+    static constexpr Command<Path> optionalPaths[]{
+        {"--debug-boss-physical-ownership", &App::debugBossPhysicalOwnership},
+        {"--debug-gameplay-palette-presentation", &App::debugGameplayPalettePresentation},
+        {"--debug-level-intro", &App::debugLevelIntro},
+        {"--debug-level-outro", &App::debugLevelOutro},
+        {"--debug-player-state2-return-active", &App::debugPlayerState2ReturnActive},
+        {"--debug-reserve-life-lifecycle", &App::debugReserveLifeLifecycle},
+    };
+    static constexpr Command<Pair> pairs[]{
+        {"--capture-frame-sequence", &App::captureFrameSequence},
+        {"--debug-collapse-contacts-original", &App::debugCollapseContactsOriginal},
+        {"--debug-fatal-entry-original", &App::debugFatalEntryOriginal},
+        {"--debug-monster-object-seeder-original", &App::debugMonsterObjectSeederOriginal},
+        {"--debug-pattern-background-fill", &App::debugPatternBackgroundFill},
+        {"--debug-record-adjacent-memory", &App::debugRecordAdjacentMemory},
+        {"--export-sprites", &App::exportSprites},
+    };
+    static constexpr Command<Pair> optionalOutputs[]{
+        {"--debug-flame-lifecycle-original", &App::debugFlameLifecycleOriginal},
+        {"--debug-fracture-actor-original", &App::debugFractureActorOriginal},
+        {"--debug-key-ownership-original", &App::debugKeyOwnershipOriginal},
+        {"--debug-launch-marker-original", &App::debugLaunchMarkerOriginal},
+        {"--debug-monster-damage-original", &App::debugMonsterDamageOriginal},
+        {"--debug-pickup-landing-original", &App::debugPickupLandingOriginal},
+        {"--debug-red-palette-original", &App::debugRedPaletteOriginal},
+        {"--debug-render-boundary-original", &App::debugRenderBoundaryOriginal},
+        {"--debug-shared-actor-order-original", &App::debugSharedActorOrderOriginal},
+        {"--debug-shared-capacity-original", &App::debugSharedCapacityOriginal},
+        {"--debug-shipped-monster-profiles", &App::debugShippedMonsterProfiles},
+        {"--debug-visual-order-original", &App::debugVisualOrderOriginal},
+    };
+    static constexpr Command<App::BossReplay> bossModes[]{
+        {"--debug-boss-active-combat-original", App::BossReplay::ActiveCombat},
+        {"--debug-boss-continuous-original", App::BossReplay::Continuous},
+        {"--debug-boss-defeat-original", App::BossReplay::Defeat},
+        {"--debug-boss-extended-combat-original", App::BossReplay::ExtendedCombat},
+        {"--debug-boss-fire-reentry-original", App::BossReplay::FireReentry},
+        {"--debug-boss-impact-original", App::BossReplay::Impact},
+        {"--debug-boss-mass-original", App::BossReplay::Mass},
+        {"--debug-boss-reentry-original", App::BossReplay::Reentry},
+        {"--debug-boss-zero-reserve-original", App::BossReplay::ZeroReserve},
+    };
+
+    const auto invoke = [&](const auto& commands, auto... args) {
+        const auto method = lookup(commands, name);
+        if (method) std::invoke(*method, app, args...);
+        return method.has_value();
+    };
+    if (invoke(actions) || (argc == 2 && invoke(exactActions)) ||
+        invoke(optionalPaths, argc > 2 ? argv[2] : "")) return 0;
+    if (argc < 3) return std::nullopt;
+
+    const char* output = argc > 3 ? argv[3] : "";
+    if (invoke(paths, argv[2]) || (argc == 3 && invoke(exactPaths, argv[2])) ||
+        invoke(optionalOutputs, argv[2], output) ||
+        (argc > 3 && invoke(pairs, argv[2], argv[3]))) return 0;
+    if (const auto mode = lookup(bossModes, name)) {
+        app.debugBossContinuousOriginal(argv[2], output, *mode);
+        return 0;
+    }
+    return lezac::diagnostics::dispatchRuntimeOracle(name, argv[2], std::string_view(output) == "--expect-error");
+}
+
 }  // namespace
 
 int lezac::app::runApplication(int argc, char** argv) {
     try {
         App app;
-        if (argc > 1 && std::string_view(argv[1]) == "--replay-forward-debris") {
+        if (argc < 2) {
+            app.run();
+            return 0;
+        }
+        const std::string_view command = argv[1];
+        if (command == "--replay-forward-debris") {
             if (argc != 5 || std::string_view(argv[4]) != "--original-intro-wait")
                 throw std::runtime_error("usage: --replay-forward-debris ROUTE OUTPUT_DIR --original-intro-wait");
             app.debugLevel1Replay(argv[2], argv[3], true, false, false, 0, ReplayDetail::ForwardDebris);
             return 0;
         }
-        if (argc > 1 && std::string_view(argv[1]) == "--replay-explosion-scout") {
+        if (command == "--replay-explosion-scout") {
             if (argc != 6 || std::string_view(argv[5]) != "--original-intro-wait")
                 throw std::runtime_error("usage: --replay-explosion-scout ROUTE OUTPUT_DIR START_TICK --original-intro-wait");
             const auto first = lezac::diagnostics::level1::decimal(argv[4], 20000);
             app.debugLevel1Replay(argv[2], argv[3], true, false, false, first, ReplayDetail::ExplosionPlayback);
             return 0;
         }
-        if (argc > 1 && std::string_view(argv[1]) == "--replay-fragment-scout") {
+        if (command == "--replay-fragment-scout") {
             namespace trace = lezac::diagnostics::level1;
             if (argc != 5) throw std::runtime_error("usage: --replay-fragment-scout ROUTE OUTPUT_DIR START_TICK");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
@@ -30411,7 +26766,7 @@ int lezac::app::runApplication(int argc, char** argv) {
             app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign, true);
             return 0;
         }
-        if (argc > 1 && std::string_view(argv[1]) == "--replay-campaign-scout") {
+        if (command == "--replay-campaign-scout") {
             namespace trace = lezac::diagnostics::level1;
             const bool contacts = argc == 8 && std::string_view(argv[7]) == "--forward-debris";
             const bool damage = argc == 8 && std::string_view(argv[7]) == "--damage-storage";
@@ -30429,25 +26784,23 @@ int lezac::app::runApplication(int argc, char** argv) {
         }
         // Direct seeded records in historical diagnostics are not constructors.
         // The owned-storage scout and lifecycle regression do not use this adapter.
-        const bool ownedScout = argc > 1 && std::string(argv[1]) == "--replay-level1-owned-scout";
-        const bool hudScout = argc > 1 && std::string_view(argv[1]) == "--replay-level1-hud-scout";
-        if (argc > 1 && (std::string(argv[1]).rfind("--debug-", 0) == 0 ||
-            (std::string(argv[1]).rfind("--replay-", 0) == 0 && !ownedScout) ||
-            std::string(argv[1]) == "--capture-frame-sequence" || std::string(argv[1]) == "--smoke-controls"))
+        const bool ownedScout = command == "--replay-level1-owned-scout";
+        const bool hudScout = command == "--replay-level1-hud-scout";
+        if (command.starts_with("--debug-") || (command.starts_with("--replay-") && !ownedScout) ||
+            command == "--capture-frame-sequence" || command == "--smoke-controls")
             app.enableLegacyActorSeeds();
-        if (argc > 1 && (std::string(argv[1]) == "--replay-level1" ||
-                         std::string(argv[1]) == "--replay-level1-scout" || ownedScout || hudScout)) {
-            const bool scout = std::string(argv[1]) == "--replay-level1-scout" || ownedScout || hudScout;
+        const bool scout = command == "--replay-level1-scout" || ownedScout || hudScout;
+        if (command == "--replay-level1" || scout) {
             const char* usage = "usage: --replay-level1 ROUTE OUTPUT_DIR [--original-intro-wait [--result-reels] [--result-typing]]; --replay-level1-scout, --replay-level1-owned-scout and --replay-level1-hud-scout add START_TICK before the optional flags";
             const int firstFlag = scout ? 5 : 4;
             if (argc < firstFlag || argc > firstFlag + 3 ||
-                (argc > firstFlag && std::string(argv[firstFlag]) != "--original-intro-wait"))
+                (argc > firstFlag && std::string_view(argv[firstFlag]) != "--original-intro-wait"))
                 throw std::runtime_error(usage);
             const uint32_t scoutStartTick = scout ? lezac::diagnostics::level1::decimal(argv[4], 20000) : 0;
             if (scout && scoutStartTick == 0) throw std::runtime_error("level1 scout start must be positive");
             bool reels = false, typing = false;
             for (int i = firstFlag + 1; i < argc; ++i) {
-                const std::string flag = argv[i];
+                const std::string_view flag = argv[i];
                 if (flag == "--result-reels" && !reels) reels = true;
                 else if (flag == "--result-typing" && !typing) typing = true;
                 else throw std::runtime_error(usage);
@@ -30457,842 +26810,192 @@ int lezac::app::runApplication(int argc, char** argv) {
             app.debugLevel1Replay(argv[2], argv[3], argc > firstFlag, reels, typing, scoutStartTick, detail);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--validate") {
-            app.validate();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-record-update") {
-            app.debugRecordUpdate(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-records-raw-roundtrip") {
-            app.debugRecordsRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-record-entry-static-model") {
-            app.debugRecordEntryStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-core-resource-raw-roundtrip") {
-            app.debugCoreResourceRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-shipped-file-manifest") {
-            app.debugShippedFileManifest();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-port-completion-status") {
-            app.debugPortCompletionStatus();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-asset-load") {
-            app.debugOriginalAssetLoad();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-record-name-entry") {
-            app.debugRecordNameEntry(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-record-name-entry-cursor") {
-            app.debugRecordNameEntryCursor();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-record-name-entry-repeat") {
-            app.debugRecordNameEntryRepeat(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-record-save-failure") {
-            app.debugRecordSaveFailure(argv[2]);
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-record-adjacent-memory") {
-            app.debugRecordAdjacentMemory(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-pattern-background-fill") {
-            app.debugPatternBackgroundFill(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-end-flow-records") {
-            app.debugEndFlowRecords(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-end-flow-frame-flow") {
-            app.debugEndFlowFrameFlow();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-end-flow-static-model") {
-            app.debugEndFlowStaticModel();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--export-background") {
-            app.exportBackground(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bombs") {
-            app.debugBombs();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-jolly-cloud-probe") {
-            app.debugJollyCloudProbe();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-jolly-cloud-lifecycle") {
-            app.debugJollyCloudLifecycle();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bonuses") {
-            app.debugBonuses();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-reward-pickup-phase") {
-            app.debugRewardPickupPhase();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bonus-reward-static-model") {
-            app.debugBonusRewardStaticModel();
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-multicell-seeder-original") {
+        if (const auto result = dispatchCommand(app, command, argc, argv)) return *result;
+        const char* path = argc > 2 ? argv[2] : "";
+        const char* output = argc > 3 ? argv[3] : "";
+        if (argc > 3 && command == "--debug-multicell-seeder-original") {
             app.debugSeederCapacityOriginal(argv[2], argv[3], true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-seeder-capacity-original") {
+        if (argc > 3 && command == "--debug-seeder-capacity-original") {
             app.debugSeederCapacityOriginal(argv[2], argv[3]);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-monster-object-seeder-original") {
-            app.debugMonsterObjectSeederOriginal(argv[2], argv[3]);
+        if (command == "--debug-clocked-sound") {
+            app.debugClockedSound(path);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-object-branch-original") {
-            app.debugMonsterObjectBranchOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-fatal-entry-original") {
-            app.debugFatalEntryOriginal(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-spawner-construction-storage") {
-            app.debugSpawnerConstructionStorage(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-shipped-monster-profiles") {
-            app.debugShippedMonsterProfiles(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-sprite-table-model") {
-            app.debugMonsterSpriteTableModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-fixed") {
-            app.debugFixed();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sounds") {
-            app.debugSounds();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-render") {
-            app.debugSoundRender();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-cursor-segments") {
-            app.debugSoundCursorSegments();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-son-raw-roundtrip") {
-            app.debugSonRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-loader-static-model") {
-            app.debugSoundLoaderStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-son-step-fields") {
-            app.debugSonStepFields();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-son-tail-field-mutation") {
-            app.debugSonTailFieldMutation();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-tick-static-model") {
-            app.debugSoundTickStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-latch-static-model") {
-            app.debugSoundLatchStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-gran-raw-roundtrip") {
-            app.debugGranRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 &&
-            std::string(argv[1]) == "--debug-gran-static-consumer-model") {
-            app.debugGranStaticConsumerModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-gran-boss-model") {
-            app.debugGranBossModel();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-runtime-evidence") {
-            app.debugBossRuntimeEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-turbo-random") {
-            app.debugTurboRandom();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-boss-head-decisions") {
-            app.debugBossHeadDecisions();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-priority-latch") {
-            app.debugSoundPriorityLatch();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-clocked-sound") {
-            app.debugClockedSound(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-clocked-sound-no-device") {
+        if (command == "--debug-clocked-sound-no-device") {
             app.debugClockedSound("", false);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-clocked-sound-live") {
-            const std::string state = argv[2];
+        if (argc > 2 && command == "--debug-clocked-sound-live") {
+            const std::string_view state = argv[2];
             if (state != "menu" && state != "pause")
                 throw std::runtime_error("clocked sound live state must be menu or pause");
-            if (argc > 5 || (argc == 5 && std::string(argv[4]) != "--stall-at-deadline"))
+            if (argc > 5 || (argc == 5 && std::string_view(argv[4]) != "--stall-at-deadline"))
                 throw std::runtime_error("usage: --debug-clocked-sound-live menu|pause [OUTPUT_DIR [--stall-at-deadline]]");
-            app.debugClockedSoundLive(state == "pause", argc > 3 ? argv[3] : "", argc == 5);
+            app.debugClockedSoundLive(state == "pause", output, argc == 5);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-selector-map") {
-            app.debugSoundSelectorMap();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-static-sound-requests") {
-            app.debugStaticSoundRequests();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-input-fire-key-model") {
-            app.debugInputFireKeyModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-static-sound-contexts") {
-            app.debugStaticSoundContexts();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-static-sound-unresolved-contexts") {
-            app.debugStaticSoundUnresolvedContexts();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sound-runtime-capture-queue") {
-            app.debugSoundRuntimeCaptureQueue();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-remaining-sound-compat-hooks") {
-            app.debugRemainingSoundCompatibilityHooks();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-record-name-sound") {
-            app.debugRecordNameSoundRouting(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-records-page-sound") {
-            app.debugRecordsPageSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-weapon-switch-sound") {
-            app.debugWeaponSwitchSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bomb-place-sound") {
-            app.debugBombPlaceSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-death-sound") {
-            app.debugMonsterDeathSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bomb-object-sound") {
-            app.debugBombObjectSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-player-damage-sound") {
-            app.debugPlayerDamageSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-damage-counters") {
-            app.debugOriginalDamageCounters();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-player-state2-death-fields") {
-            app.debugPlayerState2DeathFields();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-return-model") {
-            app.debugOriginalState2ReturnModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-boss-physical-ownership") {
-            app.debugBossPhysicalOwnership(argc>2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-timed-motion-original") {
+        if (command == "--debug-timed-motion-original") {
             if (argc != 3 && !(argc == 4 && std::string_view(argv[3]) == "--hex"))
                 throw std::runtime_error("Expected timed motion fixture and optional --hex");
             app.debugTimedMotionOriginal(argv[2], argc == 4);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-nonplayer-motion-original") {
-            if (argc!=3) throw std::runtime_error("Missing nonplayer motion fixture");
+        if (command == "--debug-nonplayer-motion-original") {
+            if (argc != 3) throw std::runtime_error("Missing nonplayer motion fixture");
             app.debugNonplayerMotionOriginal(argv[2]);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-reserve-life-lifecycle") {
-            app.debugReserveLifeLifecycle(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-animation-init") {
-            app.debugOriginalState2AnimationInit();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-animation-advance") {
-            app.debugOriginalState2AnimationAdvance();
-            return 0;
-        }
-        if (argc == 4 && std::string(argv[1]) == "--debug-transient-storage-original") {
+        if (argc == 4 && command == "--debug-transient-storage-original") {
             app.debugTransientStorageOriginal(argv[2], argv[3]);
             return 0;
         }
-        if (argc == 4 && std::string(argv[1]) == "--debug-marker-storage-original") {
+        if (argc == 4 && command == "--debug-marker-storage-original") {
             app.debugMarkerStorageOriginal(argv[2], argv[3]);
             return 0;
         }
-        if (argc == 4 && std::string(argv[1]) == "--debug-corpse-storage-original") {
+        if (argc == 4 && command == "--debug-corpse-storage-original") {
             app.debugCorpseStorageOriginal(argv[2], argv[3]);
             return 0;
         }
-        if (argc == 4 && std::string(argv[1]) == "--debug-reward-storage-original") {
+        if (argc == 4 && command == "--debug-reward-storage-original") {
             app.debugRewardStorageOriginal(argv[2], argv[3]);
             return 0;
         }
-        if (argc == 2 && std::string(argv[1]) == "--debug-player-record-ownership") {
-            app.debugPlayerRecordOwnership();
+        if ((argc == 2 || argc == 3) && command == "--debug-player-pickup-window") {
+            app.debugPlayerPickupWindow(path);
             return 0;
         }
-        if (argc == 2 && std::string(argv[1]) == "--debug-player-walk-bands") {
-            app.debugPlayerWalkBands();
+        if ((argc == 2 || argc == 3) && command == "--debug-player-terrain-scratch") {
+            app.debugPlayerTerrainScratch(path);
             return 0;
         }
-        if (argc == 2 && std::string(argv[1]) == "--debug-hud-scratch-ownership") {
-            app.debugHudScratchOwnership();
+        if (argc > 2 && command == "--debug-bomb-fuse-original") {
+            app.debugBombFuseOriginal(argv[2], output);
             return 0;
         }
-        if (argc == 2 && std::string(argv[1]) == "--debug-link-alias-ownership") {
-            app.debugLinkAliasOwnership();
+        if (argc > 2 && command == "--debug-player-walk-original") {
+            app.debugPlayerWalkOriginal(argv[2], output);
             return 0;
         }
-        if ((argc == 2 || argc == 3) && std::string(argv[1]) == "--debug-player-pickup-window") {
-            app.debugPlayerPickupWindow(argc == 3 ? std::filesystem::path(argv[2]) : std::filesystem::path{});
+        if (argc > 2 && command == "--debug-player-animation-original") {
+            app.debugPlayerWalkOriginal(argv[2], output, App::PlayerReplayKind::Animation);
             return 0;
         }
-        if ((argc == 2 || argc == 3) && std::string(argv[1]) == "--debug-player-terrain-scratch") {
-            app.debugPlayerTerrainScratch(argc == 3 ? std::filesystem::path(argv[2]) : std::filesystem::path{});
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-player-health-ownership") {
-            app.debugPlayerHealthOwnership();
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-hotdog-byte-health") {
-            app.debugHotDogByteHealth();
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-player-visual-ownership") {
-            app.debugPlayerVisualOwnership();
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-bomb-writeback-order") {
-            app.debugBombWritebackOrder();
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-production-actor-lifecycle") {
-            app.debugProductionActorLifecycle();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-transient-animation-backup") {
-            app.debugOriginalTransientAnimationBackup();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-visual-row-model") {
-            app.debugOriginalState2VisualRowModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-visual-row-assets") {
-            app.debugOriginalState2VisualRowAssets();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--capture-state2-visual-row-preview") {
-            app.captureState2VisualRowPreview(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--capture-state2-visual-row-game-preview") {
-            app.captureState2VisualRowGamePreview(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-state2-runtime-frame-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugState2RuntimeFrameOracle(argv[2], expectError);
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-visual-table-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugVisualTableOracle(argv[2], expectError);
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-behavior4-runtime-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugBehavior4RuntimeOracle(argv[2], expectError);
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-behavior4-static-model") {
-            app.debugBehavior4StaticModel();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-actor-update-runtime-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugActorUpdateRuntimeOracle(argv[2], expectError);
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-contact-scanner-runtime-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugContactScannerRuntimeOracle(argv[2], expectError);
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-sound-callsite-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugSoundCallsiteOracle(argv[2], expectError);
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-explosion-playback-oracle") {
-            bool expectError = argc > 3 && std::string(argv[3]) == "--expect-error";
-            return app.debugExplosionPlaybackOracle(argv[2], expectError);
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-lane-write-static-model") {
-            app.debugLaneWriteStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-lane-write-tag-model") {
-            app.debugLaneWriteTagModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-actor-contact-static-model") {
-            app.debugActorContactStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-actor-player-contact-signed-word") {
-            app.debugActorPlayerContactSignedWord();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-state2-effect-placement") {
-            app.debugOriginalState2EffectPlacement();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-player-state2-return-active") {
-            app.debugPlayerState2ReturnActive(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-gran") {
-            app.debugGran();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-levels") {
-            app.debugLevels();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-level-raw-roundtrip") {
-            app.debugLevelRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-level-completion-denominator") {
-            app.debugLevelCompletionDenominator();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sprite-transparency") {
-            app.debugSpriteTransparency();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sprite-raw-roundtrip") {
-            app.debugSpriteRawRoundtrip();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sprite-layout-static-model") {
-            app.debugSpriteLayoutStaticModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-sprite-blit-contract") {
-            app.debugSpriteBlitContract();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-word-layer") {
-            app.debugWordLayer();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-turn-probe") {
-            app.debugTurnProbe();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-walker-turn-points") {
-            app.debugWalkerTurnPoints();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-spawners") {
-            app.debugSpawners();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-explosions") {
-            app.debugExplosions();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-damage-queues") {
-            app.debugDamageQueues();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-lane-helper-model") {
-            app.debugLaneHelperModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-lane-blend-arithmetic") {
-            app.debugLaneBlendArithmetic();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-slots") {
-            app.debugMonsterSlots();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-motion-model") {
-            app.debugMonsterMotionModel();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-blast-damage") {
-            app.debugMonsterBlastDamage();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bomb-fuse") {
-            app.debugBombFuse();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-bomb-fuse-original") {
-            app.debugBombFuseOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-player-walk-original") {
-            app.debugPlayerWalkOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-player-animation-original") {
-            app.debugPlayerWalkOriginal(argv[2], argc > 3 ? argv[3] : "", App::PlayerReplayKind::Animation);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-player-posture-original") {
-            app.debugPlayerWalkOriginal(argv[2], argc > 3 ? argv[3] : "", App::PlayerReplayKind::Posture,
+        if (argc > 2 && command == "--debug-player-posture-original") {
+            app.debugPlayerWalkOriginal(argv[2], output, App::PlayerReplayKind::Posture,
                                        argc > 4 ? argv[4] : "");
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-pickup-transients-original") {
-            app.debugPlayerWalkOriginal(argv[2], argc > 3 ? argv[3] : "", App::PlayerReplayKind::Transients);
+        if (argc > 2 && command == "--debug-pickup-transients-original") {
+            app.debugPlayerWalkOriginal(argv[2], output, App::PlayerReplayKind::Transients);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-fracture-actor-original") {
-            app.debugFractureActorOriginal(argv[2], argc > 3 ? argv[3] : "");
+        if (argc > 2 && command == "--debug-death-transients-original") {
+            app.debugDeathTransientsOriginal(argv[2], output);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-death-transients-original") {
-            app.debugDeathTransientsOriginal(argv[2], argc > 3 ? argv[3] : "");
+        if (argc > 2 && command == "--debug-reward-lifecycle-original") {
+            app.debugDeathTransientsOriginal(argv[2], output, App::DeathReplayKind::Rewards);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-reward-lifecycle-original") {
-            app.debugDeathTransientsOriginal(argv[2], argc > 3 ? argv[3] : "", App::DeathReplayKind::Rewards);
+        if (argc > 2 && command == "--debug-corpse-lifecycle-original") {
+            app.debugDeathTransientsOriginal(argv[2], output, App::DeathReplayKind::Corpses);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-corpse-lifecycle-original") {
-            app.debugDeathTransientsOriginal(argv[2], argc > 3 ? argv[3] : "", App::DeathReplayKind::Corpses);
+        if (argc > 2 && command == "--debug-bomb-motion-original") {
+            app.debugBombFuseOriginal(argv[2], output, true);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-damage-original") {
-            app.debugMonsterDamageOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-flame-lifecycle-original") {
-            app.debugFlameLifecycleOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc == 3 && std::string(argv[1]) == "--debug-original-pickup-post-init") {
-            app.debugOriginalPickupPostInit(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-transient-actor-limits") {
-            app.debugTransientActorLimits();
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-original-corpse-reward-animation-mode") {
-            app.debugCorpseRewardAnimationMode();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-pickup-landing-original") {
-            app.debugPickupLandingOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-walker-ledge-original") {
-            app.debugWalkerLedgeOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-player-start-original") {
-            app.debugPlayerStartOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-animation-original") {
-            app.debugMonsterAnimationOriginal(argv[2]);
-            return 0;
-        }
-        if (argc == 3 && std::string(argv[1]) == "--debug-corpse-animation-original") {
-            app.debugCorpseAnimationOriginal(argv[2]);
-            return 0;
-        }
-        if (argc == 3 && std::string(argv[1]) == "--debug-natural-bomb-visual-original") {
-            app.debugNaturalBombVisualOriginal(argv[2]);
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-bomb-launch-word-scan") {
-            app.debugBombLaunchWordScan();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-bomb-motion-original") {
-            app.debugBombFuseOriginal(argv[2], argc > 3 ? argv[3] : "", true);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-bomb-object-explosion-effects") {
-            app.debugBombObjectExplosionEffects();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-debris-shatter-playback") {
-            app.debugDebrisShatterPlayback(argv[2]);
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-debris-update") {
+        if (argc > 3 && command == "--debug-original-debris-update") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3]);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-update") {
+        if (argc > 3 && command == "--debug-original-collapse-update") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3], true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-retirement") {
+        if (argc > 3 && command == "--debug-original-collapse-retirement") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3], true, false, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-fracture-retirement") {
+        if (argc > 3 && command == "--debug-original-fracture-retirement") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3], true, false, false, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-debris-contact-pools") {
+        if (argc > 3 && command == "--debug-original-debris-contact-pools") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3], true, false, false, true, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-damage-lane-history") {
+        if (argc > 3 && command == "--debug-original-damage-lane-history") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3],
                 true, false, false, true, true, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-lane-history") {
+        if (argc > 3 && command == "--debug-original-collapse-lane-history") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3],
                 true, false, false, true, false, true, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-continuous") {
+        if (argc > 3 && command == "--debug-original-collapse-continuous") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3],
                 true, false, false, true, false, true, true, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-physics-dispatch") {
+        if (argc > 3 && command == "--debug-original-physics-dispatch") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3],
                 true, false, false, true, false, true, true, false, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-map") {
+        if (argc > 3 && command == "--debug-original-collapse-map") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3],
                 true, false, false, true, false, true, true, false, true, true);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--debug-original-collapse-actors") {
+        if (argc > 3 && command == "--debug-original-collapse-actors") {
             app.debugOriginalDebrisUpdate(argv[2], argv[3], true, true);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-natural-forward-debris-writeback") {
-            app.debugNaturalForwardDebrisWriteback(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-actor-contact-level2-evidence") {
-            app.debugActorContactLevel2Evidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-flyer-contact-motion-evidence") {
-            app.debugFlyerContactMotionEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-coordinate-writeback") {
+        if (argc > 2 && command == "--debug-monster-coordinate-writeback") {
             app.debugMonsterCoordinateWriteback(argv[2]);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-coordinate-word-wrap") {
+        if (argc > 2 && command == "--debug-monster-coordinate-word-wrap") {
             app.debugMonsterCoordinateWriteback(argv[2], true);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-tile-damage") {
-            app.debugMonsterTileDamage(argv[2]);
+        if (argc > 2 && command == "--debug-debris-impacts") {
+            app.debugDebrisImpacts(argv[2], output);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-walker-gravity-word-evidence") {
-            app.debugWalkerGravityWordEvidence(argv[2]);
+        if (argc > 2 && command == "--debug-debris-rest") {
+            app.debugDebrisImpacts(argv[2], output, true);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-timed-gravity-word-evidence") {
-            app.debugTimedGravityWordEvidence(argv[2]);
+        if (argc > 2 && command == "--debug-collapse-steps-original") {
+            app.debugDebrisImpacts(argv[2], output, false, true);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-actor-floor-friction-scan") {
-            app.debugActorFloorFrictionScan();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-timed-actor-writeback") {
-            app.debugTimedActorWriteback(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-active-player-gravity-word-evidence") {
-            app.debugActivePlayerGravityWordEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-dying-player-gravity-word-evidence") {
-            app.debugDyingPlayerGravityWordEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-behavior4-motion-evidence") {
-            app.debugBehavior4MotionEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-debris-collapse-order") {
-            app.debugDebrisCollapseOrder();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-debris-bounce-rng") {
-            app.debugDebrisBounceRng();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-debris-impacts") {
-            app.debugDebrisImpacts(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-debris-rest") {
-            app.debugDebrisImpacts(argv[2], argc > 3 ? argv[3] : "", true);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-collapse-steps-original") {
-            app.debugDebrisImpacts(argv[2], argc > 3 ? argv[3] : "", false, true);
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--debug-collapse-contacts-original") {
-            app.debugCollapseContactsOriginal(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-debris-motion-live") {
-            app.debugDebrisMotionLive();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-governed-rate") {
+        if (command == "--debug-governed-rate") {
             app.debugGovernedRate(argc > 2 ? std::stod(argv[2]) : 5.0);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-passable-objects") {
-            app.debugPassableObjects();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-trigger-accounting") {
-            app.debugTriggerAccounting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-trigger-sound") {
-            app.debugTriggerSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-portal-sound") {
-            app.debugPortalSoundRouting();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-portal-cooldowns") {
-            app.debugPortalCooldowns();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-collision-pushout") {
-            app.debugCollisionPushout();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-monster-impact-sprites") {
-            app.debugMonsterImpactSprites(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-bomb-kill-live") {
+        if (command == "--debug-monster-bomb-kill-live") {
             if (argc > 3 || (argc == 3 && std::string_view(argv[2]) != "--fallen-collector"))
                 throw std::runtime_error("invalid live monster reward option");
             app.debugMonsterBombKillLive(argc == 3);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-player-damage-death-live") {
-            app.debugPlayerDamageDeathLive();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-monster-contact-damage-live") {
-            app.debugMonsterContactDamageLive();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-object-collision-jump-live") {
-            app.debugObjectCollisionJumpLive();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-frame-waiting-original") {
-            app.debugFrameWaitingOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-ammo-hud-original") {
-            app.debugAmmoHudOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-hud-stats-live") {
-            app.debugHudStatsLive();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-level-intro") {
-            app.debugLevelIntro(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-all-levels-render") {
-            app.debugAllLevelsRender();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--capture-level-frames") {
-            app.captureLevelFrames(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--capture-menu-frame") {
-            bool italian = !(argc > 3 && std::string(argv[3]) == "english");
+        if (argc > 2 && command == "--capture-menu-frame") {
+            bool italian = !(argc > 3 && std::string_view(argv[3]) == "english");
             app.captureMenuFrame(argv[2], italian);
             return 0;
         }
-        if (argc == 3 && std::string(argv[1]) == "--debug-abort-map-memory") {
-            app.debugAbortMapMemory(argv[2]);
-            return 0;
-        }
-        if (((argc == 3 || argc == 5 || argc == 6) && std::string(argv[1]) == "--debug-startup-rng") ||
-            ((argc == 3 || argc == 5) && std::string(argv[1]) == "--debug-startup-map-memory")) {
+        if (((argc == 3 || argc == 5 || argc == 6) && command == "--debug-startup-rng") ||
+            ((argc == 3 || argc == 5) && command == "--debug-startup-map-memory")) {
             const uint16_t cx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[3], 65535)) : 0;
             const uint16_t dx = argc >= 5 ? static_cast<uint16_t>(lezac::diagnostics::level1::decimal(argv[4], 65535)) : 0;
             if (argc >= 5 && ((cx >> 8) >= 24 || (cx & 255) >= 60 || (dx >> 8) >= 60 || (dx & 255) >= 100))
@@ -31300,229 +27003,50 @@ int lezac::app::runApplication(int argc, char** argv) {
             std::optional<uint32_t> bootSeconds;
             if (argc == 6) bootSeconds = lezac::diagnostics::level1::decimal(argv[5], 86399);
             app.debugStartupRng(argv[2], cx, dx, argc == 3,
-                                std::string(argv[1]) == "--debug-startup-map-memory", bootSeconds);
+                                command == "--debug-startup-map-memory", bootSeconds);
             return 0;
         }
-        if (argc > 3 && std::string(argv[1]) == "--export-level-world") {
+        if (argc > 3 && command == "--export-level-world") {
             app.exportLevelWorld(std::stoi(argv[2]), argv[3]);
             return 0;
         }
-        if (argc > 6 && std::string(argv[1]) == "--debug-level-plane-rect") {
+        if (argc > 6 && command == "--debug-level-plane-rect") {
             app.debugLevelPlaneRect(std::stoi(argv[2]), std::stoi(argv[3]),
                                     std::stoi(argv[4]), std::stoi(argv[5]),
                                     std::stoi(argv[6]));
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--capture-two-player-frame") {
-            app.captureTwoPlayerFrame(argv[2]);
+        if (command == "--smoke-ui") {
+            app.smokeUi(argc > 2 ? std::stoi(argv[2]) : 3);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-level-outro") {
-            app.debugLevelOutro(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc == 2 && std::string(argv[1]) == "--debug-level-completion-gate") {
-            app.debugLevelCompletionGate();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--capture-death-frames") {
-            app.captureDeathFrames(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-route-timing-evidence") {
-            app.debugRouteTimingEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-sprite-descriptor-evidence") {
-            app.debugSpriteDescriptorEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 &&
-            std::string(argv[1]) ==
-                "--debug-monster-sprite-consumption-evidence") {
-            app.debugMonsterSpriteConsumptionEvidence(argv[2]);
-            return 0;
-        }
-        if (argc == 3 && std::string(argv[1]) == "--debug-actor-steering-vectors") {
-            app.debugActorSteeringVectors(argv[2]);
-            return 0;
-        }
-        if (argc > 2 &&
-            std::string(argv[1]) == "--debug-behavior4-lockstep-evidence") {
-            app.debugBehavior4LockstepEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-lockstep-evidence") {
-            app.debugBossLockstepEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-actor-contact-evidence") {
-            app.debugActorContactEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-sound-hook-evidence") {
-            app.debugSoundHookEvidence(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-two-player-hud-panel") {
-            app.debugTwoPlayerHudPanel();
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--export-sprites") {
-            app.exportSprites(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--smoke-ui") {
-            int frames = 3;
-            if (argc > 2) {
-                frames = std::stoi(argv[2]);
-            }
-            app.smokeUi(frames);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-render-boundary-original") {
-            app.debugRenderBoundaryOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-red-palette-original") {
-            app.debugRedPaletteOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-red-palette-lifecycle") {
-            app.debugRedPaletteLifecycle();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-gameplay-palette-presentation") {
-            app.debugGameplayPalettePresentation(argc > 2 ? argv[2] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-original-actor-constructor-velocity") {
+        if (command == "--debug-original-actor-constructor-velocity") {
             if (argc != 3)
                 throw std::runtime_error("usage: --debug-original-actor-constructor-velocity OUTPUT");
             app.debugOriginalActorConstructorVelocity(argv[2]);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-shared-capacity-original") {
-            app.debugSharedCapacityOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-shared-actor-order-original") {
-            app.debugSharedActorOrderOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-defeat-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::Defeat);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-active-combat-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::ActiveCombat);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-extended-combat-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::ExtendedCombat);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-impact-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::Impact);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-mass-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::Mass);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-key-ownership-original") {
-            app.debugKeyOwnershipOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-key-ownership-live") {
-            app.debugKeyOwnershipLive(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-portal-down-key-banks") {
-            app.debugPortalDownKeyBanks();
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-held-fire-live") {
+        if (argc > 2 && command == "--debug-held-fire-live") {
             app.debugHeldFireLive(argv[2]);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-buffered-menu-repeat") {
-            app.debugBufferedMenuRepeat();
+        if (argc > 2 && command == "--debug-menu-repeat-live") {
+            app.debugHeldFireLive(argv[2], argc > 3 && std::string_view(argv[3]) == "2" ? SDLK_2 : SDLK_1);
             return 0;
         }
-        if (argc > 2 && std::string(argv[1]) == "--debug-menu-repeat-live") {
-            app.debugHeldFireLive(argv[2], argc > 3 && std::string(argv[3]) == "2" ? SDLK_2 : SDLK_1);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-active-fire-original") {
-            app.debugActiveFireOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-state2-prepass-original") {
-            app.debugState2PrepassOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-waiting-map-original") {
-            app.debugWaitingPlacementOriginal(argv[2]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-reentry-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::Reentry);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-zero-reserve-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::ZeroReserve);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-fire-reentry-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "", App::BossReplay::FireReentry);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-boss-continuous-original") {
-            app.debugBossContinuousOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-launch-marker-original") {
-            app.debugLaunchMarkerOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-visual-order-original") {
-            app.debugVisualOrderOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-gameplay-live-ownership") {
+        if (command == "--debug-gameplay-live-ownership") {
             if (argc > 3) throw std::runtime_error("usage: --debug-gameplay-live-ownership [OUTPUT]");
-            app.debugGameplayLiveOwnership(argc > 2 ? argv[2] : "");
+            app.debugGameplayLiveOwnership(path);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-render-view-ownership") {
+        if (command == "--debug-render-view-ownership") {
             if (argc > 3) throw std::runtime_error("usage: --debug-render-view-ownership [OUTPUT]");
-            app.debugRenderViewOwnership(argc > 2 ? argv[2] : "");
+            app.debugRenderViewOwnership(path);
             return 0;
         }
-        if (argc > 1 && std::string(argv[1]) == "--debug-survivor-viewport-original") {
+        if (command == "--debug-survivor-viewport-original") {
             if (argc < 3 || argc > 4) throw std::runtime_error("usage: --debug-survivor-viewport-original FIXTURE [OUTPUT]");
-            app.debugSurvivorViewportOriginal(argv[2], argc > 3 ? argv[3] : "");
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-level1-frame-inspection") {
-            app.debugLevel1FrameInspection();
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--debug-menu-frame-flow") {
-            app.debugMenuFrameFlow();
-            return 0;
-        }
-        if (argc > 3 && std::string(argv[1]) == "--capture-frame-sequence") {
-            app.captureFrameSequence(argv[2], argv[3]);
-            return 0;
-        }
-        if (argc > 2 && std::string(argv[1]) == "--debug-autoplayer") {
-            app.debugAutoplayer(argv[2]);
-            return 0;
-        }
-        if (argc > 1 && std::string(argv[1]) == "--smoke-controls") {
-            app.smokeControls();
+            app.debugSurvivorViewportOriginal(argv[2], output);
             return 0;
         }
         app.run();

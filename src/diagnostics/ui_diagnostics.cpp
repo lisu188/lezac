@@ -1,8 +1,8 @@
 #include "diagnostics/ui_diagnostics.hpp"
 #include "diagnostics/hex.hpp"
+#include "diagnostics/original_image.hpp"
 #include "resources/io.hpp"
 #include "resources/json.hpp"
-#include "resources/binary.hpp"
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
@@ -145,15 +145,7 @@ void UiDiagnostics::debugRecordsRawRoundtrip(const ui::RecordStore& store) {
 }
 
 void UiDiagnostics::debugRecordEntryStaticModel() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for record entry scan");
-    }
+    const OriginalImage image("record entry scan");
     constexpr uint16_t kTemplate = 0x183c;
     constexpr uint16_t kRoutineStart = 0x1845;
     constexpr uint16_t kPromptSound = 0x1857;
@@ -166,65 +158,38 @@ void UiDiagnostics::debugRecordEntryStaticModel() {
     constexpr uint16_t kScoreWrite = 0x1ac0;
     constexpr uint16_t kRoutineRet = 0x1ad6;
 
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto countBytes = [&](const std::string& hex) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        int count = 0;
-        auto begin = exeBytes.begin() + static_cast<long>(imageBase + kRoutineStart);
-        auto end = exeBytes.begin() + static_cast<long>(imageBase + kRoutineRet + 1);
-        for (auto it = begin; it != end;) {
-            it = std::search(it, end, expected.begin(), expected.end());
-            if (it == end) break;
-            ++count;
-            ++it;
-        }
-        return count;
-    };
-
-    requireBytes(kTemplate, "08 3a 3a 3a 3a 3a 3a 3a 3a",
+    image.require(kTemplate, "08 3a 3a 3a 3a 3a 3a 3a 3a",
                  "record empty-name template");
-    requireBytes(kRoutineStart, "55 89 e5 b8 10 02 9a df 04 20 09",
+    image.require(kRoutineStart, "55 89 e5 b8 10 02 9a df 04 20 09",
                  "record entry prologue");
-    requireBytes(kPromptSound,
+    image.require(kPromptSound,
                  "c7 06 74 20 78 00 c6 06 9f 79 0b e8 f5 fd",
                  "record prompt sound request");
-    requireBytes(kBackspaceCheck, "80 3e 58 20 08",
+    image.require(kBackspaceCheck, "80 3e 58 20 08",
                  "record backspace key check");
-    requireBytes(kEnterCheck, "80 3e 58 20 0d 74 03 e9 3c ff",
+    image.require(kEnterCheck, "80 3e 58 20 0d 74 03 e9 3c ff",
                  "record enter key check");
-    requireBytes(kCommitSound,
+    image.require(kCommitSound,
                  "c7 06 74 20 08 00 c6 06 9f 79 0b e8 08 fc",
                  "record commit sound request");
-    requireBytes(kRecordShift,
+    image.require(kRecordShift,
                  "6b f8 0d 81 c7 f7 1a 1e 57 6b 3e 82 20 0d "
                  "81 c7 f7 1a 1e 57 6a 0d 9a 0e 09 20 09",
                  "record table shift copy");
-    requireBytes(kStoredRecordPointer, "6b f8 0d 81 c7 f7 1a",
+    image.require(kStoredRecordPointer, "6b f8 0d 81 c7 f7 1a",
                  "record stored pointer stride");
-    requireBytes(kNameCopy,
+    image.require(kNameCopy,
                  "8d 7e f0 16 57 c4 7e ec 81 c7 04 00 06 57 "
                  "6a 08 9a f4 09 20 09",
                  "record name copy");
-    requireBytes(kScoreWrite,
+    image.require(kScoreWrite,
                  "8b 46 08 8b 56 0a c4 7e ec 26 89 05 26 89 55 02",
                  "record score dword write");
-    requireBytes(kRoutineRet - 3, "c9 c2 08 00", "record entry return");
+    image.require(kRoutineRet - 3, "c9 c2 08 00", "record entry return");
 
-    int strideImulCount = countBytes("6b f8 0d");
-    int copy13Count = countBytes("6a 0d 9a 0e 09 20 09");
-    int copy8Count = countBytes("6a 08 9a f4 09 20 09");
+    int strideImulCount = image.count("6b f8 0d", kRoutineStart, kRoutineRet + 1);
+    int copy13Count = image.count("6a 0d 9a 0e 09 20 09", kRoutineStart, kRoutineRet + 1);
+    int copy8Count = image.count("6a 08 9a f4 09 20 09", kRoutineStart, kRoutineRet + 1);
     if (strideImulCount != 3 || copy13Count != 1 || copy8Count != 2) {
         throw std::runtime_error("record entry stride/copy model changed");
     }
@@ -250,82 +215,51 @@ void UiDiagnostics::debugRecordEntryStaticModel() {
 }
 
 void UiDiagnostics::debugEndFlowStaticModel() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for end-flow scan");
-    }
+    const OriginalImage image("end-flow scan");
 
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto nearTarget = [&](uint16_t offset, const std::string& label) {
-        size_t p = imageBase + offset;
-        if (p + 3 > exeBytes.size() || exeBytes[p] != 0xe8) {
-            throw std::runtime_error(label + " is not a near call");
-        }
-        int rel = static_cast<int>(le16(exeBytes, p + 1));
-        if (rel >= 0x8000) rel -= 0x10000;
-        return static_cast<uint16_t>(offset + 3 + rel);
-    };
-
-    requireBytes(0x1ae1, "09 67 61 6d 65 20 6f 76 65 72",
+    image.require(0x1ae1, "09 67 61 6d 65 20 6f 76 65 72",
                  "game-over string");
-    requireBytes(0x1aeb, "0d 65 63 63 65 6c 6c 65 6e 74 65 3e 3e 3e",
+    image.require(0x1aeb, "0d 65 63 63 65 6c 6c 65 6e 74 65 3e 3e 3e",
                  "completed-game title string");
-    requireBytes(0x1af9,
+    image.require(0x1af9,
                  "17 68 61 69 20 63 6f 6d 70 6c 65 74 61 74 6f "
                  "20 69 6c 20 67 69 6f 63 6f",
                  "completed-game body string");
-    requireBytes(kEndFlowDispatcherStart,
+    image.require(kEndFlowDispatcherStart,
                  "55 89 e5 b8 0c 03 9a df 04 20 09 81 ec 0c 03",
                  "end-flow dispatcher prologue");
-    requireBytes(0x1b63,
+    image.require(0x1b63,
                  "8a 46 04 3c 01 75 1e 6a 3c 6a 4d bf e1 1a",
                  "end-flow mode-1 branch");
-    requireBytes(0x1b88,
+    image.require(0x1b88,
                  "3c 02 75 3d 6a 3c 6a 37 bf eb 1a",
                  "end-flow mode-2 branch");
-    requireBytes(0x1bc4, "c6 06 8c 20 01", "completed-game flag write");
-    requireBytes(0x1bf8,
+    image.require(0x1bc4, "c6 06 8c 20 01", "completed-game flag write");
+    image.require(0x1bf8,
                  "c7 46 fc 01 00 eb 03 ff 46 fc 83 7e fc 01 75 13 "
                  "b8 5a 78 8c da a3 b6 78 89 16 b8 78 c6 06 58 "
                  "20 31 eb 11 b8 88 78 8c da a3 b6 78 89 16 b8 "
                  "78 c6 06 58 20 32",
                  "end-flow player score pointer setup");
-    requireBytes(0x1c4b,
+    image.require(0x1c4b,
                  "83 bb f2 fe 00 7f 0f 7d 03 e9 98 00 83 bb f0 "
                  "fe 00 77 03 e9 8e 00",
                  "end-flow nonpositive-score display skip");
-    requireBytes(0x1cf8, "9a 0f 03 4a 08 a2 58 20",
+    image.require(0x1cf8, "9a 0f 03 4a 08 a2 58 20",
                  "end-flow key wait");
-    requireBytes(0x1d00, "c7 46 fc 01 00 eb 03 ff 46 fc",
+    image.require(0x1d00, "c7 46 fc 01 00 eb 03 ff 46 fc",
                  "end-flow record loop");
-    requireBytes(0x1d18,
+    image.require(0x1d18,
                  "3b 16 54 1b 7f 08 7c 1b 3b 06 52 1b 72 15",
                  "end-flow seventh-record cutoff compare");
-    requireBytes(0x1d2c,
+    image.require(0x1d2c,
                  "ff b3 f2 fe ff b3 f0 fe ff 76 fc 55 e8 0a fb",
                  "end-flow record-entry call setup");
-    requireBytes(0x1d3b, "83 7e fc 02 75 c6 c9 c2 02 00",
+    image.require(0x1d3b, "83 7e fc 02 75 c6 c9 c2 02 00",
                  "end-flow record loop return");
-
-    uint16_t recordEntryTarget = nearTarget(0x1d38, "end-flow record-entry call");
-    if (recordEntryTarget != 0x1845) {
+    const auto recordEntryTarget = image.nearCall(0x1d38);
+    if (!recordEntryTarget) throw std::runtime_error("end-flow record-entry call is not a near call");
+    if (*recordEntryTarget != 0x1845) {
         throw std::runtime_error("end-flow record-entry target changed");
     }
 
@@ -341,7 +275,7 @@ void UiDiagnostics::debugEndFlowStaticModel() {
               << " key_latch=0x2058"
               << " record_cutoff=0x1b52/0x1b54"
               << " record_stride=13"
-              << " record_entry_call=" << hex4(recordEntryTarget)
+              << " record_entry_call=" << hex4(*recordEntryTarget)
               << " signed_cutoff=1 inclusive_cutoff=1 acknowledgement_before_records=1"
               << " player_order=1,2\n";
 }

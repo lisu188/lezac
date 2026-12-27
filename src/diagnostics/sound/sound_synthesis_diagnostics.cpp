@@ -1,5 +1,6 @@
 #include "diagnostics/sound/sound_diagnostics.hpp"
 #include "diagnostics/hex.hpp"
+#include "diagnostics/original_image.hpp"
 #include "resources/binary.hpp"
 #include "resources/io.hpp"
 #include <algorithm>
@@ -15,7 +16,6 @@ namespace lezac::diagnostics {
 using namespace sound;
 using resources::SoundEffectRecord;
 using resources::readFile;
-using resources::parseHexByteList;
 using resources::le16;
 
 void SoundDiagnostics::debugSounds() {
@@ -140,15 +140,7 @@ void SoundDiagnostics::debugSonRawRoundtrip() {
 }
 
 void SoundDiagnostics::debugSoundLoaderStaticModel() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound loader scan");
-    }
+    const OriginalImage image("sound loader scan");
     constexpr uint16_t kFilenameAnchor = 0x0625;
     constexpr uint16_t kLoaderStart = 0x0630;
     constexpr uint16_t kCountConstant = 0x0633;
@@ -159,54 +151,27 @@ void SoundDiagnostics::debugSoundLoaderStaticModel() {
     constexpr uint16_t kCloseFile = 0x0691;
     constexpr uint16_t kLoaderRet = 0x06aa;
 
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto countBytes = [&](const std::string& hex) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        int count = 0;
-        auto begin = exeBytes.begin() + static_cast<long>(imageBase + kLoaderStart);
-        auto end = exeBytes.begin() + static_cast<long>(imageBase + kLoaderRet);
-        for (auto it = begin; it != end;) {
-            it = std::search(it, end, expected.begin(), expected.end());
-            if (it == end) break;
-            ++count;
-            ++it;
-        }
-        return count;
-    };
-
-    requireBytes(kFilenameAnchor, "0a 70 72 6f 65 66 73 2e 73 6f 6e",
+    image.require(kFilenameAnchor, "0a 70 72 6f 65 66 73 2e 73 6f 6e",
                  "PROEFS.SON filename anchor");
-    requireBytes(kLoaderStart, "55 89 e5", "sound loader prologue");
-    requireBytes(kCountConstant, "b8 82 00", "sound loader count constant");
-    requireBytes(0x063b, "81 ec 82 00", "sound loader local buffer size");
-    requireBytes(kFilenameCopy, "bf 25 06 0e 57 9a ca 15 20 09",
+    image.require(kLoaderStart, "55 89 e5", "sound loader prologue");
+    image.require(kCountConstant, "b8 82 00", "sound loader count constant");
+    image.require(0x063b, "81 ec 82 00", "sound loader local buffer size");
+    image.require(kFilenameCopy, "bf 25 06 0e 57 9a ca 15 20 09",
                  "sound loader filename copy");
-    requireBytes(0x0653, "6a 01 9a f8 15 20 09", "sound loader open call");
-    requireBytes(kCountRead, "8d be 7e ff 16 57 6a 02 31 c0 50 50 9a e3 16 20 09",
+    image.require(0x0653, "6a 01 9a f8 15 20 09", "sound loader open call");
+    image.require(kCountRead, "8d be 7e ff 16 57 6a 02 31 c0 50 50 9a e3 16 20 09",
                  "sound loader count read");
-    requireBytes(kSoundBankRead, "c4 3e c0 79 06 57",
+    image.require(kSoundBankRead, "c4 3e c0 79 06 57",
                  "sound loader sound-bank pointer");
-    requireBytes(kCountTimesSix, "8b 86 7e ff d1 e0 8b f0 d1 e0 01 f0 50",
+    image.require(kCountTimesSix, "8b 86 7e ff d1 e0 8b f0 d1 e0 01 f0 50",
                  "sound loader count times six");
-    requireBytes(0x068c, "9a e3 16 20 09", "sound loader payload read");
-    requireBytes(kCloseFile, "8d 7e 80 16 57 9a 79 16 20 09",
+    image.require(0x068c, "9a e3 16 20 09", "sound loader payload read");
+    image.require(kCloseFile, "8d 7e 80 16 57 9a 79 16 20 09",
                  "sound loader close call");
-    requireBytes(0x069b, "9a a2 04 20 09 09 c0 74 05 6a 01 e8 fa f9 c9 c3",
+    image.require(0x069b, "9a a2 04 20 09 09 c0 74 05 6a 01 e8 fa f9 c9 c3",
                  "sound loader io result tail");
 
-    int readCalls = countBytes("9a e3 16 20 09");
+    const int readCalls = image.count("9a e3 16 20 09", kLoaderStart, kLoaderRet);
     if (readCalls != 2) {
         throw std::runtime_error("sound loader read-call count changed");
     }
@@ -361,15 +326,7 @@ void SoundDiagnostics::debugSonTailFieldMutation() {
 }
 
 void SoundDiagnostics::debugSoundTickStaticModel() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound tick scan");
-    }
+    const OriginalImage image("sound tick scan");
     constexpr uint16_t kTickStart = 0x0fbe;
     constexpr uint16_t kTickRet = 0x1088;
     constexpr uint16_t kDirectSweepBranch = 0x0fd9;
@@ -380,66 +337,35 @@ void SoundDiagnostics::debugSoundTickStaticModel() {
     constexpr uint16_t kGateByteRead = 0x105e;
     constexpr uint16_t kPeriodByteRead = 0x1068;
 
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto containsBytes = [&](const std::vector<uint8_t>& expected) {
-        auto begin = exeBytes.begin() + static_cast<long>(imageBase + kTickStart);
-        auto end = exeBytes.begin() + static_cast<long>(imageBase + kTickRet);
-        return std::search(begin, end, expected.begin(), expected.end()) != end;
-    };
-    auto countBytes = [&](const std::string& hex) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        int count = 0;
-        auto begin = exeBytes.begin() + static_cast<long>(imageBase + kTickStart);
-        auto end = exeBytes.begin() + static_cast<long>(imageBase + kTickRet);
-        for (auto it = begin; it != end;) {
-            it = std::search(it, end, expected.begin(), expected.end());
-            if (it == end) break;
-            ++count;
-            ++it;
-        }
-        return count;
-    };
-
-    requireBytes(kTickStart, "50 53 51 52 56 57 1e 06 c8 04 00 00",
+    image.require(kTickStart, "50 53 51 52 56 57 1e 06 c8 04 00 00",
                  "sound tick prologue");
-    requireBytes(kDirectSweepBranch,
+    image.require(kDirectSweepBranch,
                  "81 3e c0 78 60 ea 76 26 a1 c0 78 2d 42 ea 50",
                  "sound tick direct sweep branch");
-    requireBytes(kStepAdvance,
+    image.require(kStepAdvance,
                  "ff 06 c0 78 a1 c0 78 d1 e0 8b f0 d1 e0 01 f0",
                  "sound tick cursor stride");
-    requireBytes(kStepAddress, "c4 3e c0 79 03 f8 81 c7 fa ff",
+    image.require(kStepAddress, "c4 3e c0 79 03 f8 81 c7 fa ff",
                  "sound tick step address");
-    requireBytes(kStopCompare, "c4 7e fc 26 81 3d 30 75",
+    image.require(kStopCompare, "c4 7e fc 26 81 3d 30 75",
                  "sound tick stop compare");
-    requireBytes(kPeriodPush, "c4 7e fc 26 ff 35 9a c9 02 4a 08",
+    image.require(kPeriodPush, "c4 7e fc 26 ff 35 9a c9 02 4a 08",
                  "sound tick period push");
-    requireBytes(kGateByteRead, "c4 7e fc 26 8a 45 02 a2 a1 79",
+    image.require(kGateByteRead, "c4 7e fc 26 8a 45 02 a2 a1 79",
                  "sound tick gate byte read");
-    requireBytes(kPeriodByteRead, "c4 7e fc 26 8a 45 03 a2 a2 79",
+    image.require(kPeriodByteRead, "c4 7e fc 26 8a 45 03 a2 a2 79",
                  "sound tick period byte read");
-    requireBytes(kTickRet - 1, "c9", "sound tick leave");
+    image.require(kTickRet - 1, "c9", "sound tick leave");
 
-    int byteReads = countBytes("26 8a 45");
+    const auto countBytes = [&](const std::string& hex) { return image.count(hex, kTickStart, kTickRet); };
+    const int byteReads = countBytes("26 8a 45");
     int wordReads = countBytes("26 81 3d") + countBytes("26 ff 35");
     int tailReadPatterns = 0;
     for (const std::string pattern : {
              "26 8a 45 04", "26 8a 45 05", "26 8b 45 04",
              "26 8b 45 05", "26 ff 75 04", "26 ff 75 05",
          }) {
-        if (containsBytes(parseHexByteList(pattern))) ++tailReadPatterns;
+        if (countBytes(pattern) != 0) ++tailReadPatterns;
     }
     if (byteReads != 2 || wordReads != 2 || tailReadPatterns != 0) {
         throw std::runtime_error("sound tick step read model changed");
@@ -465,58 +391,34 @@ void SoundDiagnostics::debugSoundTickStaticModel() {
 }
 
 void SoundDiagnostics::debugSoundLatchStaticModel() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound latch scan");
-    }
+    const OriginalImage image("sound latch scan");
     constexpr uint16_t kLatchStart = 0x165a;
     constexpr uint16_t kInactiveAcceptBranch = 0x165f;
     constexpr uint16_t kRejectBranch = 0x166a;
     constexpr uint16_t kAcceptPath = 0x166c;
     constexpr uint16_t kRejectRet = 0x167d;
 
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto shortJumpTarget = [&](uint16_t offset, const std::string& label) {
-        size_t p = imageBase + offset;
-        if (p + 2 > exeBytes.size()) {
+    const auto shortJumpTarget = [&](uint16_t offset, const std::string& label) {
+        const auto displacement = static_cast<size_t>(offset) + 1;
+        if (displacement >= image.bytes().size())
             throw std::runtime_error(label + " jump extends past LEZAC.EXE");
-        }
-        uint8_t raw = exeBytes[p + 1];
-        int displacement = raw < 0x80 ? raw : static_cast<int>(raw) - 0x100;
-        return static_cast<uint16_t>(offset + 2 + displacement);
+        return static_cast<uint16_t>(offset + 2 + static_cast<int8_t>(image.bytes()[displacement]));
     };
 
-    requireBytes(kLatchStart,
+    image.require(kLatchStart,
                  "a0 c4 79 3c 00 74 0b a0 9e 79 fe c8 3a 06 9f 79 "
                  "7d 11 a0 9f 79 a2 9e 79 a1 74 20 a3 c0 78 c6 06 "
                  "c4 79 01 c3",
                  "sound latch routine");
-    requireBytes(kLatchStart, "a0 c4 79 3c 00 74 0b",
+    image.require(kLatchStart, "a0 c4 79 3c 00 74 0b",
                  "sound latch active gate");
-    requireBytes(0x1661, "a0 9e 79 fe c8 3a 06 9f 79 7d 11",
+    image.require(0x1661, "a0 9e 79 fe c8 3a 06 9f 79 7d 11",
                  "sound latch priority compare");
-    requireBytes(kAcceptPath, "a0 9f 79 a2 9e 79",
+    image.require(kAcceptPath, "a0 9f 79 a2 9e 79",
                  "sound latch priority copy");
-    requireBytes(0x1672, "a1 74 20 a3 c0 78",
+    image.require(0x1672, "a1 74 20 a3 c0 78",
                  "sound latch cursor copy");
-    requireBytes(0x1678, "c6 06 c4 79 01 c3",
+    image.require(0x1678, "c6 06 c4 79 01 c3",
                  "sound latch active flag set");
 
     uint16_t inactiveAcceptTarget =

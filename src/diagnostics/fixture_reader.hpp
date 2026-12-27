@@ -29,6 +29,7 @@ struct FixtureReader {
 private:
     template<std::integral T> void readValues(std::span<T> values) const {
         static_assert(!std::same_as<T, bool> && sizeof(T) <= 4);
+        static_assert(std::endian::native == std::endian::little || std::endian::native == std::endian::big);
         if (!input.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(values.size_bytes())))
             throw std::runtime_error(truncated);
         if constexpr (std::endian::native == std::endian::big)

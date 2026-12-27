@@ -14,6 +14,7 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <regex>
 #include <span>
@@ -151,7 +152,7 @@ struct RuntimeOracle {
     bool bytesPresent(uint16_t address, size_t count) const {
         return address + count <= memory.size() &&
                std::ranges::all_of(std::span(memory).subspan(address, count),
-                                   &std::optional<uint8_t>::has_value);
+                                   [](const auto& byte) { return byte.has_value(); });
     }
 
     std::array<uint8_t, 4> frameRow(uint16_t address) const {
@@ -306,7 +307,7 @@ void RuntimeOracle::debugState2RuntimeFrameOracle() {
               << " row3_sequence=" << columns[3]
               << " effect0_xy=" << hex4(effectX) << ',' << hex4(effectY)
               << " breaks=" << breaks.size()
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0\n";
 }
 
@@ -526,7 +527,7 @@ void RuntimeOracle::debugVisualTableOracle() {
               << " effect_after_xy=" << hex4(firstEffect.afterX) << ',' << hex4(firstEffect.afterY)
               << (parsedRows.size() == 1 ? " effect_after_frame=" : " effect_after_frames=")
               << summarize(effects, ',', [](const auto& effect) { return hex2(effect.afterFrame); })
-              << " breaks=" << breaks.size() << " temp_copy=" << tempCopy << " visual_claim=0\n";
+              << " breaks=" << breaks.size() << " temp_copy=" << int(tempCopy) << " visual_claim=0\n";
 }
 
 struct ContactRecord {
@@ -625,7 +626,7 @@ void RuntimeOracle::debugBehavior4RuntimeOracle() {
               << " players_dead=" << players.p1Dead << ',' << players.p2Dead
               << " breaks=" << breaks.size()
               << " dump_bytes=" << dumpBytes
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0\n";
 }
 
@@ -725,7 +726,7 @@ void RuntimeOracle::debugActorUpdateRuntimeOracle() {
               << " standable=" << tileProbe.standable
               << " breaks=" << breaks.size()
               << " dump_bytes=" << dumpBytes
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0"
               << " dispatch_gates=" << dispatchGates << "\n";
 }
@@ -791,7 +792,7 @@ void RuntimeOracle::debugContactScannerRuntimeOracle() {
               << " overlap=" << contactScan.overlapX << ',' << contactScan.overlapY
               << " breaks=" << breaks.size()
               << " dump_bytes=" << dumpBytes
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0\n";
 }
 
@@ -903,7 +904,7 @@ void RuntimeOracle::debugSoundCallsiteOracle() {
               << " direct_sweep=" << request.directSweep
               << " breaks=" << breaks.size()
               << " dump_bytes=" << dumpBytes
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0\n";
 }
 
@@ -921,6 +922,11 @@ constexpr std::array<std::string_view, 9> kLaneResultFieldNames{
 };
 
 // The field order is also the register layout and the order in the diagnostic output.
+struct LaneFreeze {
+    bool forward, reverse;
+    bool collapse = false, debris = false, hasResultBytes = false;
+};
+
 template<size_t N>
 struct LaneScratch {
     std::string name;
@@ -955,30 +961,29 @@ struct LaneScratch {
         }
     }
 
-    void verifyScratch(bool forward, bool reverse, bool collapse = false, bool debris = false,
-                       bool hasResultBytes = false) const {
+    void verifyScratch(LaneFreeze freeze) const {
         if (!present) {
             if (std::ranges::contains(supplied, true)) fail(name + "_field_without_present");
             return;
         }
-        if (!forward && !reverse)
+        if (!freeze.forward && !freeze.reverse)
             fail(name + "_scratch_without_" + (name == "lane_div" ? "lane_divide" : name) + "_freeze");
-        if (name == "lane_result" && !hasResultBytes) fail("lane_result_expected_old_bytes_missing");
+        if (name == "lane_result" && !freeze.hasResultBytes) fail("lane_result_expected_old_bytes_missing");
         if (!offset) fail(name + "_offset_missing");
         if (name == "lane_result" && *offset != 0xf280) fail("lane_result_scratch_offset_mismatch");
         if (kind.empty()) fail(name + "_kind_missing");
         if (name == "lane_write" && target.empty()) fail("lane_write_target_missing");
-        if (kind == "forward" && !forward) fail(name + "_forward_kind_without_forward_freeze");
-        if (kind == "reverse" && !reverse) fail(name + "_reverse_kind_without_reverse_freeze");
-        if (target == "collapse" && !collapse) fail("lane_write_collapse_target_without_collapse_freeze");
-        if (target == "debris" && !debris) fail("lane_write_debris_target_without_debris_freeze");
+        if (kind == "forward" && !freeze.forward) fail(name + "_forward_kind_without_forward_freeze");
+        if (kind == "reverse" && !freeze.reverse) fail(name + "_reverse_kind_without_reverse_freeze");
+        if (target == "collapse" && !freeze.collapse) fail("lane_write_collapse_target_without_collapse_freeze");
+        if (target == "debris" && !freeze.debris) fail("lane_write_debris_target_without_debris_freeze");
         for (auto [field, provided] : std::views::zip(fields, supplied)) {
             if (!provided) fail(std::format("{}_field_missing field={}", name, field));
         }
     }
 
     void report(std::string_view label) const {
-        std::cout << label << present;
+        std::cout << label << int(present);
         if (!present) return;
         std::cout << ' ' << name << "_kind=" << kind;
         if (!target.empty()) std::cout << " lane_write_target=" << target;
@@ -1075,27 +1080,26 @@ void RuntimeOracle::debugExplosionPlaybackOracle() {
     }
 
     const uint16_t freeze = freezes.empty() ? 0 : freezes.front();
-    const bool observedLaneForwardDivide = freeze == 0x3cd4 || freeze == 0x3ce3;
-    const bool observedLaneReverseDivide = freeze == 0x3e68 || freeze == 0x3e77;
-    const bool observedLaneForwardWrite = freeze == 0x3d1b || freeze == 0x3d2d;
-    const bool observedLaneReverseWrite = freeze == 0x3eaf || freeze == 0x3ec1;
-    const bool observedLaneCollapseWrite = freeze == 0x3d1b || freeze == 0x3eaf;
-    const bool observedLaneDebrisWrite = freeze == 0x3d2d || freeze == 0x3ec1;
-    const bool observedLaneForwardResult = freeze == 0x3d3f;
-    const bool observedLaneReverseResult = freeze == 0x3ed3;
+    const LaneFreeze divideFreeze{.forward = freeze == 0x3cd4 || freeze == 0x3ce3,
+                                  .reverse = freeze == 0x3e68 || freeze == 0x3e77};
+    const LaneFreeze writeFreeze{.forward = freeze == 0x3d1b || freeze == 0x3d2d,
+                                 .reverse = freeze == 0x3eaf || freeze == 0x3ec1,
+                                 .collapse = freeze == 0x3d1b || freeze == 0x3eaf,
+                                 .debris = freeze == 0x3d2d || freeze == 0x3ec1};
+    const LaneFreeze resultFreeze{.forward = freeze == 0x3d3f, .reverse = freeze == 0x3ed3,
+                                  .hasResultBytes = expectedBytes == "268805"};
     if (bp4Present) {
         if (freeze != kHighDebrisWordGate) fail("bp4_local_without_word_gate_freeze");
         if (!bp4Offset) fail("bp4_local_offset_missing");
         if (!bp4Value) fail("bp4_local_value_missing");
     } else if (bp4Value) fail("bp4_local_value_without_present");
 
-    divide.verifyScratch(observedLaneForwardDivide, observedLaneReverseDivide);
+    divide.verifyScratch(divideFreeze);
     if (divide.present) {
         const auto& [ax, dx, cx, bx, active, index, weight, low, high] = divide.values;
         if (ax != low || dx != high || cx != weight || bx != 0) fail("lane_div_register_local_mismatch");
     }
-    write.verifyScratch(observedLaneForwardWrite, observedLaneReverseWrite,
-                        observedLaneCollapseWrite, observedLaneDebrisWrite);
+    write.verifyScratch(writeFreeze);
     if (write.present) {
         const auto& [output, di, tag, activeCount, loopIndex, resultLocal] = write.values;
         if (output != resultLocal || (output & 0xff00u) != 0) {
@@ -1115,7 +1119,7 @@ void RuntimeOracle::debugExplosionPlaybackOracle() {
             }
         }
     }
-    result.verifyScratch(observedLaneForwardResult, observedLaneReverseResult, false, false, expectedBytes == "268805");
+    result.verifyScratch(resultFreeze);
     if (result.present) {
         const auto& [output, es, di, argOffset, argSegment, resultLocal, activeCount, loopIndex, targetBefore] = result.values;
         if (output != resultLocal || (output & 0xff00u) != 0) {
@@ -1214,44 +1218,44 @@ void RuntimeOracle::debugExplosionPlaybackOracle() {
               << " playback_breaks=" << playbackBreaks
               << " observed_freeze_count=" << freezes.size()
               << " observed_freeze_offset=" << hex4(freeze)
-              << " observed_high_zero_branch=" << (freeze == kHighDebrisZeroTargetBranch)
-              << " observed_high_word_gate=" << (freeze == kHighDebrisWordGate)
-              << " observed_effect_forward_call=" << (freeze == kExplosionEffectForwardCall)
-              << " observed_effect_reverse_call=" << (freeze == kExplosionEffectReverseCall)
-              << " observed_effect_forward_return=" << (freeze == kExplosionEffectForwardReturn)
-              << " observed_effect_reverse_return=" << (freeze == kExplosionEffectReverseReturn)
-              << " observed_lane_forward_divide=" << observedLaneForwardDivide
-              << " observed_lane_reverse_divide=" << observedLaneReverseDivide
-              << " observed_lane_forward_write=" << observedLaneForwardWrite
-              << " observed_lane_reverse_write=" << observedLaneReverseWrite
-              << " observed_lane_collapse_write=" << observedLaneCollapseWrite
-              << " observed_lane_debris_write=" << observedLaneDebrisWrite
-              << " observed_lane_forward_result=" << observedLaneForwardResult
-              << " observed_lane_reverse_result=" << observedLaneReverseResult
-              << " bp4_local_present=" << bp4Present;
+              << " observed_high_zero_branch=" << int(freeze == kHighDebrisZeroTargetBranch)
+              << " observed_high_word_gate=" << int(freeze == kHighDebrisWordGate)
+              << " observed_effect_forward_call=" << int(freeze == kExplosionEffectForwardCall)
+              << " observed_effect_reverse_call=" << int(freeze == kExplosionEffectReverseCall)
+              << " observed_effect_forward_return=" << int(freeze == kExplosionEffectForwardReturn)
+              << " observed_effect_reverse_return=" << int(freeze == kExplosionEffectReverseReturn)
+              << " observed_lane_forward_divide=" << int(divideFreeze.forward)
+              << " observed_lane_reverse_divide=" << int(divideFreeze.reverse)
+              << " observed_lane_forward_write=" << int(writeFreeze.forward)
+              << " observed_lane_reverse_write=" << int(writeFreeze.reverse)
+              << " observed_lane_collapse_write=" << int(writeFreeze.collapse)
+              << " observed_lane_debris_write=" << int(writeFreeze.debris)
+              << " observed_lane_forward_result=" << int(resultFreeze.forward)
+              << " observed_lane_reverse_result=" << int(resultFreeze.reverse)
+              << " bp4_local_present=" << int(bp4Present);
     if (bp4Present)
         std::cout << " bp4_local_cs_offset=" << hex4(*bp4Offset) << " bp4_local_value=" << hex4(*bp4Value);
     divide.report(" lane_div_scratch_present=");
     write.report(" lane_write_scratch_present=");
     result.report(" lane_result_scratch_present=");
-    std::cout << " freeze_expected_old_bytes_present=" << expectedBytes.has_value();
+    std::cout << " freeze_expected_old_bytes_present=" << int(expectedBytes.has_value());
     if (expectedBytes)
         std::cout << " freeze_expected_old_bytes=" << *expectedBytes << " freeze_old_bytes=" << *oldBytes;
-    std::cout << " runtime_seeded=" << runtimeSeeded;
+    std::cout << " runtime_seeded=" << int(runtimeSeeded);
     if (runtimeSeeded) {
         std::cout << " runtime_seed_kind=" << runtimeSeedKind
                   << " runtime_seed_direction=" << runtimeSeedDirection
                   << " runtime_seed_word=" << hex4(*runtimeSeedWord)
-                  << " runtime_seed_patch_applied=" << runtimeSeedPatchApplied;
+                  << " runtime_seed_patch_applied=" << int(runtimeSeedPatchApplied);
     }
-    std::cout << " lane_globals_present=" << haveLaneGlobals
+    std::cout << " lane_globals_present=" << int(haveLaneGlobals)
               << " lane_update_flag=" << hex2(laneUpdateFlag)
               << " lane_word_global_value=" << hex4(laneWordGlobal)
               << " lane_target_offset_global_value=" << hex4(laneTargetOffsetGlobal)
-              << " effect_input_globals_present=" << haveEffectInputGlobals
+              << " effect_input_globals_present=" << int(haveEffectInputGlobals)
               << " effect_forward_input_global_value=" << hex2(effectForwardInputGlobal)
               << " effect_reverse_input_global_value=" << hex2(effectReverseInputGlobal)
-              << " debris_count_present=" << haveDebrisCount
+              << " debris_count_present=" << int(haveDebrisCount)
               << " debris_count=" << hex4(debrisQueueCount)
               << " debris_count_base=" << hex4(debrisCountBase)
               << " debris_base=" << hex4(selectedDebrisBase)
@@ -1262,7 +1266,7 @@ void RuntimeOracle::debugExplosionPlaybackOracle() {
               << " debris0_forward=" << hex2(debrisForward)
               << " debris0_reverse=" << hex2(debrisReverse)
               << " debris0_lookup=" << hex2(debrisLookup)
-              << " collapse_count_present=" << haveCollapseCount
+              << " collapse_count_present=" << int(haveCollapseCount)
               << " collapse_count=" << hex4(collapseQueueCount)
               << " collapse_count_base=" << hex4(collapseCountBase)
               << " collapse_base=" << hex4(selectedCollapseBase)
@@ -1298,7 +1302,7 @@ void RuntimeOracle::debugExplosionPlaybackOracle() {
               << " effect0_detail=" << hex2(effectDetail)
               << " effect0_timer=" << hex2(effectTimer)
               << " effect0_variant=" << hex2(effectVariant)
-              << " temp_copy=" << tempCopy
+              << " temp_copy=" << int(tempCopy)
               << " visual_claim=0\n";
 }
 

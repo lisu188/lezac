@@ -35,8 +35,7 @@ public:
     void setPlayerBehavior(size_t index, uint8_t value) { storage_.player(index)[21] = value; }
     void setPlayerAnimation(size_t index, const ActorAnimation& animation, bool backup = false) {
         auto& raw = storage_.player(index);
-        const auto bytes = animation.packed();
-        std::copy(bytes.begin(), bytes.end(), raw.begin() + (backup ? 29 : 22));
+        std::ranges::copy(animation.packed(), raw.begin() + (backup ? 29 : 22));
     }
     void writePlayerMotion(size_t index, const Player& player) {
         storeMotion(storage_.player(index), player.vx8, player.vy8, player.fracX, player.fracY);
@@ -179,8 +178,7 @@ public:
     }
 
     ActorAnimation animationBackup(uint64_t order) const {
-        const size_t slot = require(order);
-        const auto& raw = state().actors[slot];
+        const auto& raw = actor(order);
         return {raw[29], raw[30], raw[31], raw[32], raw[33], raw[34], static_cast<int8_t>(raw[35])};
     }
 
@@ -195,14 +193,12 @@ public:
 
     void setActiveAnimation(uint64_t order, const ActorAnimation& animation) {
         auto& raw = storage_.actor(require(order));
-        const auto bytes = animation.packed();
-        std::copy(bytes.begin(), bytes.end(), raw.begin() + 22);
+        std::ranges::copy(animation.packed(), raw.begin() + 22);
     }
 
     void setAnimationBackup(uint64_t order, const ActorAnimation& animation) {
         auto& raw = storage_.actor(require(order));
-        const auto bytes = animation.packed();
-        std::copy(bytes.begin(), bytes.end(), raw.begin() + 29);
+        std::ranges::copy(animation.packed(), raw.begin() + 29);
     }
 
     void setTimer(uint64_t order, uint8_t timer) { storage_.actor(require(order))[2] = timer; }
@@ -226,7 +222,7 @@ public:
     void setSpriteDescriptor(uint64_t order, const Descriptor& descriptor) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        std::copy(descriptor.begin(), descriptor.end(), row.begin() + 4);
+        std::ranges::copy(descriptor, row.begin() + 4);
         raw[20] = static_cast<uint8_t>(16 - descriptor[1]);
     }
 
@@ -349,8 +345,7 @@ public:
         storeMotion(raw, actor.vx8, actor.vy8, actor.fracX, actor.fracY);
         raw[20] = actor.hotspotY;
         raw[21] = 5;
-        const auto animation = actor.animation.packed();
-        std::copy(animation.begin(), animation.end(), raw.begin() + 22);
+        std::ranges::copy(actor.animation.packed(), raw.begin() + 22);
         storePosition(row, actor.x, actor.y);
         if (animationAdvanced) storePixelOffset(row, descriptor);
     }

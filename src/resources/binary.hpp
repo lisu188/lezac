@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,9 +14,11 @@
 namespace lezac::resources {
 
 namespace detail {
-template <typename T>
+template <std::unsigned_integral T>
+    requires (!std::same_as<T, bool>)
 T readLittle(std::span<const uint8_t> data, std::size_t off, const char* error) {
     if (off > data.size() || data.size() - off < sizeof(T)) throw std::runtime_error(error);
+    static_assert(std::endian::native == std::endian::little || std::endian::native == std::endian::big);
     T value;
     std::memcpy(&value, data.data() + off, sizeof(T));
     if constexpr (std::endian::native == std::endian::big) return std::byteswap(value);

@@ -3,6 +3,8 @@
 #include "resources/palette.hpp"
 #include <algorithm>
 #include <bit>
+#include <format>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 
@@ -21,11 +23,10 @@ std::vector<TypingLine> LevelFlow::endRunLines(EndReason reason, bool italian,
     }
     lines.push_back({italian ? "PUNTEGGIO FINALE" : "FINAL SCORE", 11, 244, 25, 97, -1});
     int y = 121;
-    for (size_t p = 0; p < scores.size(); ++p) {
+    for (const auto [p, score] : std::views::enumerate(scores)) {
         // 1C4B treats the stored score as a signed long and omits nonpositive values.
-        if (scores[p] == 0 || scores[p] >= 0x80000000u) continue;
-        lines.push_back({(italian ? std::string("GIOCATORE") : std::string("PLAYER")) +
-                             std::to_string(p + 1) + ": " + std::to_string(scores[p]),
+        if (std::bit_cast<int32_t>(score) <= 0) continue;
+        lines.push_back({std::format("{}{}: {}", italian ? "GIOCATORE" : "PLAYER", p + 1, score),
                          9, 244, 25, y, static_cast<int>(p)});
         y += 11;
     }
@@ -70,8 +71,7 @@ std::vector<TypingLine> LevelFlow::informationLines(MenuPage page, bool italian,
 std::vector<TypingLine> LevelFlow::recordsPageLines(std::span<const resources::Record> records, TypingDelay delay) {
     // 20AC always uses the Italian heading, followed by up to seven Pascal names.
     std::vector<TypingLine> lines{{"PUNTEGGI MIGLIORI", 9, 10, 6, 10, -1, true, delay}};
-    for (size_t i = 0; i < records.size() && i < 7; ++i) {
-        const auto& record = records[i];
+    for (const auto [i, record] : records | std::views::take(7) | std::views::enumerate) {
         auto name = resources::encodedRecordName(record).substr(0, record.nameLength);
         for (char& ch : name) ch = displayPunctuation(ch);
         const auto score = std::bit_cast<int32_t>(record.score);
@@ -134,41 +134,30 @@ bool LevelFlow::skipEndLine(uint32_t now) {
     return false;
 }
 
+namespace {
+void fillIntroColors(LevelIntroPattern& pattern, std::array<int, 3> starts, std::array<int, 3> deltas) {
+    for (auto [i, color] : std::views::enumerate(pattern.colors)) {
+        const auto component = [&](size_t channel) {
+            const int step = deltas[channel] * static_cast<int>(i) / static_cast<int>(kLevelIntroPaletteCount);
+            return vga6To8(static_cast<uint8_t>(starts[channel] + step));
+        };
+        color = {component(0), component(1), component(2)};
+    }
+}
+}
+
 LevelIntroPattern LevelFlow::makeLevelIntroPattern(const std::function<int(int, int)>& randomInclusive) {
-    LevelIntroPattern pattern;
-    pattern.horizontalStep = randomInclusive(1, 80);
-    pattern.verticalStep = randomInclusive(1, 80);
-    std::array<int, 3> starts{};
-    std::array<int, 3> deltas{};
+    LevelIntroPattern pattern{randomInclusive(1, 80), randomInclusive(1, 80)};
+    std::array<int, 3> starts{}, deltas{};
     for (int& start : starts) start = randomInclusive(0, 19);
     for (int& delta : deltas) delta = randomInclusive(0, 29);
-    for (size_t i = 0; i < pattern.colors.size(); ++i) {
-        auto component = [&](size_t channel) {
-            return vga6To8(static_cast<uint8_t>(
-                starts[channel] +
-                deltas[channel] * static_cast<int>(i) /
-                    static_cast<int>(kLevelIntroPaletteCount)));
-        };
-        pattern.colors[i] = {component(0), component(1), component(2)};
-    }
+    fillIntroColors(pattern, starts, deltas);
     return pattern;
 }
 
 LevelIntroPattern LevelFlow::capturedLevelIntroPattern() {
-    LevelIntroPattern pattern;
-    pattern.horizontalStep = 37;
-    pattern.verticalStep = 77;
-    constexpr std::array<int, 3> kStarts{17, 18, 16};
-    constexpr std::array<int, 3> kDeltas{21, 23, 9};
-    for (size_t i = 0; i < pattern.colors.size(); ++i) {
-        auto component = [&](size_t channel) {
-            return vga6To8(static_cast<uint8_t>(
-                kStarts[channel] +
-                kDeltas[channel] * static_cast<int>(i) /
-                    static_cast<int>(kLevelIntroPaletteCount)));
-        };
-        pattern.colors[i] = {component(0), component(1), component(2)};
-    }
+    LevelIntroPattern pattern{37, 77};
+    fillIntroColors(pattern, {17, 18, 16}, {21, 23, 9});
     return pattern;
 }
 
@@ -194,24 +183,16 @@ void LevelFlow::skipIntroTyping(uint32_t now) {
 }
 
 std::vector<TypingLine> LevelFlow::levelOutroLines(bool italian) const {
-    std::vector<TypingLine> lines;
-    const bool it = italian;
-    lines.push_back({it ? "LIVELLO COMPLETATO" : "LEVEL COMPLETED",
-                     11, 31, 25, 60, -1});
-    lines.push_back({(it ? std::string("BONUS DISTRUZIONE: ")
-                         : std::string("DESTRUCTION BONUS: ")) +
-                         std::to_string(levelOutro_.destBonus),
-                     9, 244, 241, 81, -1});
-    lines.push_back({"BOMBA BONUS", 9, 244, 25, 99, -1});
+    const auto destruction = italian ? "BONUS DISTRUZIONE" : "DESTRUCTION BONUS";
+    std::vector<TypingLine> lines{
+        {italian ? "LIVELLO COMPLETATO" : "LEVEL COMPLETED", 11, 31, 25, 60, -1},
+        {std::format("{}: {}", destruction, levelOutro_.destBonus), 9, 244, 241, 81, -1},
+        {"BOMBA BONUS", 9, 244, 25, 99, -1}};
     int y = 120;
-    for (int i = 0; i < 2; ++i) {
-        if (!levelOutro_.playerActive[static_cast<size_t>(i)]) continue;
-        lines.push_back({(it ? std::string("GIOCATORE ")
-                             : std::string("PLAYER ")) +
-                             std::to_string(i + 1) + "   " +
-                             std::to_string(levelOutro_.bombBonus[
-                                 static_cast<size_t>(i)]),
-                         9, 31, 13, y, i});
+    for (const auto [i, bonus] : std::views::enumerate(levelOutro_.bombBonus)) {
+        if (!levelOutro_.playerActive[i]) continue;
+        lines.push_back({std::format("{} {}   {}", italian ? "GIOCATORE" : "PLAYER", i + 1, bonus),
+                         9, 31, 13, y, static_cast<int>(i)});
         y += 11;
     }
     for (auto& line : lines) line.delay = levelOutro_.delay;
@@ -220,19 +201,17 @@ std::vector<TypingLine> LevelFlow::levelOutroLines(bool italian) const {
 
 std::vector<OutroSegment> LevelFlow::levelOutroSchedule(bool italian) const {
     std::vector<OutroSegment> segs;
-    const std::vector<TypingLine> lines = levelOutroLines(italian);
+    const auto lines = levelOutroLines(italian);
     uint32_t t = 500;
-    for (size_t k = 0; k < lines.size(); ++k) {
-        const uint32_t dur = lines[k].durationMs();
-        segs.push_back({t, t + dur, static_cast<int>(k), -1, true});
-        t += dur;
-        if (lines[k].player >= 0) {
-            const uint32_t count = levelOutro_.reelSteps[
-                static_cast<size_t>(lines[k].player)] * 15u;
-            segs.push_back({t, t + count, -1, lines[k].player, false});
-            t += count;
-            segs.push_back({t, t + 200, -1, -1, false});
-            t += 200;
+    const auto append = [&](uint32_t duration, int line, int player) {
+        segs.push_back({t, t + duration, line, player, line >= 0});
+        t += duration;
+    };
+    for (const auto [i, line] : std::views::enumerate(lines)) {
+        append(line.durationMs(), static_cast<int>(i), -1);
+        if (line.player >= 0) {
+            append(levelOutro_.reelSteps[line.player] * 15u, -1, line.player);
+            append(200, -1, -1);
         }
     }
     return segs;
@@ -265,7 +244,7 @@ void LevelFlow::beginOutro(uint32_t now, int destroyedCount,
             static_cast<uint8_t>(bombCounts[p][2]) * 500 +
             static_cast<uint8_t>(bombCounts[p][3]) * 2000);
         // 1F5B sign-extends the wrapped 16-bit unused-bomb sum.
-        levelOutro_.bombBonus[p] = bombWord < 0x8000 ? bombWord : static_cast<int>(bombWord) - 0x10000;
+        levelOutro_.bombBonus[p] = std::bit_cast<int16_t>(bombWord);
         core::HudScoreReel next = reels[p];
         next.setValue(scores[p] + static_cast<uint32_t>(levelOutro_.destBonus + levelOutro_.bombBonus[p]));
         next.prepareTargets();
@@ -308,7 +287,7 @@ void LevelFlow::updateOutro(uint32_t now, bool italian,
             }
             continue;
         }
-        if (seg.player < 0 || elapsed < seg.start) continue;
+        if (seg.player < 0) continue;
         const size_t p = static_cast<size_t>(seg.player);
         const int total = levelOutro_.destBonus + levelOutro_.bombBonus[p];
         if (!levelOutro_.awardStarted[p]) {

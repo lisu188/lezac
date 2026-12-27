@@ -9,6 +9,11 @@ using resources::Palette;
 using resources::Sprite;
 using resources::SpriteBank;
 
+inline const Sprite* findSprite(const SpriteBank& bank, int index) {
+    const auto slot = static_cast<size_t>(index);
+    return slot < bank.sprites.size() ? &bank.sprites[slot] : nullptr;
+}
+
 class TextRenderer {
 public:
     TextRenderer(Canvas& canvas, const Palette& palette, const SpriteBank& fonts)

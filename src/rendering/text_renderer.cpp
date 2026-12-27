@@ -60,13 +60,8 @@ void TextRenderer::drawFontSprite(int x, int y, const Sprite& glyph, uint32_t co
             for (int xx = 0; xx < glyph.width; ++xx) {
                 uint8_t px = glyph.pixels[static_cast<size_t>(yy) * glyph.width + xx];
                 if (px == 0) continue;
-                if (nativePalette) {
-                    // Blit every glyph index through the game palette exactly as
-                    // the original does (no recolour, no synthetic outline).
-                    canvas_.indexedPixel(x + xx, y + yy, px, argb(palette_, px));
-                    continue;
-                }
-                if (preservePalette && px != 1)
+                // Native text keeps every nonzero index, including ink 1.
+                if (nativePalette || (preservePalette && px != 1))
                     canvas_.indexedPixel(x + xx, y + yy, px, argb(palette_, px));
                 else
                     canvas_.pixel(x + xx, y + yy, color);
@@ -76,11 +71,8 @@ void TextRenderer::drawFontSprite(int x, int y, const Sprite& glyph, uint32_t co
 
 int TextRenderer::glyphAdvance(char raw, bool large) const{
         if (raw == ' ') return large ? 8 : 5;
-        int index = fontGlyphIndex(raw, large);
-        if (index >= 0 && index < static_cast<int>(fontSprites_.sprites.size())) {
-            return fontSprites_.sprites[static_cast<size_t>(index)].width + 1;
-        }
-        return 9;
+        const auto* glyph = findSprite(fontSprites_, fontGlyphIndex(raw, large));
+        return glyph ? glyph->width + 1 : 9;
     }
 
 int TextRenderer::textWidth(const std::string& s, bool large) const{
@@ -94,28 +86,19 @@ int TextRenderer::textWidth(const std::string& s, bool large) const{
 void TextRenderer::text(int x, int y, const std::string& s, uint32_t color, bool large,
               uint32_t shadow, int shadowDx, int shadowDy,
               bool nativePalette){
-        int cx = x;
-        for (char raw : s) {
-            char ch = raw;
+        for (char ch : s) {
             if (ch == ' ') {
-                cx += glyphAdvance(ch, large);
+                x += glyphAdvance(ch, large);
                 continue;
             }
-            int index = fontGlyphIndex(ch, large);
-            auto drawOne = [&](int px, int py, uint32_t drawColor, bool preservePalette) {
-                if (index >= 0 && index < static_cast<int>(fontSprites_.sprites.size())) {
-                    const Sprite& glyph = fontSprites_.sprites[static_cast<size_t>(index)];
-                    drawFontSprite(px, py, glyph, drawColor, preservePalette,
-                                   nativePalette);
-                    return glyph.width + 1;
-                }
-                drawFallbackGlyph(px, py, ch, drawColor);
-                return 9;
+            const auto* glyph = findSprite(fontSprites_, fontGlyphIndex(ch, large));
+            const auto drawOne = [&](int px, int py, uint32_t drawColor, bool preservePalette) {
+                if (glyph) drawFontSprite(px, py, *glyph, drawColor, preservePalette, nativePalette);
+                else drawFallbackGlyph(px, py, ch, drawColor);
             };
-            if (shadow != 0 && !nativePalette) {
-                drawOne(cx + shadowDx, y + shadowDy, shadow, false);
-            }
-            cx += drawOne(cx, y, color, true);
+            if (shadow && !nativePalette) drawOne(x + shadowDx, y + shadowDy, shadow, false);
+            drawOne(x, y, color, true);
+            x += glyph ? glyph->width + 1 : 9;
         }
     }
 

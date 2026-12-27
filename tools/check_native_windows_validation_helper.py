@@ -42,20 +42,20 @@ def check_script(script_path: Path) -> None:
         "[System.Environment]::SetEnvironmentVariable(\"PATH\", $null, \"Process\")",
         "[System.Environment]::SetEnvironmentVariable(\"Path\", $pathValue, \"Process\")",
         "C:\\vcpkg",
-        "sdl2_x64-windows",
-        "SDL2.lib",
-        "SDL2.dll",
-        "pkg-config.exe",
+        "installed\\$Platform-windows\\share\\sdl3",
+        "SDL3Config.cmake",
+        "SDL3_DIR=$sdlConfig",
         "VsDevCmd.bat",
         "Visual Studio 17 2022",
-        "PKG_CONFIG_PATH",
         "CMAKE_GENERATOR_INSTANCE",
         "cmake --build",
-        "Copy-Item -LiteralPath $sourceSdlRuntime -Destination $builtSdlRuntime -Force",
+        "sdl3-runtime-$Configuration.txt",
+        "Get-FileHash -LiteralPath $sourceSdlRuntime",
+        "Get-FileHash -LiteralPath $builtSdlRuntime",
         "built executable",
-        "built SDL2 runtime copy",
+        "built SDL3 runtime copy",
         "runnable_exe=",
-        "sdl2_runtime=1",
+        "sdl3_runtime=1",
         "ctest --test-dir",
         "native_windows_validation=ok",
         "[switch]$SkipTests",
@@ -65,6 +65,8 @@ def check_script(script_path: Path) -> None:
 
 def check_cmake(cmake_path: Path) -> None:
     text = cmake_path.read_text(encoding="utf-8")
+    require(text, "sdl3-runtime-$<CONFIG>.txt", "selected SDL3 runtime")
+    require(text, '"$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:lezac_cpp>"', "runtime copy")
     require(text, "check_native_windows_validation_helper.py", "CMake")
     block = test_block(text, "native_windows_validation_helper_expectations")
     for snippet in [

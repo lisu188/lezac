@@ -3,7 +3,7 @@ param(
     [string]$Configuration = "Debug",
     [string]$VcpkgRoot = "C:\vcpkg",
     [string]$VsDevCmd = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\VsDevCmd.bat",
-    [string]$PkgConfigExe = "",
+    [string]$Sdl3Dir = "",
     [string]$Generator = "Visual Studio 17 2022",
     [string]$Platform = "x64",
     [switch]$SkipTests
@@ -11,6 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $env:SDL_AUDIODRIVER = "dummy"
+$env:SDL_AUDIO_DRIVER = "dummy"
 
 function Require-Path($Path, $Label) {
     if (-not (Test-Path -LiteralPath $Path)) {
@@ -28,63 +29,50 @@ function Set-SinglePathVariable {
     [System.Environment]::SetEnvironmentVariable("Path", $pathValue, "Process")
 }
 
-function Invoke-DevCmd($Command) {
-    $escapedVsDevCmd = $VsDevCmd.Replace('"', '\"')
-    $fullCommand = "call `"$escapedVsDevCmd`" -arch=$Platform >nul && $Command"
-    & cmd /s /c $fullCommand
-    if ($LASTEXITCODE -ne 0) {
-        throw "command failed ($LASTEXITCODE): $Command"
-    }
-}
-
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$sdlPackage = Join-Path $VcpkgRoot "packages\sdl2_x64-windows"
-$sdlPkgConfigDir = Join-Path $sdlPackage "lib\pkgconfig"
-$sdlBinDir = Join-Path $sdlPackage "bin"
-$pkgConfigToolDir = Join-Path $VcpkgRoot "downloads\tools\msys2\3e71d1f8e22ab23f\mingw64\bin"
-if ([string]::IsNullOrEmpty($PkgConfigExe)) {
-    $PkgConfigExe = Join-Path $pkgConfigToolDir "pkg-config.exe"
-}
-
 Require-Path $VsDevCmd "Visual Studio developer command"
-Require-Path (Join-Path $sdlPackage "include\SDL2\SDL.h") "vcpkg SDL2 header"
-Require-Path (Join-Path $sdlPackage "lib\SDL2.lib") "vcpkg SDL2 library"
-Require-Path (Join-Path $sdlBinDir "SDL2.dll") "vcpkg SDL2 runtime"
-Require-Path (Join-Path $sdlPkgConfigDir "sdl2.pc") "vcpkg SDL2 pkg-config file"
-Require-Path $PkgConfigExe "pkg-config executable"
+if ([string]::IsNullOrEmpty($Sdl3Dir)) {
+    $Sdl3Dir = Join-Path $VcpkgRoot "installed\$Platform-windows\share\sdl3"
+}
+Require-Path $Sdl3Dir "SDL3 CMake package directory"
+if (-not ((Test-Path -LiteralPath (Join-Path $Sdl3Dir "SDL3Config.cmake")) -or
+          (Test-Path -LiteralPath (Join-Path $Sdl3Dir "sdl3-config.cmake")))) {
+    throw "No SDL3 CMake config under $Sdl3Dir"
+}
 
 Set-SinglePathVariable
-$env:PKG_CONFIG_PATH = $sdlPkgConfigDir
-$env:Path = "$sdlBinDir;$pkgConfigToolDir;$env:Path"
-
-$buildPath = Join-Path $repoRoot $BuildDir
-$pkgConfigCmake = $PkgConfigExe.Replace("\", "/")
+$buildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $repoRoot $BuildDir }
 $vsInstance = (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $VsDevCmd))).Replace("\", "/")
+$sdlConfig = (Resolve-Path -LiteralPath $Sdl3Dir).Path.Replace("\", "/")
 
 Push-Location $repoRoot
 try {
-    $configure = "cmake -S . -B `"$buildPath`" -G `"$Generator`" -A $Platform -T host=$Platform -DPKG_CONFIG_EXECUTABLE=`"$pkgConfigCmake`" -DCMAKE_GENERATOR_INSTANCE=`"$vsInstance`""
-    Invoke-DevCmd $configure
+    & cmake -S . -B $buildPath -G $Generator -A $Platform -T "host=$Platform" "-DSDL3_DIR=$sdlConfig" "-DCMAKE_GENERATOR_INSTANCE=$vsInstance" -DBUILD_TESTING=ON
+    if ($LASTEXITCODE -ne 0) { throw "cmake configure failed ($LASTEXITCODE)" }
 
-    $build = "cmake --build `"$buildPath`" --config $Configuration --target lezac_cpp -j 2"
-    Invoke-DevCmd $build
+    $targets = @()
+    if ($SkipTests) { $targets = @("--target", "lezac_cpp") }
+    & cmake --build $buildPath --config $Configuration --parallel 2 @targets
+    if ($LASTEXITCODE -ne 0) { throw "cmake build failed ($LASTEXITCODE)" }
+
     $buildOutputDir = Join-Path $buildPath $Configuration
     $builtExe = Join-Path $buildOutputDir "lezac_cpp.exe"
-    $builtSdlRuntime = Join-Path $buildOutputDir "SDL2.dll"
-    $sourceSdlRuntime = Join-Path $sdlBinDir "SDL2.dll"
     Require-Path $builtExe "built executable"
-    Copy-Item -LiteralPath $sourceSdlRuntime -Destination $builtSdlRuntime -Force
-    Require-Path $builtSdlRuntime "built SDL2 runtime copy"
+    $sourceSdlRuntime = Get-Content -LiteralPath (Join-Path $buildPath "sdl3-runtime-$Configuration.txt") -Raw
+    $builtSdlRuntime = Join-Path $buildOutputDir (Split-Path -Leaf $sourceSdlRuntime)
+    Require-Path $builtSdlRuntime "built SDL3 runtime copy"
+    if ((Get-FileHash -LiteralPath $sourceSdlRuntime).Hash -ne (Get-FileHash -LiteralPath $builtSdlRuntime).Hash) {
+        throw "SDL3 runtime differs from linked target"
+    }
 
     if (-not $SkipTests) {
-        $env:Path = "$sdlBinDir;$env:Path"
-        & ctest --test-dir $buildPath -C $Configuration --output-on-failure
+        & ctest --test-dir $buildPath -C $Configuration --output-on-failure --no-tests=error
         if ($LASTEXITCODE -ne 0) {
             throw "ctest failed ($LASTEXITCODE)"
         }
     }
 
-    Write-Output "native_windows_validation=ok build_dir=$BuildDir configuration=$Configuration runnable_exe=`"$builtExe`" sdl2_runtime=1 tests=$([int](-not $SkipTests))"
+    Write-Output "native_windows_validation=ok build_dir=$BuildDir configuration=$Configuration runnable_exe=`"$builtExe`" sdl3_runtime=1 tests=$([int](-not $SkipTests))"
 } finally {
     Pop-Location
 }

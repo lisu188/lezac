@@ -1,6 +1,6 @@
 #include "rendering/canvas.hpp"
 #include "rendering/sdl_display.hpp"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
@@ -10,16 +10,16 @@
 
 struct SDL_Window { bool alive = false; };
 struct SDL_Renderer { bool alive = false; SDL_Window* window = nullptr; };
-struct SDL_Texture { bool alive = false; SDL_Renderer* renderer = nullptr; };
+struct TrackedTexture : SDL_Texture { bool alive = false; SDL_Renderer* renderer = nullptr; };
 
 namespace {
-enum class Failure { None, Window, BothRenderers, Accelerated, LogicalSize, Texture, Update, Clear, Copy };
+enum class Failure { None, Window, BothRenderers, DefaultRenderer, LogicalSize, Texture, Scale, Blend, Update, Clear, Copy, Present };
 Failure failure = Failure::None;
 std::array<SDL_Window, 64> windows;
 std::array<SDL_Renderer, 64> renderers;
-std::array<SDL_Texture, 64> textures;
+std::array<TrackedTexture, 64> textures;
 size_t nextWindow = 0, nextRenderer = 0, nextTexture = 0;
-SDL_Texture* presentedTexture = nullptr;
+TrackedTexture* presentedTexture = nullptr;
 int fallbackCalls = 0, clears = 0, presents = 0;
 
 void require(bool value) {
@@ -49,8 +49,8 @@ void rejects(Action action) {
 }
 }
 
-SDL_Window* SDL_CreateWindow(const char*, int, int, int width, int height, Uint32 flags) {
-    require(width == 960 && height == 600 && flags == SDL_WINDOW_SHOWN);
+SDL_Window* SDL_CreateWindow(const char*, int width, int height, SDL_WindowFlags flags) {
+    require(width == 960 && height == 600 && flags == 0);
     if (failure == Failure::Window) return nullptr;
     require(nextWindow < windows.size());
     auto* window = &windows[nextWindow++];
@@ -58,26 +58,27 @@ SDL_Window* SDL_CreateWindow(const char*, int, int, int width, int height, Uint3
     return window;
 }
 
-SDL_Renderer* SDL_CreateRenderer(SDL_Window* window, int index, Uint32 flags) {
-    require(window && window->alive && index == -1);
-    if (flags == SDL_RENDERER_SOFTWARE) ++fallbackCalls;
-    else require(flags == SDL_RENDERER_ACCELERATED);
-    if (failure == Failure::BothRenderers ||
-        (failure == Failure::Accelerated && flags == SDL_RENDERER_ACCELERATED)) return nullptr;
+SDL_Renderer* SDL_CreateRenderer(SDL_Window* window, const char* name) {
+    require(window && window->alive);
+    if (name) {
+        require(std::string_view{name} == SDL_SOFTWARE_RENDERER);
+        ++fallbackCalls;
+    }
+    if (failure == Failure::BothRenderers || (failure == Failure::DefaultRenderer && !name)) return nullptr;
     require(nextRenderer < renderers.size());
     auto* renderer = &renderers[nextRenderer++];
     *renderer = {true, window};
     return renderer;
 }
 
-SDL_Texture* SDL_CreateTexture(SDL_Renderer* renderer, Uint32 format, int access, int width, int height) {
+SDL_Texture* SDL_CreateTexture(SDL_Renderer* renderer, SDL_PixelFormat format, SDL_TextureAccess access, int width, int height) {
     require(renderer && renderer->alive && renderer->window->alive);
     require(format == SDL_PIXELFORMAT_ARGB8888 && access == SDL_TEXTUREACCESS_STREAMING);
     require(width == 320 && height == 200);
     if (failure == Failure::Texture) return nullptr;
     require(nextTexture < textures.size());
     auto* texture = &textures[nextTexture++];
-    *texture = {true, renderer};
+    *texture = {{}, true, renderer};
     return texture;
 }
 
@@ -91,30 +92,47 @@ void SDL_DestroyRenderer(SDL_Renderer* renderer) {
     for (const auto& texture : textures) releaseCheck(!texture.alive || texture.renderer != renderer);
     renderer->alive = false;
 }
-void SDL_DestroyTexture(SDL_Texture* texture) {
+void SDL_DestroyTexture(SDL_Texture* handle) {
+    auto* texture = static_cast<TrackedTexture*>(handle);
     releaseCheck(texture && texture->alive && texture->renderer->alive && texture->renderer->window->alive);
     texture->alive = false;
 }
-int SDL_RenderSetLogicalSize(SDL_Renderer* renderer, int width, int height) {
+bool SDL_SetRenderLogicalPresentation(SDL_Renderer* renderer, int width, int height, SDL_RendererLogicalPresentation mode) {
     require(renderer && renderer->alive && width == 320 && height == 200);
-    return failure == Failure::LogicalSize ? -1 : 0;
+    require(mode == SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    return failure != Failure::LogicalSize;
 }
-int SDL_UpdateTexture(SDL_Texture* texture, const SDL_Rect*, const void* pixels, int pitch) {
+bool SDL_SetTextureScaleMode(SDL_Texture* handle, SDL_ScaleMode mode) {
+    require(handle && static_cast<TrackedTexture*>(handle)->alive && mode == SDL_SCALEMODE_NEAREST);
+    return failure != Failure::Scale;
+}
+bool SDL_SetTextureBlendMode(SDL_Texture* handle, SDL_BlendMode mode) {
+    require(handle && static_cast<TrackedTexture*>(handle)->alive && mode == SDL_BLENDMODE_NONE);
+    return failure != Failure::Blend;
+}
+bool SDL_UpdateTexture(SDL_Texture* handle, const SDL_Rect*, const void* pixels, int pitch) {
+    auto* texture = static_cast<TrackedTexture*>(handle);
     require(texture && texture->alive && pixels && pitch == 320 * sizeof(uint32_t));
     presentedTexture = texture;
-    return failure == Failure::Update ? -1 : 0;
+    return failure != Failure::Update;
 }
-int SDL_RenderClear(SDL_Renderer* renderer) {
+bool SDL_RenderClear(SDL_Renderer* renderer) {
     require(renderer && renderer->alive);
-    return failure == Failure::Clear ? -1 : 0;
+    return failure != Failure::Clear;
 }
-int SDL_RenderCopy(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect*, const SDL_Rect*) {
+bool SDL_RenderTexture(SDL_Renderer* renderer, SDL_Texture* handle, const SDL_FRect*, const SDL_FRect*) {
+    auto* texture = static_cast<TrackedTexture*>(handle);
     require(renderer && renderer->alive && texture && texture->alive && texture->renderer == renderer);
-    return failure == Failure::Copy ? -1 : 0;
+    return failure != Failure::Copy;
 }
-void SDL_RenderPresent(SDL_Renderer* renderer) { require(renderer && renderer->alive); ++presents; }
+bool SDL_RenderPresent(SDL_Renderer* renderer) {
+    require(renderer && renderer->alive);
+    if (failure == Failure::Present) return false;
+    ++presents;
+    return true;
+}
 const char* SDL_GetError() { return "test-error"; }
-void SDL_ClearError() { ++clears; }
+bool SDL_ClearError() { ++clears; return true; }
 
 static_assert(!std::is_copy_constructible_v<lezac::rendering::SdlDisplay>);
 static_assert(!std::is_move_constructible_v<lezac::rendering::SdlDisplay>);
@@ -135,7 +153,7 @@ int main(int argc, char** argv) {
     }
     require(argc == 1);
     constexpr std::array constructionFailures{Failure::Window, Failure::BothRenderers,
-        Failure::LogicalSize, Failure::Texture};
+        Failure::LogicalSize, Failure::Texture, Failure::Scale, Failure::Blend};
     for (const auto mode : constructionFailures) {
         lezac::rendering::SdlDisplay display;
         failure = mode;
@@ -165,12 +183,12 @@ int main(int argc, char** argv) {
             require(presentedTexture != previous && !previous->alive);
         }
         const int fallbackBefore = fallbackCalls, clearsBefore = clears;
-        failure = Failure::Accelerated;
+        failure = Failure::DefaultRenderer;
         display.initialize();
         display.present(canvas);
         require(fallbackCalls == fallbackBefore + 1 && clears == clearsBefore + 1);
         liveCounts(1);
-        for (const auto mode : {Failure::Update, Failure::Clear, Failure::Copy}) {
+        for (const auto mode : {Failure::Update, Failure::Clear, Failure::Copy, Failure::Present}) {
             const int before = presents;
             failure = mode;
             rejects([&] { display.present(canvas); });
@@ -181,6 +199,6 @@ int main(int argc, char** argv) {
         display.present(canvas);
     }
     liveCounts(0);
-    std::cout << "sdl_display_ownership=ok initial_failures=4 replacement_failures=4 repeated_success=8 "
-                 "presentation_failures=3 fallback=1 child_before_parent=1 production_app=0\n";
+    std::cout << "sdl_display_ownership=ok initial_failures=6 replacement_failures=6 repeated_success=8 "
+                 "presentation_failures=4 fallback=1 child_before_parent=1 production_app=0\n";
 }

@@ -23,8 +23,8 @@ void checkLevelStartKeys() {
     constexpr std::array fields{&FrameControls::p1Left, &FrameControls::p1Right, &FrameControls::p1Jump,
                                 &FrameControls::p1Down, &FrameControls::p2Left, &FrameControls::p2Right,
                                 &FrameControls::p2Jump, &FrameControls::p2Down};
-    std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
-    for (auto code : codes) keys[code] = 1;
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    for (auto code : codes) keys[code] = true;
     const auto physical = keys;
     for (int players : {1, 2}) {
         lezac::app::InputMapper input;
@@ -44,9 +44,9 @@ void checkLevelStartKeys() {
                     next.physicalArrowDown == (codes[i] == SDL_SCANCODE_DOWN), "portal bank alias leaked");
             require(keys == physical, "level reset changed the physical keyboard");
         }
-        keys[SDL_SCANCODE_X] = 0;
+        keys[SDL_SCANCODE_X] = false;
         input.clearHeldGameplayKeys(keys.data());
-        keys[SDL_SCANCODE_X] = 1;
+        keys[SDL_SCANCODE_X] = true;
         require(input.controlsFromKeyboard(keys.data(), players).p1Right, "unheld X was masked");
     }
 }
@@ -136,14 +136,14 @@ void checkMainMenuChoices() {
 void checkMainMenuCharacters() {
     using namespace lezac;
     using namespace ui;
-    for (SDL_Keycode code = SDLK_a; code <= SDLK_z; ++code) {
-        const auto lower = static_cast<Key>(static_cast<int>(Key::A) + code - SDLK_a);
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_LSHIFT, KMOD_RSHIFT, KMOD_CAPS,
-                                   KMOD_LSHIFT | KMOD_CAPS, KMOD_RSHIFT | KMOD_CAPS,
-                                   KMOD_LCTRL, KMOD_RCTRL, KMOD_LALT, KMOD_RALT,
-                                   KMOD_CTRL | KMOD_SHIFT | KMOD_CAPS, KMOD_ALT | KMOD_CAPS}) {
-            const bool uppercase = ((modifiers & KMOD_SHIFT) != 0) != ((modifiers & KMOD_CAPS) != 0);
-            const bool modified = (modifiers & (KMOD_CTRL | KMOD_ALT)) != 0;
+    for (SDL_Keycode code = SDLK_A; code <= SDLK_Z; ++code) {
+        const auto lower = static_cast<Key>(static_cast<int>(Key::A) + code - SDLK_A);
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_NONE, SDL_KMOD_LSHIFT, SDL_KMOD_RSHIFT, SDL_KMOD_CAPS,
+                                   SDL_KMOD_LSHIFT | SDL_KMOD_CAPS, SDL_KMOD_RSHIFT | SDL_KMOD_CAPS,
+                                   SDL_KMOD_LCTRL, SDL_KMOD_RCTRL, SDL_KMOD_LALT, SDL_KMOD_RALT,
+                                   SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_CAPS, SDL_KMOD_ALT | SDL_KMOD_CAPS}) {
+            const bool uppercase = ((modifiers & SDL_KMOD_SHIFT) != 0) != ((modifiers & SDL_KMOD_CAPS) != 0);
+            const bool modified = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) != 0;
             require(app::InputMapper::mainMenuKey(code, modifiers) == (uppercase || modified ? Key::Unknown : lower),
                     "main menu letter case/control translation");
             require(app::InputMapper::key(code) == lower, "physical key mapping changed");
@@ -152,28 +152,28 @@ void checkMainMenuCharacters() {
     for (SDL_Keycode code : {SDLK_1, SDLK_2, SDLK_KP_1, SDLK_KP_2}) {
         const bool keypad = code == SDLK_KP_1 || code == SDLK_KP_2;
         const auto digit = code == SDLK_1 || code == SDLK_KP_1 ? Key::One : Key::Two;
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_LSHIFT, KMOD_RSHIFT, KMOD_NUM,
-                                   KMOD_NUM | KMOD_LSHIFT, KMOD_NUM | KMOD_RSHIFT,
-                                   KMOD_CAPS, KMOD_CAPS | KMOD_NUM, KMOD_CAPS | KMOD_SHIFT,
-                                   KMOD_CAPS | KMOD_SHIFT | KMOD_NUM, KMOD_LCTRL, KMOD_RALT}) {
-            const bool shift = (modifiers & KMOD_SHIFT) != 0;
-            const bool numeric = keypad ? shift || ((modifiers & KMOD_NUM) != 0) : !shift;
-            const bool modified = (modifiers & (KMOD_CTRL | KMOD_ALT)) != 0;
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_NONE, SDL_KMOD_LSHIFT, SDL_KMOD_RSHIFT, SDL_KMOD_NUM,
+                                   SDL_KMOD_NUM | SDL_KMOD_LSHIFT, SDL_KMOD_NUM | SDL_KMOD_RSHIFT,
+                                   SDL_KMOD_CAPS, SDL_KMOD_CAPS | SDL_KMOD_NUM, SDL_KMOD_CAPS | SDL_KMOD_SHIFT,
+                                   SDL_KMOD_CAPS | SDL_KMOD_SHIFT | SDL_KMOD_NUM, SDL_KMOD_LCTRL, SDL_KMOD_RALT}) {
+            const bool shift = (modifiers & SDL_KMOD_SHIFT) != 0;
+            const bool numeric = keypad ? shift || ((modifiers & SDL_KMOD_NUM) != 0) : !shift;
+            const bool modified = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) != 0;
             require(app::InputMapper::mainMenuKey(code, modifiers) == (numeric && !modified ? digit : Key::Unknown),
                     "main menu numeric/keypad translation");
         }
     }
-    for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_LALT, KMOD_RALT, KMOD_ALT | KMOD_CTRL,
-                               KMOD_ALT | KMOD_SHIFT, KMOD_ALT | KMOD_CAPS}) {
+    for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_LALT, SDL_KMOD_RALT, SDL_KMOD_ALT | SDL_KMOD_CTRL,
+                               SDL_KMOD_ALT | SDL_KMOD_SHIFT, SDL_KMOD_ALT | SDL_KMOD_CAPS}) {
         require(app::InputMapper::mainMenuKey(SDLK_F2, modifiers) == Key::I &&
                 app::InputMapper::mainMenuKey(SDLK_F5, modifiers) == Key::L &&
                 app::InputMapper::mainMenuKey(SDLK_3, modifiers) == Key::Z,
                 "CRT extended-byte menu aliases changed");
     }
-    for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_CAPS})
+    for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_NONE, SDL_KMOD_SHIFT, SDL_KMOD_CTRL, SDL_KMOD_CAPS})
         require(app::InputMapper::mainMenuKey(SDLK_ESCAPE, modifiers) == Key::Escape,
                 "unmodified/shift/control Escape translation");
-    require(app::InputMapper::mainMenuKey(SDLK_ESCAPE, KMOD_ALT) == Key::Unknown &&
+    require(app::InputMapper::mainMenuKey(SDLK_ESCAPE, SDL_KMOD_ALT) == Key::Unknown &&
             app::InputMapper::key(SDLK_KP_0) == Key::Keypad0 &&
             app::InputMapper::key(SDLK_RCTRL) == Key::RightControl,
             "menu Alt-Escape or physical fire keys changed");
@@ -183,59 +183,59 @@ void checkBufferedMenuInput() {
     using namespace lezac;
     using namespace ui;
     const auto controlNoncharacters = {SDLK_1, SDLK_3, SDLK_4, SDLK_5, SDLK_7, SDLK_8,
-        SDLK_9, SDLK_0, SDLK_EQUALS, SDLK_SEMICOLON, SDLK_QUOTE, SDLK_BACKQUOTE,
+        SDLK_9, SDLK_0, SDLK_EQUALS, SDLK_SEMICOLON, SDLK_APOSTROPHE, SDLK_GRAVE,
         SDLK_COMMA, SDLK_PERIOD, SDLK_SLASH};
     for (auto code : controlNoncharacters) {
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_LCTRL, KMOD_RCTRL,
-                                   KMOD_CTRL | KMOD_SHIFT | KMOD_CAPS}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_LCTRL, SDL_KMOD_RCTRL,
+                                   SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_CAPS}) {
             app::InputMapper input;
             require(!app::InputMapper::isBufferedMenuKey(code, modifiers) &&
                     !input.bufferedMenuKeyDown(code, modifiers), "Control noncharacter was buffered");
         }
-        require(app::InputMapper::isBufferedMenuKey(code, KMOD_ALT | KMOD_CTRL),
+        require(app::InputMapper::isBufferedMenuKey(code, SDL_KMOD_ALT | SDL_KMOD_CTRL),
                 "Alt priority was lost to Control noncharacter filtering");
     }
     for (auto code : {SDLK_2, SDLK_6, SDLK_MINUS}) {
         app::InputMapper input;
-        require(input.bufferedMenuKeyDown(code, KMOD_CTRL) == Key::Unknown,
+        require(input.bufferedMenuKeyDown(code, SDL_KMOD_CTRL) == Key::Unknown,
                 "valid Control character was mistaken for no input");
     }
     for (auto code : {SDLK_F11, SDLK_F12})
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_CTRL, KMOD_ALT}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_NONE, SDL_KMOD_SHIFT, SDL_KMOD_CTRL, SDL_KMOD_ALT}) {
             app::InputMapper input;
             require(!input.bufferedMenuKeyDown(code, modifiers), "enhanced function key reached legacy CRT");
         }
     app::InputMapper input;
-    require(!input.bufferedMenuKeyDown(SDLK_TAB, KMOD_ALT) &&
-            !input.bufferedMenuKeyDown(SDLK_RETURN, KMOD_ALT), "unbuffered Alt command accepted");
+    require(!input.bufferedMenuKeyDown(SDLK_TAB, SDL_KMOD_ALT) &&
+            !input.bufferedMenuKeyDown(SDLK_RETURN, SDL_KMOD_ALT), "unbuffered Alt command accepted");
 
     const auto keypadOperators = {SDLK_KP_MINUS, SDLK_KP_PLUS, SDLK_KP_PERIOD,
                                   SDLK_KP_MULTIPLY, SDLK_KP_DIVIDE, SDLK_KP_ENTER};
     for (auto code : keypadOperators) {
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_LALT, KMOD_RALT,
-                                   KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_NUM}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_LALT, SDL_KMOD_RALT,
+                                   SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_NUM}) {
             app::InputMapper filtered;
             require(!app::InputMapper::isBufferedMenuKey(code, modifiers) &&
                     !filtered.bufferedMenuKeyDown(code, modifiers), "Alt keypad word reached legacy CRT");
         }
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_LCTRL, KMOD_RCTRL,
-                                   KMOD_CTRL | KMOD_SHIFT | KMOD_NUM}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_LCTRL, SDL_KMOD_RCTRL,
+                                   SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_NUM}) {
             app::InputMapper filtered;
             require(filtered.bufferedMenuKeyDown(code, modifiers).has_value() == (code == SDLK_KP_ENTER),
                     "Control keypad filtering lost the Enter exception");
         }
-        for (uint16_t modifiers : std::initializer_list<uint16_t>{KMOD_NONE, KMOD_SHIFT, KMOD_NUM}) {
+        for (uint16_t modifiers : std::initializer_list<uint16_t>{SDL_KMOD_NONE, SDL_KMOD_SHIFT, SDL_KMOD_NUM}) {
             app::InputMapper ordinary;
             require(ordinary.bufferedMenuKeyDown(code, modifiers).has_value(),
                     "unmodified keypad character was filtered");
         }
     }
     app::InputMapper decimal;
-    decimal.bufferedMenuKeyDown(SDLK_LALT, KMOD_ALT);
-    decimal.bufferedMenuKeyDown(SDLK_KP_1, KMOD_ALT);
+    decimal.bufferedMenuKeyDown(SDLK_LALT, SDL_KMOD_ALT);
+    decimal.bufferedMenuKeyDown(SDLK_KP_1, SDL_KMOD_ALT);
     for (auto code : keypadOperators)
-        require(!decimal.bufferedMenuKeyDown(code, KMOD_ALT), "keypad interruption added a character");
-    decimal.bufferedMenuKeyDown(SDLK_KP_8, KMOD_ALT);
+        require(!decimal.bufferedMenuKeyDown(code, SDL_KMOD_ALT), "keypad interruption added a character");
+    decimal.bufferedMenuKeyDown(SDLK_KP_8, SDL_KMOD_ALT);
     require(decimal.bufferedMenuKeyUp(SDLK_LALT) == Key::L,
             "keypad decimal did not contribute zero or operator cleared pending digits");
 
@@ -243,9 +243,9 @@ void checkBufferedMenuInput() {
                               SDLK_KP_5, SDLK_KP_6, SDLK_KP_7, SDLK_KP_8, SDLK_KP_9};
     for (int value = 0; value <= 511; ++value) {
         app::InputMapper composed;
-        require(!composed.bufferedMenuKeyDown(SDLK_LALT, KMOD_ALT), "Alt make added a character");
+        require(!composed.bufferedMenuKeyDown(SDLK_LALT, SDL_KMOD_ALT), "Alt make added a character");
         for (const auto digit : {value / 100, value / 10 % 10, value % 10})
-            require(!composed.bufferedMenuKeyDown(digits[digit], KMOD_ALT | KMOD_CTRL | KMOD_SHIFT | KMOD_NUM),
+            require(!composed.bufferedMenuKeyDown(digits[digit], SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_SHIFT | SDL_KMOD_NUM),
                     "Alt keypad character arrived before release");
         require(!composed.bufferedMenuKeyUp(SDLK_KP_0), "keypad release committed Alt input");
         const auto character = composed.bufferedMenuKeyUp(SDLK_LALT);
@@ -257,25 +257,25 @@ void checkBufferedMenuInput() {
 
     auto languageDigits = [&](app::InputMapper& composed) {
         for (auto code : {SDLK_KP_1, SDLK_KP_0, SDLK_KP_8})
-            require(!composed.bufferedMenuKeyDown(code, KMOD_ALT), "language digits leaked before release");
+            require(!composed.bufferedMenuKeyDown(code, SDL_KMOD_ALT), "language digits leaked before release");
     };
     app::InputMapper overlapping;
-    overlapping.bufferedMenuKeyDown(SDLK_LALT, KMOD_LALT);
+    overlapping.bufferedMenuKeyDown(SDLK_LALT, SDL_KMOD_LALT);
     languageDigits(overlapping);
-    overlapping.bufferedMenuKeyDown(SDLK_RALT, KMOD_ALT);
+    overlapping.bufferedMenuKeyDown(SDLK_RALT, SDL_KMOD_ALT);
     require(overlapping.bufferedMenuKeyUp(SDLK_RALT) == Key::L, "first Alt release did not commit character");
-    require(overlapping.bufferedMenuKeyDown(SDLK_KP_1, KMOD_LALT | KMOD_NUM) == Key::One &&
+    require(overlapping.bufferedMenuKeyDown(SDLK_KP_1, SDL_KMOD_LALT | SDL_KMOD_NUM) == Key::One &&
             !overlapping.bufferedMenuKeyUp(SDLK_LALT), "BIOS Alt flag did not clear on first release");
-    overlapping.bufferedMenuKeyDown(SDLK_RALT, KMOD_RALT);
+    overlapping.bufferedMenuKeyDown(SDLK_RALT, SDL_KMOD_RALT);
     languageDigits(overlapping);
     require(overlapping.bufferedMenuKeyUp(SDLK_RALT) == Key::L, "new Alt sequence retained stale digits");
     app::InputMapper interrupted;
-    interrupted.bufferedMenuKeyDown(SDLK_LALT, KMOD_ALT);
-    interrupted.bufferedMenuKeyDown(SDLK_KP_1, KMOD_ALT);
-    require(interrupted.bufferedMenuKeyDown(SDLK_a, KMOD_ALT) == Key::Unknown,
+    interrupted.bufferedMenuKeyDown(SDLK_LALT, SDL_KMOD_ALT);
+    interrupted.bufferedMenuKeyDown(SDLK_KP_1, SDL_KMOD_ALT);
+    require(interrupted.bufferedMenuKeyDown(SDLK_A, SDL_KMOD_ALT) == Key::Unknown,
             "Alt letter was mistaken for no input");
-    interrupted.bufferedMenuKeyDown(SDLK_KP_0, KMOD_ALT);
-    interrupted.bufferedMenuKeyDown(SDLK_KP_8, KMOD_ALT);
+    interrupted.bufferedMenuKeyDown(SDLK_KP_0, SDL_KMOD_ALT);
+    interrupted.bufferedMenuKeyDown(SDLK_KP_8, SDL_KMOD_ALT);
     require(interrupted.bufferedMenuKeyUp(SDLK_LALT) == Key::L,
             "buffered Alt letter cleared pending decimal digits");
 }
@@ -293,7 +293,7 @@ int main(int argc, char** argv) {
                               SDLK_LALT, SDLK_RALT, SDLK_LGUI, SDLK_RGUI, SDLK_CAPSLOCK,
                               SDLK_NUMLOCKCLEAR, SDLK_SCROLLLOCK})
             require(!app::InputMapper::isBufferedMenuKey(key), "non-buffered key accepted");
-        for (const auto key : {SDLK_1, SDLK_2, SDLK_l, SDLK_ESCAPE, SDLK_SPACE, SDLK_F1, SDLK_LEFT, SDLK_KP_0})
+        for (const auto key : {SDLK_1, SDLK_2, SDLK_L, SDLK_ESCAPE, SDLK_SPACE, SDLK_F1, SDLK_LEFT, SDLK_KP_0})
             require(app::InputMapper::isBufferedMenuKey(key), "buffered menu key rejected");
         UiController ui;
         RecordStore records;

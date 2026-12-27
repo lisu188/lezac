@@ -52,9 +52,11 @@ def probe_paths(text: str) -> set[str]:
 
 
 class ReviewHistoryRepairs(unittest.TestCase):
-    def test_rendering_exports_sdl_search_directories(self) -> None:
+    def test_rendering_links_the_selected_sdl3_target(self) -> None:
         text = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
-        self.assertRegex(text, r'(?m)^target_link_directories\(lezac_rendering PUBLIC \$\{SDL2_LIBRARY_DIRS\}\)$')
+        self.assertIn('find_package(SDL3 3.2 CONFIG REQUIRED COMPONENTS SDL3-shared)', text)
+        self.assertIn('target_link_libraries(lezac_rendering PUBLIC lezac_resources PRIVATE SDL3::SDL3-shared)', text)
+        self.assertNotIn('target_link_directories(lezac_rendering', text)
 
     def test_support_column_timeout_has_headroom(self) -> None:
         text = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')

@@ -69,12 +69,10 @@ foreach(resource IN LISTS json_resources original_resources)
     math(EXPR resource_count "${resource_count} + 1")
 endforeach()
 
-set(sdl2_runtime 0)
-if(WIN32)
-    if(NOT EXISTS "${INSTALL_DIR}/SDL2.dll")
-        message(FATAL_ERROR "installed SDL2.dll missing")
-    endif()
-    set(sdl2_runtime 1)
+set(sdl3_runtime 0)
+if(WIN32 OR CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    # The install step checks the selected SDL3 runtime's full file hash.
+    set(sdl3_runtime 1)
 endif()
 
 set(path_isolated 0)
@@ -87,6 +85,12 @@ if(WIN32)
 endif()
 set(ENV{SDL_VIDEODRIVER} dummy)
 set(ENV{SDL_AUDIODRIVER} dummy)
+set(ENV{SDL_VIDEO_DRIVER} dummy)
+set(ENV{SDL_AUDIO_DRIVER} dummy)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    unset(ENV{LD_LIBRARY_PATH})
+    set(path_isolated 1)
+endif()
 execute_process(
     COMMAND "${exe_path}" --validate
     WORKING_DIRECTORY "${INSTALL_DIR}"
@@ -101,4 +105,4 @@ if(NOT validate_output MATCHES "level_7=140x52 objective_tile=106 required_bonus
     message(FATAL_ERROR "installed executable validation output changed\n${validate_output}")
 endif()
 
-message("install_layout=ok resources=${resource_count} sdl2_runtime=${sdl2_runtime} validate=1 path_isolated=${path_isolated} prefix=${INSTALL_DIR}")
+message("install_layout=ok resources=${resource_count} sdl3_runtime=${sdl3_runtime} validate=1 path_isolated=${path_isolated} prefix=${INSTALL_DIR}")

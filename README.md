@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/lisu188/lezac/actions/workflows/ci.yml/badge.svg)](https://github.com/lisu188/lezac/actions/workflows/ci.yml)
 
-An unofficial, evidence-driven **C++23 / SDL2 reconstruction** of *Larax & Zaco v1.0*, the 1996 DOS platform-strategy game by Zanobi Software. The project reconstructs the game's rules, presentation, data formats, and runtime behavior by comparing a native implementation with the original `LEZAC.EXE`.
+An unofficial, evidence-driven **C++23 / SDL3 reconstruction** of *Larax & Zaco v1.0*, the 1996 DOS platform-strategy game by Zanobi Software. The project reconstructs the game's rules, presentation, data formats, and runtime behavior by comparing a native implementation with the original `LEZAC.EXE`.
 
 > **Work in progress:** the port is not functionally complete. Passing targeted comparisons does **not** establish whole-game playability, universal pixel parity, or original audio/timing fidelity. See the [current recovery status](docs/recovery/port_completion_status.md).
 
@@ -28,11 +28,11 @@ See the [boss comparison report](docs/recovery/boss_extended_combat_runtime_2026
 
 The included [original English manual](ENGLISH.DOC) describes a one- or two-player action/strategy game. Players place bombs of varying strength to destroy a required portion of the environment, collect objective bonuses, and progress through levels while avoiding falling debris, explosions, and roaming monsters. Enemies can drop health, points, ammunition, and other rewards.
 
-The original shareware version was released on **April 23, 1996** by **Zanobi Software** (Stefano Zanobi). It targets DOS-era VGA hardware; this project instead runs a reconstructed game loop on a modern SDL2 backend.
+The original shareware version was released on **April 23, 1996** by **Zanobi Software** (Stefano Zanobi). It targets DOS-era VGA hardware; this project instead runs a reconstructed game loop on a modern SDL3 backend.
 
 ## What is implemented
 
-- C++ simulation and SDL2 display, input, and audio paths
+- C++ simulation and SDL3 display, input, and audio paths
 - Loaders and preservation checks for the shipped sprite, palette, level, background, sound, and records formats
 - Menus, HUD, player controls, bombs, explosions, monsters, spawners, pickups, and selected multi-player flows
 - Targeted level transitions, death/reentry behavior, records, and level-7 boss scenarios
@@ -43,14 +43,18 @@ These are **implemented subsystems and tested scenarios**, not a claim that ever
 
 ## Build and run
 
-Requirements: **CMake 3.20+**, a **C++23** compiler, **SDL2**, and **pkg-config**. Ninja is used below but is optional.
+Requirements: **CMake 3.20+**, a **C++23** compiler, and **SDL3 3.2+** with its shared library and CMake configuration. Ninja is used below but is optional for the game.
 
 CMake reads the included `LEZAC.EXE` as data to extract [the bilingual information and instruction screens](docs/recovery/title_text_banks.md). The installed port does not need the DOS executable.
 
-On Ubuntu/Debian, install build dependencies:
+On distributions providing SDL3, install the development package (e.g. `libsdl3-dev`). On Ubuntu 24.04, the CI helper builds the checksum-pinned SDL 3.4.22 release in a private directory. Only that explicit step downloads SDL:
 
 ```sh
-sudo apt-get install cmake ninja-build pkg-config libsdl2-dev g++
+sudo apt-get install cmake ninja-build pkg-config g++ \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+  libxkbcommon-dev libgl-dev libegl-dev libasound2-dev libpulse-dev libwayland-dev libdecor-0-dev
+cmake -DSDL3_WORK="$PWD/build/sdl3-sdk" -P tools/build_sdl3.cmake
+export SDL3_DIR="$PWD/build/sdl3-sdk/prefix/lib/cmake/SDL3"
 ```
 
 From the repository root:
@@ -61,7 +65,9 @@ cmake --build build --parallel
 ./build/lezac_cpp
 ```
 
-Run from the repository root so the executable can find the shipped game resources. Windows builds are covered by the [CI workflow](.github/workflows/ci.yml); Windows builds additionally need a C++23-capable toolchain and a discoverable SDL2 installation/runtime.
+Run from the repository root or the build output directory. Windows builds can use the MSYS2 `mingw-w64-x86_64-sdl3` package or the [native MSVC helper](README_RECONSTRUCTION.md#native-windows-validation). To build with an official Visual C++ SDK, point `SDL3_DIR` at its `cmake` directory. CMake copies the selected DLL beside the game. Linux installs include `libSDL3.so.0` and resolve it relative to the installed executable.
+
+The game uses SDL3 directly. Original DOSBox observations use their own runtime. The existing `SDL_AUDIODRIVER=dummy` and `SDL_VIDEODRIVER=dummy` launch settings are honored even when SDL3-specific environment settings are inherited.
 
 ### Tests and reproducible captures
 

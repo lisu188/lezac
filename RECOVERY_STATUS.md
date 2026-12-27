@@ -4,6 +4,14 @@ Last reviewed: 2026-09-19
 Branch: `codex/recover-player-key-ownership`
 Baseline: `origin/main` at PR #234
 
+## Current Runtime
+
+The native C++23 application uses SDL3 for video, input and streamed audio.
+See the [build instructions](README.md#build-and-run) and
+[native validation helper](README_RECONSTRUCTION.md#native-windows-validation).
+Older SDL2 build and validation entries below describe their original runs.
+The DOS reference captures and their runtime identities are unchanged.
+
 ## Natural Level 2 Forward Writeback
 
 The [production comparison](docs/recovery/natural_forward_writeback.md)

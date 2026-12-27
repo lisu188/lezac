@@ -33,7 +33,7 @@
 #include "gameplay/player_start.hpp"
 #include "ui/models.hpp"
 #include "rendering/presentation_state.hpp"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <chrono>
 #include "app/sdl_runtime.hpp"
 #include "app/startup_clock.hpp"
@@ -238,11 +238,11 @@ public:
             ++frames;
             const auto view = gameplay_.view();
             if (ui_.snapshot().menu || levelFlow_.intro().active) pushKeyDown(SDLK_1);
-            else if (!fired) { pushKeyDown(SDLK_n); fired = true; }
+            else if (!fired) { pushKeyDown(SDLK_N); fired = true; }
             if (view.logicTick_ >= 12 || frames >= 100) {
                 SDL_Event event{};
-                event.type = SDL_QUIT;
-                if (SDL_PushEvent(&event) < 0) throw std::runtime_error(SDL_GetError());
+                event.type = SDL_EVENT_QUIT;
+                if (!SDL_PushEvent(&event)) throw std::runtime_error(SDL_GetError());
             }
         };
         run();
@@ -387,12 +387,12 @@ public:
         if (captureHud)
             header["hud_completion_source"] = trace::quote("live-presentation-state-v1");
         output << trace::object(header) << '\n';
-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        sdl_.useDummyAudio();
         randomSeed_ = route.seed;
         replayClockEnabled_ = true;
         replayTime_ = std::chrono::milliseconds{0};
         replayPresentationOffset_ = 0;
-        std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const std::string oldRecordPath = recordStore_.path();
         recordStore_.setPath(joinPath(outDir, "RECS.DAT"));
         uint64_t sequence = 0;
@@ -507,9 +507,9 @@ public:
                 };
             }
             const std::map<std::string, SDL_Keycode> keycodes{{"1", SDLK_1}, {"2", SDLK_2},
-                {"return", SDLK_RETURN}, {"escape", SDLK_ESCAPE}, {"l", SDLK_l}, {"s", SDLK_s},
-                {"e", SDLK_e}, {"r", SDLK_r}, {"p", SDLK_p}, {"z", SDLK_z}, {"x", SDLK_x},
-                {"m", SDLK_m}, {"n", SDLK_n}, {"c", SDLK_c}, {"left", SDLK_LEFT},
+                {"return", SDLK_RETURN}, {"escape", SDLK_ESCAPE}, {"l", SDLK_L}, {"s", SDLK_S},
+                {"e", SDLK_E}, {"r", SDLK_R}, {"p", SDLK_P}, {"z", SDLK_Z}, {"x", SDLK_X},
+                {"m", SDLK_M}, {"n", SDLK_N}, {"c", SDLK_C}, {"left", SDLK_LEFT},
                 {"right", SDLK_RIGHT}, {"up", SDLK_UP}, {"down", SDLK_DOWN}, {"insert", SDLK_INSERT}};
             size_t nextEvent = 0;
             bool running = true;
@@ -527,16 +527,16 @@ public:
                 while (nextEvent < route.events.size() && route.events[nextEvent].tick == tick - 1) {
                     const auto& event = route.events[nextEvent++];
                     const SDL_Keycode code = keycodes.at(event.key);
-                    const SDL_Scancode scan = SDL_GetScancodeFromKey(code);
-                    if (scan <= SDL_SCANCODE_UNKNOWN || scan >= SDL_NUM_SCANCODES)
+                    const SDL_Scancode scan = SDL_GetScancodeFromKey(code, nullptr);
+                    if (scan <= SDL_SCANCODE_UNKNOWN || scan >= SDL_SCANCODE_COUNT)
                         throw std::runtime_error("level1 replay has an unmapped key");
                     SDL_Event sdl{};
-                    sdl.type = event.action == "up" ? SDL_KEYUP : SDL_KEYDOWN;
-                    sdl.key.state = event.action == "up" ? SDL_RELEASED : SDL_PRESSED;
+                    sdl.type = event.action == "up" ? SDL_EVENT_KEY_UP : SDL_EVENT_KEY_DOWN;
+                    sdl.key.down = event.action != "up";
                     sdl.key.repeat = event.action == "repeat";
-                    sdl.key.keysym.sym = code;
-                    sdl.key.keysym.scancode = scan;
-                    if (SDL_PushEvent(&sdl) != 1) throw std::runtime_error("level1 replay cannot queue event");
+                    sdl.key.key = code;
+                    sdl.key.scancode = scan;
+                    if (!SDL_PushEvent(&sdl)) throw std::runtime_error("level1 replay cannot queue event");
                     keys[scan] = event.action != "up";
                     events.push_back(trace::object({{"action", trace::quote(event.action)}, {"key", trace::quote(event.key)}}));
                 }
@@ -679,7 +679,7 @@ public:
                 if (debugInteractiveTickObserver_) observeLiveState([&] { debugInteractiveTickObserver_(); });
             },
             [&stop] { return stop(); },
-            [] { return SDL_GetTicks(); },
+            [] { return lezac::app::SdlRuntime::ticks(); },
             [](uint32_t ms) { SDL_Delay(ms); }
         });
     }
@@ -736,7 +736,7 @@ public:
         runInteractive(
             [this] {
                 return governedRunDeadlineMs_ != 0 &&
-                       SDL_GetTicks() - governedRunStartMs_ >=
+                       lezac::app::SdlRuntime::ticks() - governedRunStartMs_ >=
                            governedRunDeadlineMs_;
             },
             [this] {
@@ -746,7 +746,7 @@ public:
                 ui_.setMenu(false);
                 levelFlow_.setInteractiveEnabled(false);
                 levelFlow_.restoreIntro({});
-                governedRunStartMs_ = SDL_GetTicks();
+                governedRunStartMs_ = lezac::app::SdlRuntime::ticks();
                 governedRunStartLogicTick_ = gameplayView().logicTick_;
             });
     }
@@ -764,7 +764,7 @@ public:
         const uint32_t startLogicTick = governedRunStartLogicTick_;
         const long ticks = governedRunTicks_;
         const double elapsedSeconds =
-            static_cast<double>(SDL_GetTicks() - start) / 1000.0;
+            static_cast<double>(lezac::app::SdlRuntime::ticks() - start) / 1000.0;
         const double ticksPerSecond =
             elapsedSeconds > 0.0 ? ticks / elapsedSeconds : 0.0;
         const long logicTicks =
@@ -839,19 +839,19 @@ public:
         resetLevel(0);
         bool running = true;
 
-        pushKeyDown(SDLK_i);
+        pushKeyDown(SDLK_I);
         processEvents(running);
         if (ui_.snapshot().page != MenuPage::Info) {
             throw std::runtime_error("info key did not open info page");
         }
 
-        pushKeyDown(SDLK_z);
+        pushKeyDown(SDLK_Z);
         processEvents(running);
         if (ui_.snapshot().page != MenuPage::Instructions) {
             throw std::runtime_error("instructions key did not open instructions page");
         }
 
-        pushKeyDown(SDLK_r);
+        pushKeyDown(SDLK_R);
         processEvents(running);
         if (ui_.snapshot().page != MenuPage::Records) {
             throw std::runtime_error("records key did not open records page");
@@ -870,9 +870,9 @@ public:
         }
 
         int twoPlayerViewWidth = gameplayViewWidth_;
-        pushKeyDown(SDLK_r);
+        pushKeyDown(SDLK_R);
         processEvents(running);
-        pushKeyDown(SDLK_e);
+        pushKeyDown(SDLK_E);
         processEvents(running);
         if (gameplayViewWidth_ != twoPlayerViewWidth) {
             throw std::runtime_error("two-player game changed one-player view width");
@@ -885,7 +885,7 @@ public:
         int player2BombY = static_cast<int>(player2_.y) / 8;
         int player1SmallBombs = bombInventory_.counts[0];
         int player2SmallBombs = bombInventory2_.counts[0];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != twoPlayerBombs + 1 ||
@@ -1102,7 +1102,7 @@ public:
 
         size_t bombCount = bombs_.size();
         int smallBombs = bombInventory_.counts[0];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != bombCount + 1) {
@@ -1162,7 +1162,7 @@ public:
         FrameInspection backgroundOnFrame =
             inspectRenderedFrame("controls-background-on");
         bool background = ui_.snapshot().showBackground;
-        pushKeyDown(SDLK_s);
+        pushKeyDown(SDLK_S);
         processEvents(running);
         if (ui_.snapshot().showBackground == background) {
             throw std::runtime_error("background toggle key did not change state");
@@ -1174,7 +1174,7 @@ public:
         }
 
         int viewWidth = gameplayViewWidth_;
-        pushKeyDown(SDLK_e);
+        pushKeyDown(SDLK_E);
         processEvents(running);
         if (gameplayViewWidth_ >= viewWidth) {
             throw std::runtime_error("E key did not reduce playfield width");
@@ -1186,7 +1186,7 @@ public:
             throw std::runtime_error("reduced playfield width did not change frame");
         }
 
-        pushKeyDown(SDLK_r);
+        pushKeyDown(SDLK_R);
         processEvents(running);
         if (gameplayViewWidth_ != viewWidth) {
             throw std::runtime_error("R key did not restore playfield width");
@@ -1199,26 +1199,26 @@ public:
 
         const auto widthBackdrop = presentation_.backdropBuffer();
         for (int step = 1; step <= 20; ++step) {
-            pushKeyDown(SDLK_e, true);
+            pushKeyDown(SDLK_E, true);
             processEvents(running);
             if (gameplayViewWidth_ != std::max(168, 320 - step * 8))
                 throw std::runtime_error("E key width step or lower bound differs from original");
         }
         inspectRenderedFrame("controls-view-width-minimum");
         const auto minimumWidthPixels = fb_;
-        pushKeyDown(SDLK_e, true);
+        pushKeyDown(SDLK_E, true);
         processEvents(running);
         if (gameplayViewWidth_ != 168 || fb_ != minimumWidthPixels)
             throw std::runtime_error("ignored minimum-width key repainted the playfield");
         for (int step = 1; step <= 20; ++step) {
-            pushKeyDown(SDLK_r, true);
+            pushKeyDown(SDLK_R, true);
             processEvents(running);
             if (gameplayViewWidth_ != std::min(320, 168 + step * 8))
                 throw std::runtime_error("R key width step or upper bound differs from original");
         }
         const auto maximumWidthFrame = inspectRenderedFrame("controls-view-width-maximum");
         const auto maximumWidthPixels = fb_;
-        pushKeyDown(SDLK_r, true);
+        pushKeyDown(SDLK_R, true);
         processEvents(running);
         if (gameplayViewWidth_ != 320 || fb_ != maximumWidthPixels ||
             maximumWidthFrame.hash != backgroundOffFrame.hash || presentation_.backdropPitch() != 320 ||
@@ -1261,7 +1261,7 @@ public:
         smokeCompleteCurrentLevelFromMapProgress();
 
         size_t preResetBombs = bombs_.size();
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != preResetBombs + 1) {
@@ -1295,12 +1295,12 @@ public:
             }
         };
         prepareWaitingPair();
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         pushKeyDown(SDLK_KP_0);
         SDL_Event released{};
-        released.type = SDL_KEYUP;
-        released.key.keysym.sym = SDLK_n;
-        if (SDL_PushEvent(&released) < 0) throw std::runtime_error("cannot push reentry key release");
+        released.type = SDL_EVENT_KEY_UP;
+        released.key.key = SDLK_N;
+        if (!SDL_PushEvent(&released)) throw std::runtime_error("cannot push reentry key release");
         processEvents(running);
         updateWithControls({}, 0);
         if (!playerDead_ || player2Dead_ || reentryFire1_ || reentryFire2_ || !bombs_.empty()) {
@@ -1314,7 +1314,7 @@ public:
             prepareWaitingPair();
             FrameControls controls;
             if (events) {
-                pushKeyDown(SDLK_n);
+                pushKeyDown(SDLK_N);
                 pushKeyDown(SDLK_KP_0);
                 processEvents(running);
             } else {
@@ -1383,16 +1383,16 @@ public:
         };
 
         FrameInspection mainFrame = inspectMenuPage(MenuPage::Main, "main");
-        press(SDLK_i);
+        press(SDLK_I);
         FrameInspection infoFrame = inspectMenuPage(MenuPage::Info, "info");
-        press(SDLK_z);
+        press(SDLK_Z);
         FrameInspection instructionsFrame =
             inspectMenuPage(MenuPage::Instructions, "instructions");
         clearSoundLatch();
         sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
         lezac::core::TurboRandom expectedRecordsRandom(randomSeed_);
         for (int i = 0; i < 8; ++i) expectedRecordsRandom.range(0, 1);
-        press(SDLK_r);
+        press(SDLK_R);
         FrameInspection recordsFrame = inspectMenuPage(MenuPage::Records, "records");
         inspectMenuPage(MenuPage::Records, "records-redraw");
         if (randomSeed_ != expectedRecordsRandom.seed())
@@ -1419,7 +1419,7 @@ public:
             !frameInspector_.regionHasVariation(0, 24, kScreenW, kScreenH - 24)) {
             throw std::runtime_error("one-player start frame did not expose HUD/world");
         }
-        press(SDLK_s);
+        press(SDLK_S);
         if (ui_.snapshot().showBackground) {
             throw std::runtime_error("gameplay background toggle did not turn off background");
         }
@@ -3006,7 +3006,7 @@ public:
     }
 
     void debugOriginalActorConstructorVelocity(const std::string& outputPath) {
-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        sdl_.useDummyAudio();
         load();
         resetLevel(0);
         if (sharedActorCount() != 0)
@@ -3322,7 +3322,7 @@ public:
         // Controlled retained-border probes complement the natural HUD indices.
         canvas_.indexedPixel(1, 1, 230, argb(palette_, 230));
         canvas_.pixel(0, 0, 0xff123456u);
-        std::array<uint8_t, SDL_NUM_SCANCODES> keyboard{};
+        std::array<bool, SDL_SCANCODE_COUNT> keyboard{};
         replayKeyboard_ = keyboard.data();
         if (!outDir.empty()) std::filesystem::create_directories(outDir);
         size_t indexedComparisons = 0, rgbComparisons = 0, recoloredWorld = 0, recoloredHud = 0;
@@ -3398,7 +3398,7 @@ public:
 
         size_t bombsBefore = bombs_.size();
         int smallBombsBefore = bombInventory_.counts[0];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != bombsBefore + 1 ||
@@ -3707,7 +3707,7 @@ public:
             }
             capture("020_level1_tile24_aligned");
 
-            pushKeyDown(SDLK_n);
+            pushKeyDown(SDLK_N);
             processEvents(running);
             updateWithControls({}, 0);
             if (bombs_.empty() || bombs_.back().x != 24 || bombs_.back().y != 21) {
@@ -3810,7 +3810,7 @@ public:
             }
             capture("010_monster_bomb_start");
 
-            pushKeyDown(SDLK_n);
+            pushKeyDown(SDLK_N);
             processEvents(running);
             updateWithControls({}, 0);
             if (bombs_.empty() || bombs_.back().owner != 1) {
@@ -4120,7 +4120,7 @@ public:
                 controls.p1Right = frame >= 140;
                 controls.p1Jump = frame == 140 || frame == 180;
                 if (frame == 70 || frame == 110 || frame == 150 || frame == 190) {
-                    pushKeyDown(SDLK_n);
+                    pushKeyDown(SDLK_N);
                     processEvents(running);
                 }
                 updateWithControls(controls, 1.0f / 60.0f);
@@ -4632,7 +4632,7 @@ public:
 
         size_t bombsBefore = bombs_.size();
         int smallBombsBefore = bombInventory_.counts[0];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != bombsBefore + 1 || bombs_.back().x != 24 ||
@@ -4683,7 +4683,7 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-pause-start");
         size_t bombsBefore = bombs_.size();
         int smallBombsBefore = bombInventory_.counts[0];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != bombsBefore + 1 ||
@@ -4704,7 +4704,7 @@ public:
         size_t bombsArmed = bombs_.size();
         int smallBombsArmed = bombInventory_.counts[0];
 
-        pushKeyDown(SDLK_p);
+        pushKeyDown(SDLK_P);
         processEvents(running);
         if (!ui_.snapshot().paused || ui_.snapshot().menu) {
             throw std::runtime_error("P key did not enter pause state");
@@ -4715,7 +4715,7 @@ public:
             throw std::runtime_error("pause overlay did not change the rendered frame");
         }
 
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         FrameControls pausedControls;
         pausedControls.p1Right = true;
@@ -4733,7 +4733,7 @@ public:
         }
         inspectRenderedFrame("autoplayer-pause-frozen");
 
-        pushKeyDown(SDLK_p);
+        pushKeyDown(SDLK_P);
         processEvents(running);
         if (ui_.snapshot().paused || ui_.snapshot().menu) {
             throw std::runtime_error("P key did not leave pause state");
@@ -4750,7 +4750,7 @@ public:
         }
         inspectRenderedFrame("autoplayer-pause-advanced");
 
-        pushKeyDown(SDLK_p);
+        pushKeyDown(SDLK_P);
         processEvents(running);
         if (!ui_.snapshot().paused) {
             throw std::runtime_error("pause flow could not re-enter pause before escape");
@@ -5211,7 +5211,7 @@ public:
 
         size_t bombsBefore = bombs_.size();
         int mediumBefore = bombInventory_.counts[1];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.size() != bombsBefore + 1 ||
@@ -5399,7 +5399,7 @@ public:
         initSdl();
         std::filesystem::path recordPath =
             std::filesystem::temp_directory_path() /
-            ("lezac_autoplayer_records_" + std::to_string(SDL_GetTicks()) + ".json");
+            ("lezac_autoplayer_records_" + std::to_string(lezac::app::SdlRuntime::ticks()) + ".json");
         std::filesystem::remove(recordPath);
         recordStore_.setPath(recordPath.string());
         saveRecords(recordStore_.path(), recordStore_.records());
@@ -5423,7 +5423,7 @@ public:
         }
 
         bool running = true;
-        for (SDL_Keycode key : {SDLK_b, SDLK_o, SDLK_t, SDLK_RETURN}) {
+        for (SDL_Keycode key : {SDLK_B, SDLK_O, SDLK_T, SDLK_RETURN}) {
             pushKeyDown(key);
             processEvents(running);
         }
@@ -5460,7 +5460,7 @@ public:
             throw std::runtime_error("monster reward autoplayer failed to start level 1");
         }
 
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.empty() || bombs_.back().owner != 1) {
@@ -5645,7 +5645,7 @@ public:
 
         player_.x = 40.0f;
         player_.y = 24.0f;
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.empty() || bombs_.back().type != BombType::Small) {
@@ -5801,7 +5801,7 @@ public:
 
         player_.x = static_cast<float>(monsters_.front().x);
         player_.y = static_cast<float>(monsters_.front().y);
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.empty() || bombs_.back().type != BombType::Medium) {
@@ -5898,7 +5898,7 @@ public:
         bombInventory_.selected = BombType::Medium;
         player_.x = static_cast<float>(monsters_.front().x);
         player_.y = static_cast<float>(monsters_.front().y);
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.empty() || bombs_.back().type != BombType::Medium) {
@@ -7325,13 +7325,13 @@ public:
             (!afterEscape.empty() && afterEscape[0].score == 999999u)) {
             throw std::runtime_error("name entry did not ignore Escape");
         }
-        onKey(SDLK_t, running);
-        onKey(SDLK_e, running);
-        onKey(SDLK_s, running);
-        onKey(SDLK_t, running);
+        onKey(SDLK_T, running);
+        onKey(SDLK_E, running);
+        onKey(SDLK_S, running);
+        onKey(SDLK_T, running);
         onKey(SDLK_KP_1, running);
         onKey(SDLK_DELETE, running);
-        onKey(SDLK_x, running);
+        onKey(SDLK_X, running);
         onKey(SDLK_BACKSPACE, running);
         onKey(SDLK_RETURN, running);
         auto reloaded = loadRecords(path);
@@ -7350,16 +7350,16 @@ public:
         if (ui_.snapshot().page != MenuPage::NameEntry) {
             throw std::runtime_error("third high score did not open name entry");
         }
-        onKey(SDLK_a, running);
-        onKey(SDLK_b, running);
+        onKey(SDLK_A, running);
+        onKey(SDLK_B, running);
         onKey(SDLK_SPACE, running);
-        onKey(SDLK_c, running);
-        onKey(SDLK_d, running);
-        onKey(SDLK_e, running);
-        onKey(SDLK_f, running);
-        onKey(SDLK_g, running);
-        onKey(SDLK_h, running);
-        onKey(SDLK_i, running);
+        onKey(SDLK_C, running);
+        onKey(SDLK_D, running);
+        onKey(SDLK_E, running);
+        onKey(SDLK_F, running);
+        onKey(SDLK_G, running);
+        onKey(SDLK_H, running);
+        onKey(SDLK_I, running);
         onKey(SDLK_RETURN, running);
         auto capped = loadRecords(path);
         if (capped.empty() || capped[0].score != 1000000u ||
@@ -7390,13 +7390,13 @@ public:
         if (ui_.snapshot().page != MenuPage::NameEntry) {
             throw std::runtime_error("fifth high score did not open name entry");
         }
-        onKey(SDLK_n, running);
-        onKey(SDLK_e, running);
-        onKey(SDLK_s, running);
-        onKey(SDLK_s, running);
-        onKey(SDLK_u, running);
-        onKey(SDLK_n, running);
-        onKey(SDLK_o, running);
+        onKey(SDLK_N, running);
+        onKey(SDLK_E, running);
+        onKey(SDLK_S, running);
+        onKey(SDLK_S, running);
+        onKey(SDLK_U, running);
+        onKey(SDLK_N, running);
+        onKey(SDLK_O, running);
         onKey(SDLK_RETURN, running);
         auto typedNessuno = loadRecords(path);
         if (typedNessuno.empty() || typedNessuno[0].score != 1000002u ||
@@ -7438,7 +7438,7 @@ public:
         }
 
         bool running = true;
-        onKey(SDLK_a, running);
+        onKey(SDLK_A, running);
         FrameInspection oneFrame = inspectRenderedFrame("record-name-cursor-one");
         std::vector<uint32_t> onePixels = fb_;
         int oneSlot = gameRenderer_.nameEntryCursorSlot(recordStore_.pending().name);
@@ -7454,7 +7454,7 @@ public:
             throw std::runtime_error("name-entry cursor did not advance to slot 1");
         }
 
-        onKey(SDLK_b, running);
+        onKey(SDLK_B, running);
         FrameInspection twoFrame = inspectRenderedFrame("record-name-cursor-two");
         int twoSlot = gameRenderer_.nameEntryCursorSlot(recordStore_.pending().name);
         size_t twoCursorPixels = frameInspector_.countColorInRegion(
@@ -7508,12 +7508,12 @@ public:
         }
 
         bool running = true;
-        pushKeyDown(SDLK_a);
+        pushKeyDown(SDLK_A);
         processEvents(running);
         pushKeyDown(SDLK_SPACE, true);
         processEvents(running);
         for (int i = 0; i < 3; ++i) {
-            pushKeyDown(SDLK_b, true);
+            pushKeyDown(SDLK_B, true);
             processEvents(running);
         }
         if (recordStore_.pending().name != "a bbb" || gameRenderer_.nameEntryCursorSlot(recordStore_.pending().name) != 5) {
@@ -7627,7 +7627,7 @@ public:
             if (!running || ui_.snapshot().page != MenuPage::NameEntry ||
                 !recordStore_.hasPendingRecord() || recordStore_.pending().player != 1)
                 throw std::runtime_error("App did not acknowledge Game Over into player one");
-            pushKeyDown(SDLK_q);
+            pushKeyDown(SDLK_Q);
             processEvents(running);
             if (recordStore_.pending().name != "q")
                 throw std::runtime_error("SDL name key did not reach the App record owner");
@@ -9446,10 +9446,10 @@ public:
         if (p1GateRefs != 7 || p2GateRefs != 7) {
             throw std::runtime_error("input fire key gate reference count changed");
         }
-        if (!isPlayer1FireKey(SDLK_n) || !isPlayer1FireKey(SDLK_SPACE) ||
+        if (!isPlayer1FireKey(SDLK_N) || !isPlayer1FireKey(SDLK_SPACE) ||
             !isPlayer1FireKey(SDLK_RCTRL) || isPlayer1FireKey(SDLK_KP_0) ||
             !isPlayer2FireKey(SDLK_KP_0) || !isPlayer2FireKey(SDLK_INSERT) ||
-            isPlayer2FireKey(SDLK_n)) {
+            isPlayer2FireKey(SDLK_N)) {
             throw std::runtime_error("SDL fire key compatibility mapping changed");
         }
 
@@ -9685,8 +9685,8 @@ public:
         }
 
         bool running = true;
-        onKey(SDLK_o, running);
-        onKey(SDLK_k, running);
+        onKey(SDLK_O, running);
+        onKey(SDLK_K, running);
         onKey(SDLK_RETURN, running);
         if (ui_.snapshot().page != MenuPage::Main ||
             !sound_.latch().active ||
@@ -9731,7 +9731,7 @@ public:
         if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main) {
             throw std::runtime_error("records page sound route did not start in menu");
         }
-        onKey(SDLK_r, running);
+        onKey(SDLK_R, running);
         if (!running || !ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Records ||
             !sound_.latch().active ||
             sound_.latch().latchedOffset != kMenuChoiceSoundCursor ||
@@ -10041,7 +10041,7 @@ public:
     }
 
     void debugClockedSound(const std::string& outDir, bool withDevice = true) {
-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        sdl_.useDummyAudio();
         load();
         initSdl();
         if (!withDevice) audioOutput_.close();
@@ -10134,7 +10134,7 @@ public:
 
     void debugClockedSoundLive(bool paused, const std::string& outDir,
                                bool stallAtDeadline = false) {
-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        sdl_.useDummyAudio();
         std::chrono::microseconds start{};
         uint32_t initialRemainder = 0;
         auto initialClock = sound_.clockState();
@@ -14968,15 +14968,16 @@ public:
         load(); initSdl(); playerCount_ = 2; resetLevel(0); ui_.setMenu(false); ui_.setPaused(false);
         bombInventory_.counts.fill(0); bombInventory2_.counts.fill(0);
         bool running = true;
-        std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
         for (size_t sample = 0; sample < hardware.size(); sample += 2) {
             for (size_t i = 0; i < scans.size(); ++i) {
-                const uint8_t pressed = hardware[sample][i];
+                const bool pressed = hardware[sample][i] != 0;
                 if (keys[scans[i]] != pressed) {
-                    SDL_Event event{}; event.type = pressed ? SDL_KEYDOWN : SDL_KEYUP;
-                    event.key.keysym.sym = SDL_GetKeyFromScancode(scans[i]);
-                    event.key.keysym.scancode = scans[i];
-                    if (SDL_PushEvent(&event) != 1) fail("cannot queue key event");
+                    SDL_Event event{}; event.type = pressed ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+                    event.key.down = pressed;
+                    event.key.key = SDL_GetKeyFromScancode(scans[i], SDL_KMOD_NONE, true);
+                    event.key.scancode = scans[i];
+                    if (!SDL_PushEvent(&event)) fail("cannot queue key event");
                 }
                 keys[scans[i]] = pressed;
             }
@@ -14993,9 +14994,9 @@ public:
         // Port convenience aliases are deliberately separate from original evidence.
         playerCount_ = 1;
         for (size_t i : {size_t(0), size_t(1), size_t(2), size_t(4)}) {
-            keys.fill(0); keys[scans[i]] = 1;
+            keys.fill(false); keys[scans[i]] = true;
             const auto original = controlsFromKeyboard(keys.data());
-            keys.fill(0); keys[scans[i + 5]] = 1;
+            keys.fill(false); keys[scans[i + 5]] = true;
             const auto alias = controlsFromKeyboard(keys.data());
             if (alias.p1Left != original.p1Left || alias.p1Right != original.p1Right || alias.p1Jump != original.p1Jump ||
                 alias.p1Down != original.p1Down || alias.p2Left || alias.p2Right || alias.p2Jump || alias.p2Down) fail("single-player aliases");
@@ -15008,19 +15009,19 @@ public:
         load(); initSdl(); playerCount_ = 1; resetLevel(2);
         ui_.setMenu(false); ui_.setPaused(false); levelFlow_.restoreIntro({});
         bool running = true;
-        std::array<uint8_t, SDL_NUM_SCANCODES> keys{};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
         auto fail = [](const std::string& message) { throw std::runtime_error("portal Down banks: " + message); };
         auto release = [&](SDL_Keycode key) {
-            SDL_Event event{}; event.type = SDL_KEYUP;
-            event.key.keysym.sym = key; event.key.keysym.scancode = SDL_GetScancodeFromKey(key);
-            if (SDL_PushEvent(&event) != 1) fail("cannot queue release");
-            keys[event.key.keysym.scancode] = 0;
+            SDL_Event event{}; event.type = SDL_EVENT_KEY_UP;
+            event.key.key = key; event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
+            if (!SDL_PushEvent(&event)) fail("cannot queue release");
+            keys[event.key.scancode] = false;
             processEvents(running);
         };
-        for (const auto repeated : {SDLK_c, SDLK_DOWN}) {
+        for (const auto repeated : {SDLK_C, SDLK_DOWN}) {
             resetLevel(2); levelFlow_.restoreIntro({});
-            keys.fill(0); keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_DOWN] = 1;
-            pushKeyDown(SDLK_c); pushKeyDown(SDLK_DOWN); processEvents(running);
+            keys.fill(false); keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_DOWN] = true;
+            pushKeyDown(SDLK_C); pushKeyDown(SDLK_DOWN); processEvents(running);
             const auto held = controlsFromKeyboard(keys.data());
             if (!held.hasPhysicalDownBanks || !held.physicalCDown || !held.physicalArrowDown ||
                 !portalDownControl(held)) fail("physical adapter lost held aliases");
@@ -15028,7 +15029,7 @@ public:
             if (!activatePortal(x, y, true) || x != 392 || y != 120 ||
                 !portalDownConsumed_[0] || !portalDownConsumed_[1] || portalDownControl(held)) fail("portal did not consume both banks");
             pushKeyDown(repeated, true); processEvents(running);
-            const size_t bank = repeated == SDLK_c ? 0 : 1;
+            const size_t bank = repeated == SDLK_C ? 0 : 1;
             if (!portalDownControl(held) || portalDownConsumed_[bank] || !portalDownConsumed_[1 - bank])
                 fail("repeat rearmed another physical bank");
             release(repeated);
@@ -15036,17 +15037,17 @@ public:
             if (!oneHeld.p1Down || portalDownControl(oneHeld)) fail("released alias exposed the other consumed key");
             updateWithControls(oneHeld, 1.0f / 60.0f);
             if (portalDownControl(oneHeld) || !portalDownConsumed_[1 - bank]) fail("update rearmed the held consumed key");
-            const SDL_Keycode other = repeated == SDLK_c ? SDLK_DOWN : SDLK_c;
+            const SDL_Keycode other = repeated == SDLK_C ? SDLK_DOWN : SDLK_C;
             release(other); updateWithControls(controlsFromKeyboard(keys.data()), 1.0f / 60.0f);
-            keys[SDL_GetScancodeFromKey(other)] = 1;
+            keys[SDL_GetScancodeFromKey(other, nullptr)] = true;
             pushKeyDown(other); processEvents(running);
             if (!portalDownControl(controlsFromKeyboard(keys.data()))) fail("fresh make did not rearm its bank");
             release(other);
         }
         playerCount_ = 2; resetLevel(2); levelFlow_.restoreIntro({});
-        keys.fill(0); keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_DOWN] = 1;
+        keys.fill(false); keys[SDL_SCANCODE_C] = keys[SDL_SCANCODE_DOWN] = true;
         portalDownConsumed_.fill(true);
-        pushKeyDown(SDLK_c, true); processEvents(running);
+        pushKeyDown(SDLK_C, true); processEvents(running);
         const auto held = controlsFromKeyboard(keys.data());
         if (!portalDownControl(held) || portalDownControl(held, true)) fail("P1 repeat rearmed P2");
         pushKeyDown(SDLK_DOWN, true); processEvents(running);
@@ -15077,11 +15078,11 @@ public:
                       << " dead1=" << gameplayView().playerDead_ << " dead2=" << gameplayView().player2Dead_
                       << " hash=" << std::hex << frame.hash << std::dec << " file=" << file << '\n' << std::flush;
             }
-            return SDL_GetTicks() - started > 30000;
+            return lezac::app::SdlRuntime::ticks() - started > 30000;
         }, [&] {
             playerCount_ = 2; resetLevel(0); ui_.setMenu(false); ui_.setPaused(false);
             levelFlow_.setInteractiveEnabled(false); levelFlow_.restoreIntro({});
-            started = SDL_GetTicks();
+            started = lezac::app::SdlRuntime::ticks();
             std::cout << "key_ownership_live=ready audio=" << (SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none") << '\n' << std::flush;
         });
         std::cout << "key_ownership_live=stopped ticks=" << logicTick_ << '\n';
@@ -15137,7 +15138,7 @@ public:
             if (levelFlow_.intro().active || ui_.snapshot().menu || !bombs_.empty())
                 throw std::runtime_error("later repeated key did not acknowledge the intro cleanly");
             inspectRenderedFrame("buffered-menu-repeat-gameplay");
-            pushKeyDown(SDLK_p, true);
+            pushKeyDown(SDLK_P, true);
             pushKeyDown(SDLK_ESCAPE, true);
             pushKeyDown(SDLK_F5, true);
             processEvents(running);
@@ -15146,16 +15147,16 @@ public:
         }
         auto pushAltRelease = [&] {
             SDL_Event event{};
-            event.type = SDL_KEYUP;
-            event.key.type = SDL_KEYUP;
-            event.key.keysym.sym = SDLK_LALT;
-            if (SDL_PushEvent(&event) < 0) throw std::runtime_error(SDL_GetError());
+            event.type = SDL_EVENT_KEY_UP;
+            event.key.type = SDL_EVENT_KEY_UP;
+            event.key.key = SDLK_LALT;
+            if (!SDL_PushEvent(&event)) throw std::runtime_error(SDL_GetError());
         };
         auto queueAltChoice = [&] {
             pushKeyDown(SDLK_SPACE);
-            pushKeyDown(SDLK_LALT, false, KMOD_LALT);
-            pushKeyDown(SDLK_KP_4, false, KMOD_LALT);
-            pushKeyDown(SDLK_KP_9, false, KMOD_LALT);
+            pushKeyDown(SDLK_LALT, false, SDL_KMOD_LALT);
+            pushKeyDown(SDLK_KP_4, false, SDL_KMOD_LALT);
+            pushKeyDown(SDLK_KP_9, false, SDL_KMOD_LALT);
         };
         ui_.setMenu(true);
         ui_.beginMainMenu(0);
@@ -15253,7 +15254,7 @@ public:
         processEvents(running);
         sound_.setRequestAttemptCounting(true);
         sound_.clearRequestAttemptCount();
-        for (int i = 0; i < 9; ++i) pushKeyDown(SDLK_a, true);
+        for (int i = 0; i < 9; ++i) pushKeyDown(SDLK_A, true);
         processEvents(running);
         if (!running || recordStore_.pending().player != 1 || recordStore_.pending().name != "aaaaaaaa" ||
             sound_.requestAttemptCount() != 8 || sound_.requestCursor() != 0 || sound_.requestSelector() != 9)
@@ -15267,7 +15268,7 @@ public:
         const auto beforeRecords = replayTime_;
         ui_.beginMainMenu(presentationMilliseconds());
         replayTime_ += std::chrono::milliseconds{20000};
-        pushKeyDown(SDLK_r, true);
+        pushKeyDown(SDLK_R, true);
         processEvents(running);
         if (ui_.snapshot().page != MenuPage::Records || levelFlow_.endTextElapsed(presentationMilliseconds()) != 0)
             throw std::runtime_error("repeated R did not start a timed record page");
@@ -15305,7 +15306,7 @@ public:
                   << " prompt_skips=4 field_bounds=1\n";
     }
 
-    void debugHeldFireLive(const std::string& outDir, SDL_Keycode observedKey = SDLK_n) {
+    void debugHeldFireLive(const std::string& outDir, SDL_Keycode observedKey = SDLK_N) {
         std::filesystem::create_directories(outDir);
         std::ofstream trace(joinPath(outDir, "live.txt"));
         if (!trace) throw std::runtime_error("held-fire live trace unavailable");
@@ -15324,10 +15325,10 @@ public:
             trace << '\n' << std::flush;
         };
         debugPhysicalInputObserver_ = [&](const SDL_Event& event) {
-            if ((event.type != SDL_KEYDOWN && event.type != SDL_KEYUP) || event.key.keysym.sym != observedKey) return;
-            if (event.type == SDL_KEYDOWN) { ++makes; repeats += event.key.repeat != 0; }
+            if ((event.type != SDL_EVENT_KEY_DOWN && event.type != SDL_EVENT_KEY_UP) || event.key.key != observedKey) return;
+            if (event.type == SDL_EVENT_KEY_DOWN) { ++makes; repeats += event.key.repeat != 0; }
             else ++breaks;
-            trace << "input after_seq=" << sequence << " kind=" << (event.type == SDL_KEYDOWN ? "keydown" : "keyup")
+            trace << "input after_seq=" << sequence << " kind=" << (event.type == SDL_EVENT_KEY_DOWN ? "keydown" : "keyup")
                   << " repeat=" << int(event.key.repeat) << " makes=" << makes << " breaks=" << breaks << '\n' << std::flush;
         };
         debugInteractiveTickObserver_ = [&] {
@@ -15351,7 +15352,7 @@ public:
             }
             wasDead = wasDead || gameplayView().playerDead_;
             trace << "sample seq=" << sequence << " frame=" << gameplayView().logicTick_ << " makes=" << makes << " breaks=" << breaks
-                  << " repeats=" << repeats << " key=" << int(SDL_GetKeyboardState(nullptr)[SDL_GetScancodeFromKey(observedKey)])
+                  << " repeats=" << repeats << " key=" << int(SDL_GetKeyboardState(nullptr)[SDL_GetScancodeFromKey(observedKey, nullptr)])
                   << " latch=" << gameplayView().reentryFire1_ << " dead=" << gameplayView().playerDead_ << " state=" << state
                   << " countdown=" << gameplayView().deathStateTimer_ << " lives=" << gameplayView().lives_ << " energy=" << gameplayView().energy_
                   << " fallback=" << int(gameplayView().noActivePlayerTicks_) << " gate=" << gameplayView().reentryGate_
@@ -15361,8 +15362,8 @@ public:
             trace << " phase=" << phase << " file=" << file << '\n' << std::flush;
         };
         try {
-            runInteractive([&] { return SDL_GetTicks() - started > 90000; }, [&] {
-                started = SDL_GetTicks();
+            runInteractive([&] { return lezac::app::SdlRuntime::ticks() - started > 90000; }, [&] {
+                started = lezac::app::SdlRuntime::ticks();
                 trace << "status menu=" << ui_.snapshot().menu << " intro=" << levelFlow_.intro().active
                       << " level=" << gameplayView().levelIndex_ + 1 << " players=" << gameplayView().playerCount_;
                 objectiveContext();
@@ -15485,7 +15486,7 @@ public:
         // Event/tick integration is separate from the seeded original block probes.
         bool running = true;
         reset();
-        pushKeyDown(SDLK_n); pushKeyDown(SDLK_KP_0); processEvents(running);
+        pushKeyDown(SDLK_N); pushKeyDown(SDLK_KP_0); processEvents(running);
         if (!bombs_.empty()) fail("fire ran in event handler");
         const int p2Ammo = bombInventory2_.counts[0];
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
@@ -15494,34 +15495,36 @@ public:
             bombs_.front().fracY != 0 || bombs_.front().timer != 40) fail("ordered fire/birth frame");
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 1 || bombs_.front().timer != 39) fail("first bomb update");
-        pushKeyDown(SDLK_n, true); processEvents(running);
+        pushKeyDown(SDLK_N, true); processEvents(running);
         if (bombs_.size() != 1) fail("repeat ran in event handler");
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 2 || bombs_.back().owner != 1) fail("P1 repeated make lost");
         reset(); bombInventory_.counts[0] = 0;
-        pushKeyDown(SDLK_n); pushKeyDown(SDLK_KP_0); processEvents(running);
+        pushKeyDown(SDLK_N); pushKeyDown(SDLK_KP_0); processEvents(running);
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 1 || bombs_.front().owner != 2) fail("empty P1 blocked P2");
         pushKeyDown(SDLK_KP_0, true); processEvents(running);
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 2 || bombs_.back().owner != 2) fail("P2 repeated make lost");
         reset(); bombInventory_.counts[0] = 0;
-        pushKeyDown(SDLK_n); processEvents(running);
+        pushKeyDown(SDLK_N); processEvents(running);
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (!bombs_.empty() || !reentryFire1_ || bombInventory_.selected != BombType::Small) fail("empty latch/selection");
         bombInventory_.counts[0] = 1;
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 1 || reentryFire1_ || bombInventory_.selected != BombType::Small) fail("retained empty latch");
-        reset(); pushKeyDown(SDLK_n); processEvents(running);
-        SDL_Event up{}; up.type = SDL_KEYUP; up.key.keysym.sym = SDLK_n; SDL_PushEvent(&up); processEvents(running);
+        reset(); pushKeyDown(SDLK_N); processEvents(running);
+        SDL_Event up{}; up.type = SDL_EVENT_KEY_UP; up.key.key = SDLK_N;
+        if (!SDL_PushEvent(&up)) throw std::runtime_error(SDL_GetError());
+        processEvents(running);
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (!bombs_.empty()) fail("released fire created bomb");
-        reset(); pushKeyDown(SDLK_n); processEvents(running);
+        reset(); pushKeyDown(SDLK_N); processEvents(running);
         FrameControls movement; movement.p1Right = true; movement.p1Jump = true;
         updateWithControls(movement, 1.0f / 60.0f);
         if (bombs_.size() != 1 || bombs_.front().vx8 != 96 || bombs_.front().vy8 != kPlayerJumpVelocity8 - 500 ||
             bombs_.front().pixelY != 168 || player_.y >= 168) fail("post-input pre-integration launch");
-        reset(); player_.dropTicks = 4; pushKeyDown(SDLK_n); processEvents(running);
+        reset(); player_.dropTicks = 4; pushKeyDown(SDLK_N); processEvents(running);
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         if (bombs_.size() != 1 || bombs_.front().pixelY != 170) fail("drop local Y");
         const auto frame = inspectRenderedFrame("active_fire_drop");
@@ -21179,7 +21182,7 @@ public:
         bombInventory_.counts[3] = 1;
         bombInventory_.selected = BombType::Super;
         int superBefore = bombInventory_.counts[3];
-        pushKeyDown(SDLK_n);
+        pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
         if (bombs_.empty() || bombs_.back().type != BombType::Super ||
@@ -21755,7 +21758,7 @@ public:
         const uint32_t total = segs.back().end;
         // Walk the schedule virtually by adjusting startedAt so the sequence
         // is deterministic regardless of wall-clock time.
-        const uint32_t base = SDL_GetTicks();
+        const uint32_t base = lezac::app::SdlRuntime::ticks();
         auto renderAt = [&](uint32_t t, const char* name) {
             levelFlow_.setOutroStartForFixture(base - t);
             updateLevelOutro(base);
@@ -25497,7 +25500,7 @@ public:
     }
 
     void debugOriginalPickupPostInit(const std::string& outputPath) {
-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        sdl_.useDummyAudio();
         load();
         std::ofstream output(outputPath, std::ios::binary);
         if (!output) throw std::runtime_error("cannot open pickup post-init output");
@@ -28729,11 +28732,11 @@ public:
                         throw std::runtime_error("survivor life-loss transition occurred before the original countdown boundary");
                     gameplayReplay_.updateReentry(profile.lost);
                 } else if (phase == 4) {
-                    pushKeyDown(SDLK_e);
+                    pushKeyDown(SDLK_E);
                     processEvents(running);
                 } else if (phase == 5) {
                     for (int step = 0; step < (profile.target - 160) / 8; ++step) {
-                        pushKeyDown(SDLK_r, step != 0);
+                        pushKeyDown(SDLK_R, step != 0);
                         processEvents(running);
                     }
                 } else if (phase == 7) {
@@ -28772,7 +28775,7 @@ public:
             if (!outDir.empty()) writeArgbPpm(joinPath(outDir, "p" + std::to_string(index) + "_next_level.ppm"), fb_, kScreenW, kScreenH);
             reentryFire1_ = reentryFire2_ = false;
             const bool secondSurvives = profile.lost == 1;
-            pushKeyDown(secondSurvives ? SDLK_KP_0 : SDLK_n);
+            pushKeyDown(secondSurvives ? SDLK_KP_0 : SDLK_N);
             processEvents(running);
             if ((secondSurvives ? !reentryFire2_ || reentryFire1_ : !reentryFire1_ || reentryFire2_))
                 throw std::runtime_error("survivor layout changed configured fire-key ownership");
@@ -28925,7 +28928,7 @@ private:
     }
 
     uint32_t presentationMilliseconds() const {
-        return replayClockEnabled_ ? replayMilliseconds() + replayPresentationOffset_ : SDL_GetTicks();
+        return replayClockEnabled_ ? replayMilliseconds() + replayPresentationOffset_ : lezac::app::SdlRuntime::ticks();
     }
 
     lezac::core::DosClockSample readGameplayClock() const {
@@ -29059,7 +29062,7 @@ private:
     bool replayClockEnabled_ = false;
     std::chrono::microseconds replayTime_{};
     uint32_t replayPresentationOffset_ = 0;
-    const uint8_t* replayKeyboard_ = nullptr;
+    const bool* replayKeyboard_ = nullptr;
     lezac::app::SdlRuntime sdl_;
     lezac::rendering::SdlDisplay display_;
     lezac::rendering::Canvas canvas_;
@@ -29295,28 +29298,28 @@ void initSdl() {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (debugPhysicalInputObserver_) observeLiveState([&] { debugPhysicalInputObserver_(e); });
-            if (e.type == SDL_KEYDOWN) {
-                inputMapper_.observeKeyMake(e.key.keysym.scancode);
-                if (e.key.keysym.scancode == SDL_SCANCODE_C) withGameplay([](auto& game) { game.releasePortalDown(0); });
-                if (e.key.keysym.scancode == SDL_SCANCODE_DOWN) withGameplay([](auto& game) { game.releasePortalDown(1); });
+            if (e.type == SDL_EVENT_KEY_DOWN) {
+                inputMapper_.observeKeyMake(e.key.scancode);
+                if (e.key.scancode == SDL_SCANCODE_C) withGameplay([](auto& game) { game.releasePortalDown(0); });
+                if (e.key.scancode == SDL_SCANCODE_DOWN) withGameplay([](auto& game) { game.releasePortalDown(1); });
             }
-            if (e.type == SDL_QUIT) {
+            if (e.type == SDL_EVENT_QUIT) {
                 running = false;
-            } else if (e.type == SDL_KEYUP) {
-                if (isPlayer1FireKey(e.key.keysym.sym)) withGameplay([](auto& game) { game.setFireLatch(1, false); });
-                if (isPlayer2FireKey(e.key.keysym.sym)) withGameplay([](auto& game) { game.setFireLatch(2, false); });
-                const auto character = inputMapper_.bufferedMenuKeyUp(e.key.keysym.sym);
+            } else if (e.type == SDL_EVENT_KEY_UP) {
+                if (isPlayer1FireKey(e.key.key)) withGameplay([](auto& game) { game.setFireLatch(1, false); });
+                if (isPlayer2FireKey(e.key.key)) withGameplay([](auto& game) { game.setFireLatch(2, false); });
+                const auto character = inputMapper_.bufferedMenuKeyUp(e.key.key);
                 if (character && usesBufferedMenuInput()) onUiKey(*character, running);
-            } else if (e.type == SDL_KEYDOWN &&
+            } else if (e.type == SDL_EVENT_KEY_DOWN &&
                        (!e.key.repeat ||
                         (!ui_.snapshot().menu && !ui_.snapshot().paused && !levelFlow_.intro().active && !levelFlow_.outro().active &&
-                         (isPlayer1FireKey(e.key.keysym.sym) ||
-                          (gameplayView().playerCount_ > 1 && isPlayer2FireKey(e.key.keysym.sym)) ||
-                          (remainingPlayerCount() == 1 && (e.key.keysym.sym == SDLK_e || e.key.keysym.sym == SDLK_r)))) ||
-                        shouldAcceptRepeatedUiKey(e.key.keysym.sym))) {
-                onKey(e.key.keysym.sym, running, e.key.keysym.mod);
-            } else if (e.type == SDL_KEYDOWN) {
-                inputMapper_.bufferedMenuKeyDown(e.key.keysym.sym, e.key.keysym.mod);
+                         (isPlayer1FireKey(e.key.key) ||
+                          (gameplayView().playerCount_ > 1 && isPlayer2FireKey(e.key.key)) ||
+                          (remainingPlayerCount() == 1 && (e.key.key == SDLK_E || e.key.key == SDLK_R)))) ||
+                        shouldAcceptRepeatedUiKey(e.key.key))) {
+                onKey(e.key.key, running, e.key.mod);
+            } else if (e.type == SDL_EVENT_KEY_DOWN) {
+                inputMapper_.bufferedMenuKeyDown(e.key.key, e.key.mod);
             }
         }
     }
@@ -29340,32 +29343,32 @@ void initSdl() {
         // Drain characters while retaining the already-arrived BIOS modifier/Alt state.
         SDL_Event keys[64];
         int count;
-        while ((count = SDL_PeepEvents(keys, 64, SDL_GETEVENT, SDL_KEYDOWN, SDL_KEYUP)) > 0) {
+        while ((count = SDL_PeepEvents(keys, 64, SDL_GETEVENT, SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP)) > 0) {
             for (int i = 0; i < count; ++i) {
                 const auto& event = keys[i];
-                if (event.type == SDL_KEYDOWN) {
-                    inputMapper_.observeKeyMake(event.key.keysym.scancode);
-                    inputMapper_.bufferedMenuKeyDown(event.key.keysym.sym, event.key.keysym.mod);
+                if (event.type == SDL_EVENT_KEY_DOWN) {
+                    inputMapper_.observeKeyMake(event.key.scancode);
+                    inputMapper_.bufferedMenuKeyDown(event.key.key, event.key.mod);
                 } else {
-                    inputMapper_.bufferedMenuKeyUp(event.key.keysym.sym);
-                    if (isPlayer1FireKey(event.key.keysym.sym)) withGameplay([](auto& game) { game.setFireLatch(1, false); });
-                    if (isPlayer2FireKey(event.key.keysym.sym)) withGameplay([](auto& game) { game.setFireLatch(2, false); });
+                    inputMapper_.bufferedMenuKeyUp(event.key.key);
+                    if (isPlayer1FireKey(event.key.key)) withGameplay([](auto& game) { game.setFireLatch(1, false); });
+                    if (isPlayer2FireKey(event.key.key)) withGameplay([](auto& game) { game.setFireLatch(2, false); });
                 }
             }
         }
         if (count < 0) throw std::runtime_error(SDL_GetError());
     }
 
-    void pushKeyDown(SDL_Keycode key, bool repeat = false, uint16_t modifiers = KMOD_NONE) {
+    void pushKeyDown(SDL_Keycode key, bool repeat = false, uint16_t modifiers = SDL_KMOD_NONE) {
         SDL_Event e{};
-        e.type = SDL_KEYDOWN;
-        e.key.type = SDL_KEYDOWN;
-        e.key.state = SDL_PRESSED;
-        e.key.repeat = repeat ? 1 : 0;
-        e.key.keysym.sym = key;
-        e.key.keysym.mod = modifiers;
-        e.key.keysym.scancode = SDL_GetScancodeFromKey(key);
-        if (SDL_PushEvent(&e) < 0) {
+        e.type = SDL_EVENT_KEY_DOWN;
+        e.key.type = SDL_EVENT_KEY_DOWN;
+        e.key.down = true;
+        e.key.repeat = repeat;
+        e.key.key = key;
+        e.key.mod = modifiers;
+        e.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
+        if (!SDL_PushEvent(&e)) {
             throw std::runtime_error(SDL_GetError());
         }
     }
@@ -29401,7 +29404,7 @@ void initSdl() {
 
     UiActions uiActions() { return withGameplay([&](auto& game) -> decltype(auto) { return game.uiActions(); }); }
 
-    void onKey(SDL_Keycode key, bool& running, uint16_t modifiers = KMOD_NONE) {
+    void onKey(SDL_Keycode key, bool& running, uint16_t modifiers = SDL_KMOD_NONE) {
         const auto character = inputMapper_.bufferedMenuKeyDown(key, modifiers);
         const bool buffered = usesBufferedMenuInput();
         if (buffered && !character) return;
@@ -29516,7 +29519,7 @@ void initSdl() {
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
     }
 
-    FrameControls controlsFromKeyboard(const uint8_t* keys) const {
+    FrameControls controlsFromKeyboard(const bool* keys) const {
         return inputMapper_.controlsFromKeyboard(keys, gameplayView().playerCount_);
     }
 

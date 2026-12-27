@@ -24,15 +24,24 @@ def terrain(plane, x, y, *, width=110, height=62):
     return flags, edge(2 * width, 2 * width + 1), damage
 
 
-def predict_walker(old, shown, plane):
+def walker_step(old, shown, plane, *, level):
     x, y, hotspot = old['position']
     vx, vy = old['motion'][:2]
     speed, second, third = old['ai']
     cursor, start, end, delay_tick, delay, mode, step = old['animation']
-    require(old['identity'] == [1, 3, 0, 1] and hotspot == 6 and
-            speed in (260, 266) and second == third == 0 and
-            start in (43, 45) and end == start + 1 and start <= cursor <= end and
-            (delay, mode, step) == (2, 1, 1), 'unexpected Level 5 walker profile')
+    kind, behavior, slot, attached = old['identity']
+    red = kind == 4
+    if level == 5:
+        require((kind, slot) == (1, 0) and speed in (260, 266), 'unexpected Level 5 walker profile')
+        width, height = 110, 62
+    else:
+        require(level == 6 and (kind, slot) in ((1, 0), (4, 2), (1, 3)) and speed > 0,
+                'unexpected Level 6 walker profile')
+        width, height = 180, 64
+    require(behavior == 3 and attached == 1 and hotspot == (0 if red else 6) and
+            second == third == 0 and start <= cursor <= end and
+            ((start, end) == (53, 55) if red else start in (43, 45) and end == start + 1) and
+            (delay, mode, step) == (2, 1, 1), 'unexpected walker animation')
 
     # The visible sprite advances before a landing, ledge or wall resets the cursor.
     delay_tick = (delay_tick + 1) & 255
@@ -40,9 +49,9 @@ def predict_walker(old, shown, plane):
         delay_tick = 0
         shown = cursor = start if cursor == end else cursor + 1
 
-    edges, _, damage = terrain(plane, x, y)
+    edges, _, damage = terrain(plane, x, y, width=width, height=height)
     _, bottom, left, right = edges
-    floor = (y // 8 + 2) * 110 + (x + 4) // 8
+    floor = (y // 8 + 2) * width + (x + 4) // 8
     landed = bottom and vy > 0
     turn = False
     face = left or right or landed
@@ -61,8 +70,8 @@ def predict_walker(old, shown, plane):
         if turn:
             vx = -vx
     if face and vx:
-        start = 43 if vx < 0 else 45
-        cursor, end = start, start + 1
+        start = 53 if red else 43 if vx < 0 else 45
+        cursor, end = start, start + (2 if red else 1)
 
     # A hit uses the velocity after reflection, not the walking pair chosen above.
     wall = (vx < 0 and left) or (vx > 0 and right)
@@ -70,16 +79,22 @@ def predict_walker(old, shown, plane):
     hp = old['hp'] - damage
     if damage:
         delay_tick = (delay - 4) & 255
-        shown = 47 if dx < 0 else 48
+        # 1000:745B takes the first descriptor for nonpositive speed.
+        shown = 56 if red else 47 if dx <= 0 else 48
     new = dict(position=[nx, ny, hotspot], motion=[dx, dy, fx, fy], ai=old['ai'],
                animation=[cursor, start, end, delay_tick, delay, int(hp > 0), step])
     if hp <= 0:
-        new.update(identity=[12, 2, 0, 0], raw_countdown=25)
+        new.update(identity=[12, 2, slot, 0], raw_countdown=25)
     else:
         new.update(identity=old['identity'], hp=hp)
     stats = Counter(steps=1, landings=int(landed), ledges=int(turn), walls=int(wall),
                     resets=int(face and vx != 0), hits=int(damage > 0), conversions=int(hp <= 0),
                     deferred=int(not damage and cursor != shown))
+    return new, shown, stats, edges
+
+
+def predict_walker(old, shown, plane):
+    new, shown, stats, _ = walker_step(old, shown, plane, level=5)
     return new, shown, stats
 
 

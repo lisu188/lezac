@@ -1,4 +1,4 @@
-"""Raw timer, animation and slot predictions on the recorded Level 5 exit only."""
+"""Level 5 timed records and shared motion for recorded Level 6 corpses."""
 from collections import Counter
 import struct
 
@@ -30,17 +30,18 @@ def small_edges(plane, x, y):
             for delta, bound in ((0, 0x4c), (220, 0x52), (109, 0x4c), (111, 0x4c))]
 
 
-def move(row, shown, plane, frame, stats):
-    require(row[2] and row[21] == 2 and row[27] == 0, 'unexpected Level 5 timer or mode')
+def move(row, shown, plane, frame, stats, *, width=110, height=62):
+    require(row[2] and row[21] == 2 and row[27] == 0, 'unexpected timer or mode')
     x, y = struct.unpack_from('<hh', shown)
     y -= row[20]
     vx, vy, fx, fy = struct.unpack_from('<hhHH', row, 6)
     if row[0] == 13:
+        require((width, height) == (110, 62), 'small bomb outside Level 5')
         edges = small_edges(plane, x, y)
         if (x + 4) // 8 == 108:
             stats['edge_column'] += 1
     else:
-        edges, _, _ = terrain(plane, x, y)
+        edges, _, _ = terrain(plane, x, y, width=width, height=height)
     floor = edges[1]
     if floor and vy >= 0:
         if vy:

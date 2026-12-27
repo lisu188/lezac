@@ -1,4 +1,4 @@
-"""Predict the recorded Level 6 red flyers in physical actor order."""
+"""Predict the recorded Level 6 walkers and flyers in physical actor order."""
 from collections import Counter
 import struct
 
@@ -7,6 +7,7 @@ from level1_fidelity import first_difference, require
 from level4_flyer_motion import prefix, spawn_parameters
 from level5_actor_contacts import terrain
 from level5_timed_motion import burst, record, transient_step, visual
+from level6_campaign_walkers import Walkers
 from level6_flyer_motion import homing, resolve
 from natural_explosion_playback import sprite_indices
 
@@ -99,9 +100,10 @@ def step(actor, shown, slot, plane, target, clock, draw, desc, stats):
     return row, picture, edges, timer
 
 
-class Flight:
+class Motion:
     def __init__(self, sprites):
         self.desc = list(sprite_indices(sprites))
+        self.walkers = Walkers(self.desc)
         self.sources = [raw for level, _, _, raw in profiles() if level == 6]
         require([(row[11], row[26]) for row in self.sources] == [(1, 3), (4, 4), (4, 3), (1, 3)],
                 'Level 6 spawner profiles differ')
@@ -116,15 +118,18 @@ class Flight:
                 all(record(raw, i)[1] == i + 2 for i in range(raw[-4])),
                 f'{tick}: invalid Level 6 actor boundary')
         if phase == 'present':
-            require(self.before is None, 'duplicate Level 6 flyer presentation')
+            require(self.before is None, 'duplicate Level 6 presentation')
+            self.walkers.match(tick, raw)
             self.before = raw, plane, seed, sources
         else:
             require(phase == 'post_update' and self.before is not None, 'unpaired Level 6 update')
-            self.advance(*self.before, raw, seed, sources)
+            pre, tiles, start, previous = self.before
+            born, words = self.advance_flyers(pre, tiles, start, previous, raw, seed, sources)
+            self.walkers.update(tick, pre, tiles, raw, self.sources, born, words)
             self.before = None
             self.tick += 1
 
-    def advance(self, pre, plane, seed, previous, raw, end, current):
+    def advance_flyers(self, pre, plane, seed, previous, raw, end, current):
         clock = self.tick - 3153
         target = struct.unpack_from('<hh', pre, 1216)
         born = spawned(self.sources, previous, current, raw)
@@ -168,40 +173,50 @@ class Flight:
             survivors += actor[0] == 4
         require(survivors == sum(record(raw, i)[21] == 4 for i in range(raw[-4])),
                 f'{self.tick}: Level 6 flyer population differs')
+        return born, words
 
     def check_typed(self, state, tick, phase, raw, orders):
-        # The typed stream omits dead flyers from its live digest. Include
+        # The typed stream omits corpses from its live digest. Include
         # them here until reward conversion, retaining the last AI scan.
         require(state['logic_tick'] == tick - 3153 and len(orders) == raw[-4],
                 'Level 6 typed clock or extent differs')
         names = ('order', 'identity', 'position', 'motion', 'ai', 'animation', 'edges', 'health')
-        actual = [[actor[name] for name in names] for actor in sorted(state['monsters'], key=lambda m: m['order'])
-                  if actor['identity'][2] == 1]
+        monsters = sorted(state['monsters'], key=lambda m: m['order'])
+        actual = [[actor[name] for name in names] for actor in monsters]
+        walkers = {w.row[1] - 2: w for w in self.walkers.rows}
         expected = []
         seen = set()
         for index, (order, _) in enumerate(orders):
             row = record(raw, index)
-            if row[37] != 2 or row[0] not in (4, 12):
+            if row[0] not in (1, 4, 12):
                 continue
             key = struct.unpack_from('<3H', row, 14)
-            require(key in self.cache and key not in seen, f'{tick}: unexpected Level 6 flyer {key}')
-            seen.add(key)
-            edges, timer = self.cache[key]
             dead = row[0] == 12
+            if row[37] == 2:
+                require(key in self.cache and key not in seen, f'{tick}: unexpected Level 6 flyer {key}')
+                seen.add(key)
+                edges, timer = self.cache[key]
+                sprite = 56 if dead or row[25] == 254 else row[22] - 1
+            else:
+                require(index in walkers, f'{tick}: unexpected Level 6 walker at slot {index}')
+                walker = walkers.pop(index)
+                edges, timer, sprite = walker.edges, 0, walker.sprite
             remaining = 2 * row[2] - ((state['logic_tick'] + int(phase == 'post_update')) & 1) if dead else 0
             picture = visual(raw, index)
-            sprite = 56 if dead or row[25] == 254 else row[22] - 1
-            require(picture[4:] == self.desc[sprite], f'{tick}: Level 6 flyer descriptor differs')
-            expected.append([order, [row[0], row[21], 1, int(not dead)],
-                             [*struct.unpack_from('<hh', picture), 0], list(struct.unpack_from('<hhHH', row, 6)),
-                             [*key, 0], [row[22]-1, sprite, 53, 55, 2, row[27], 1, row[25]], edges,
-                             [0 if dead else row[36]+1, 1, remaining, timer, int(dead), int(dead), 56 if dead else 47]])
+            x, y = struct.unpack_from('<hh', picture)
+            require(picture[4:] == self.desc[sprite], f'{tick}: Level 6 monster descriptor differs')
+            expected.append([order, [row[0], row[21], row[37]-1, int(not dead)],
+                             [x, y-row[20], row[20]], list(struct.unpack_from('<hhHH', row, 6)),
+                             [*key, 0], [row[22]-1, sprite, row[23]-1, row[24]-1, row[26], row[27], row[28], row[25]],
+                             edges, [0 if dead else row[36]+1, 1, remaining, timer, int(dead), int(dead),
+                                     sprite if dead else 47]])
+        require(not walkers, f'{tick}: missing Level 6 walker slot')
         difference = first_difference(expected, actual)
-        require(difference is None, f'{tick} {phase}: Level 6 typed flyer differs: {difference}')
+        require(difference is None, f'{tick} {phase}: Level 6 typed monster differs: {difference}')
 
     def report(self):
         require(self.tick == 21390 and self.before is None and len(self.cache) == 9 and
                 self.stats == dict(steps=12676, births=9, shifted=31, far=859, near=17, bursts=1,
                                    platforms=318, bounces=36, hits=25, conversions=6),
                 f'incomplete Level 6 flight: {self.stats}')
-        return dict(self.stats)
+        return dict(flight=dict(self.stats), walkers=self.walkers.report())

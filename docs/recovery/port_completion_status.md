@@ -944,6 +944,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   predicts 12,676 kind-4 steps, including all nine births, 17 pursuits,
   859 far turns and six conversions. The earlier Level 6 exit is part of
   this route. Other seeds and two-player targeting remain open.
+  The [three walking sources](natural_level6_storage.md#ordered-walkers)
+  account for 23,942 live steps and 538 subsequent corpse visits on
+  these same frames, including three fatal spawns. The last corpse
+  has not expired by the exit.
   The [timed actor pass](natural_level5_storage.md#timers-and-slot-reuse)
   predicts 1,169 bomb, corpse and reward steps, 3,933 behavior-5 visits
   and the inactive slots after each update. This narrows contact and

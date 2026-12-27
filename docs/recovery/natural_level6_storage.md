@@ -123,6 +123,35 @@ The integer pursuit check covers only these vectors, not arbitrary Real48
 inputs. Other bombs, concurrent bursts and alternate routes are outside
 the scope of this particular draw-order check.
 
+## Ordered walkers
+
+The [walker check](../../tools/level6_campaign_walkers.py) predicts the
+three grounded sources in slot order on the same 4,889 presentations.
+The first and fourth sources are kind 1. The third is kind 4 but uses
+behavior 3, not the second source's flight. All four draw before motion.
+On ticks 16756 and 19410 the first source rolls the same speed (263);
+the latter spawn dies immediately. Each update checks the entire actor
+and visual record. The two streams also check that the next presentation
+retains these records. Fourteen live steps move to earlier slots.
+
+Of 23,942 walker steps, 8,451 are kind 4. There are 12 births, 13 landings,
+266 ledge turns and 393 wall reflections. On 1,220 undamaged steps the
+visible frame is not the cursor: advancing the animation precedes resetting
+the walking range. At 1000:745B..747D nonpositive horizontal velocity after
+reflection selects the first impact descriptor. Of 34 damaging contacts,
+20 have zero horizontal speed, including 11 kind-1 hits showing frame 47
+rather than 48. The kind-4 hit frame is 56 in either direction. Three of
+the 11 fatal hits occur on the birth tick (19270, 19340 and 19410).
+
+The timer pass includes 538 subsequent corpse visits, 271 decrements and
+10 expiries. One corpse and one live walker remain at exit. Using the map
+at presentation is significant: the later map gives seven different
+retained corpse predictions. At tick 20994 friction changes velocity
+from 129 to 87, carrying the fraction from 129 to 216 without moving a
+pixel. The typed App retains the last AI flags during this motion. It
+checks 1,077 walker corpse observations across both phases. The expiry
+count does not establish reward draws or their subsequent lifetime.
+
 ## Limits
 
 Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots

@@ -10,7 +10,7 @@ import zipfile
 from bomb_state_projection import native_bombs
 import campaign_actor_backing as backing
 from level1_fidelity import require, safe_file, sha256, strict_json
-from level6_campaign_flight import Flight
+from level6_campaign_flight import Motion
 import natural_level6_flash as flash
 import natural_level6_storage as storage
 from original_capture_contract import read_canonical_assets
@@ -80,7 +80,7 @@ def original_player(ds):
 
 def audit(path):
     meta = capture(path)
-    flight = Flight((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
+    motion = Motion((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
     hashes = {key: hashlib.sha256() for key in storage.DOS}
     images = hashlib.sha256()
     counts = Counter()
@@ -90,7 +90,7 @@ def audit(path):
             hashes['rgb'].update(pixels)
             images.update(hashlib.sha256(pixels).digest())
         raw = backing.original_backing(ds)
-        flight.observe(tick, phase, raw, planes[:11520], struct.unpack_from('<I', ds, 0x1afe)[0],
+        motion.observe(tick, phase, raw, planes[:11520], struct.unpack_from('<I', ds, 0x1afe)[0],
                        backing.original_sources(ds))
         hashes['actors'].update(raw)
         hashes['typed'].update(bytes.fromhex(backing.original_pair(ds)[1]))
@@ -113,7 +113,7 @@ def audit(path):
     for key, value in calculated.items():
         require(value == storage.DOS[key], f'original Level 6 {key} differs: {value}')
     return dict(status='verified', frames=meta['frames'], effects=counts, inactive=inactive,
-                digests=calculated, flight=flight.report())
+                digests=calculated, **motion.report())
 
 
 if __name__ == '__main__':

@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from level1_fidelity import EvidenceError
+from level6_campaign_walkers import Walker
 import natural_level6_storage as storage
 
 
@@ -62,7 +63,7 @@ class Joins(unittest.TestCase):
 
 class FlightTest(unittest.TestCase):
     def setUp(self):
-        self.flight = storage.Flight((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
+        self.flight = storage.Motion((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
         self.plane = bytes(180 * 64)
 
     @staticmethod
@@ -81,27 +82,125 @@ class FlightTest(unittest.TestCase):
         self.flight.tick = 16756
         before = [[6, 3, 1], [9, 3, 1], [2, 2, 1], [4, 2, 1]]
         after = [[5, 2, 70], [8, 2, 60], [1, 1, 60], [3, 1, 60]]
+        plane = bytearray(self.plane)
+        plane[13*180 + 69:13*180 + 73] = bytes((62, 60, 61, 61))
         rows = []
-        for source, kind in enumerate((1, 4, 4, 1), 1):
+        for source, (speed, hp, x, y) in enumerate(((263, 3, 792, 328), (18, 7, 488, 344),
+                                                    (387, 10, 561, 88), (258, 4, 472, 184)), 1):
             actor = bytearray(38)
-            actor[0], actor[21], actor[37] = kind, 3, source
-            if source == 2:
+            actor[36:38] = bytes((hp, source))
+            struct.pack_into('<H', actor, 14, speed)
+            if source in (2, 3):
+                actor[0] = 4
                 actor[3:5] = bytes((13, 13))
-                struct.pack_into('<3H', actor, 14, 18, 352, 100)
-                actor[21:29] = bytes((4, 55, 54, 56, 0, 2, 1, 1))
-                actor[36] = 7
-            rows.append((actor, (488, 344, self.flight.desc[54])))
+                actor[21:29] = bytes((4 if source == 2 else 3, 55, 54, 56, 0, 2, 1, 1))
+                if source == 2:
+                    struct.pack_into('<2H', actor, 16, 352, 100)
+                else:
+                    struct.pack_into('<hhHH', actor, 6, 387, 0, 131, 0)
+            else:
+                actor[0], actor[3], actor[4] = 1, 1, 2
+                actor[20:29] = bytes((6, 3, 45, 44, 45, 0, 2, 1, 1))
+                struct.pack_into('<hhHH', actor, 6, 0, 64, 0, 64)
+            rows.append((actor, (x, y, self.flight.desc[actor[22]-1])))
         raw = self.actors(*rows)
-        args = self.actors(player=(610, 377)), self.plane, 1902809706, before
-        self.flight.advance(*args, raw, 2496025562, after)
+        args = self.actors(player=(610, 377)), plane, 1902809706, before
+        self.flight.observe(16756, 'present', *args)
+        self.flight.observe(16756, 'post_update', raw, plane, 2496025562, after)
+        walkers = self.flight.walkers
+        self.assertEqual(walkers.stats['births'], 3)
+        for slot in (0, 2, 3):
+            for start, size in ((76+38*slot, 38), (1232+8*slot, 8)):
+                for offset in range(start, start+size):
+                    changed = raw.copy()
+                    changed[offset] ^= 1
+                    with self.subTest(slot=slot, byte=offset), self.assertRaises(EvidenceError):
+                        walkers.match(16757, changed)
         self.assertEqual(self.flight.cache, {(18, 352, 100): ([0]*4, 5)})
         with self.assertRaises(EvidenceError):
-            self.flight.advance(*args, raw, 2496025562, [after[1], after[0], *after[2:]])
+            self.flight.advance_flyers(*args, raw, 2496025562, [after[1], after[0], *after[2:]])
         for offset in (3, 6, 14, 16, 18, 22, 25, 36, 37):
             changed = raw.copy()
             changed[76 + 38 + offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(EvidenceError):
-                self.flight.advance(*args, changed, 2496025562, after)
+                self.flight.advance_flyers(*args, changed, 2496025562, after)
+
+    def assert_typed(self, check, actor):
+        check([actor])
+        for bad in ([], [actor, actor], [dict(actor, order=actor['order']+1)]):
+            with self.assertRaises(EvidenceError):
+                check(bad)
+        for key in ('identity', 'position', 'motion', 'ai', 'animation', 'edges', 'health'):
+            for i in range(len(actor[key])):
+                changed = actor[key].copy()
+                changed[i] ^= 1
+                with self.subTest(key=key, index=i), self.assertRaises(EvidenceError):
+                    check([dict(actor, **{key: changed})])
+
+    def test_stationary_fatal_spawn_uses_first_impact_sprite(self):
+        # Reduced tick 19410: the first source rolls speed 263 again,
+        # but the cells around the spawn have filled since tick 16756.
+        self.flight.tick = 19410
+        plane = bytearray(self.plane)
+        for y in range(39, 43):
+            plane[180*y+98:180*y+102] = bytes([0x47]*4)
+        actor = bytearray(38)
+        actor[0:5] = bytes((12, 2, 25, 1, 2))
+        struct.pack_into('<H', actor, 14, 263)
+        actor[20:29] = bytes((6, 2, 46, 46, 47, 254, 2, 0, 1))
+        actor[36:38] = bytes((2, 1))
+        shown = (792, 328, self.flight.desc[47])
+        raw = self.actors((actor, shown))
+        before = [[1, 3, 1], [5, 3, 147], [0, 2, 27], [2, 2, 27]]
+        after = [[0, 3, 70], [5, 3, 146], [0, 2, 26], [2, 2, 26]]
+        self.flight.observe(19410, 'present', self.actors(), plane, 2113531414, before)
+        self.flight.observe(19410, 'post_update', raw, plane, 1318222930, after)
+        self.assertEqual(self.flight.walkers.stats['fatal_births'], 1)
+        for offset in (2, 22, 25, 27, 36):
+            changed = raw.copy()
+            changed[76+offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                self.flight.walkers.match(19410, changed)
+        with self.assertRaises(EvidenceError):
+            self.flight.walkers.match(19410, self.actors((actor, (792, 328, self.flight.desc[48]))))
+        corpse = dict(order=103, identity=[12, 2, 0, 0], position=[792, 322, 6], motion=[0]*4,
+                      ai=[263, 0, 0, 0], animation=[45, 47, 45, 46, 2, 0, 1, 254],
+                      edges=[1]*4, health=[0, 1, 50, 0, 1, 1, 47])
+
+        def check(monsters):
+            self.flight.check_typed(dict(logic_tick=16257, monsters=monsters), 19410, 'post_update', raw, [(103, 1)])
+
+        self.assert_typed(check, corpse)
+
+    def test_corpse_keeps_last_scan_while_braking_and_shifting(self):
+        # Tick 20994's floor contact, with one expiring particle before it.
+        self.flight.tick = 20994
+        plane = bytearray(self.plane)
+        plane[26*180 + 60] = 0x49
+        particle, body = bytearray(38), bytearray(38)
+        particle[0], particle[2], particle[21] = 11, 1, 5
+        body[:5] = bytes((12, 3, 25, 1, 2))
+        struct.pack_into('<hhHHH', body, 6, 129, 0, 129, 128, 258)
+        body[20:29] = bytes((6, 2, 44, 44, 45, 254, 2, 0, 1))
+        body[37] = 4
+        shown = (473, 198, self.flight.desc[48])
+        pre = self.actors((particle, (0, 0, bytes(4))), (body, shown))
+        scan = [0, 1, 1, 0]
+        self.flight.walkers.rows = [Walker(body.copy(), bytearray(struct.pack('<hh4s', *shown)), scan, 48)]
+        before = [[0, 3, 23], [3, 3, 219], [0, 2, 235], [2, 2, 235]]
+        self.flight.observe(20994, 'present', pre, plane, 7, before)
+        body[2] = 24
+        struct.pack_into('<hhHH', body, 6, 87, 0, 216, 128)
+        raw = self.actors((body, shown))
+        after = [[remaining, free, timer-1] for remaining, free, timer in before]
+        self.flight.observe(20994, 'post_update', raw, self.plane, 7, after)
+        self.assertEqual(self.flight.walkers.timers['braking'], 1)
+        self.assertEqual(self.flight.walkers.rows[0].edges, [0, 1, 1, 0])
+        for offset in (1, 2, 6, 10, 12):
+            changed = raw.copy()
+            changed[76+offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                self.flight.walkers.match(20994, changed)
 
     def test_expiry_shifts_slot_and_platform_keeps_flag(self):
         self.flight.tick = 16758
@@ -119,7 +218,7 @@ class FlightTest(unittest.TestCase):
         plane[45*180 + 61] = 0x4d
         before = [[0, 3, 10], [8, 2, 59], [0, 2, 10], [0, 2, 10]]
         after = [[0, 3, 9], [8, 2, 58], [0, 2, 9], [0, 2, 9]]
-        self.flight.advance(pre, plane, 7, before, raw, 7, after)
+        self.flight.advance_flyers(pre, plane, 7, before, raw, 7, after)
         self.assertEqual(self.flight.stats['shifted'], 1)
         self.assertEqual(self.flight.stats['platforms'], 1)
         actor = dict(order=4, identity=[4, 4, 1, 1], position=[488, 344, 0], motion=[0, 48, 0, 48],
@@ -130,19 +229,10 @@ class FlightTest(unittest.TestCase):
             state = dict(logic_tick=13605, monsters=monsters)
             self.flight.check_typed(state, 16758, 'post_update', raw, [(4, 4)])
 
-        check([actor])
-        for bad in ([], [actor, actor], [dict(actor, order=6)]):
-            with self.assertRaises(EvidenceError):
-                check(bad)
-        for key in ('identity', 'position', 'motion', 'ai', 'animation', 'edges', 'health'):
-            for i in range(len(actor[key])):
-                changed = actor[key].copy()
-                changed[i] ^= 1
-                with self.subTest(key=key, index=i), self.assertRaises(EvidenceError):
-                    check([dict(actor, **{key: changed})])
+        self.assert_typed(check, actor)
         pre[78] = 2
         with self.assertRaises(EvidenceError):
-            self.flight.advance(pre, plane, 7, before, raw, 7, after)
+            self.flight.advance_flyers(pre, plane, 7, before, raw, 7, after)
 
     def test_two_fragments_precede_turn(self):
         # Reduced tick 20346: retain only the two actors that consume the
@@ -169,7 +259,7 @@ class FlightTest(unittest.TestCase):
         last = [[0, 3, 158], [4, 2, 38], [0, 2, 114], [2, 2, 114]]
 
         def check(pre, post):
-            self.flight.advance(pre, self.plane, 972940174, first, post, 2904798785, last)
+            self.flight.advance_flyers(pre, self.plane, 972940174, first, post, 2904798785, last)
 
         check(before, after)
         self.assertEqual(self.flight.stats['bursts'], 1)

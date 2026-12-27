@@ -8,7 +8,7 @@ from typing import NamedTuple
 import campaign_actor_backing as backing
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, validate_state
-from level6_campaign_flight import Flight
+from level6_campaign_flight import Motion
 from natural_campaign_clear import campaign_rows
 import natural_level5_entry as entry
 from natural_level5_storage import player_bytes
@@ -80,7 +80,7 @@ def joined_rows(case):
 def compare(case):
     sprites = (entry.ROOT / 'BOMOMIMK.SPR').read_bytes()
     effects = CampaignEffects(sprites, FIRST, FIRST - 3153)
-    flight = Flight(sprites)
+    motion = Motion(sprites)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     inactive = 0
     for row, raw, orders, pixels in joined_rows(case):
@@ -101,14 +101,14 @@ def compare(case):
         require(state['dimensions'] == [180, 64] and len(tiles) == 11520 and len(words) == 23040,
                 'Level 6 terrain dimensions differ')
         hashes['planes'].update(tiles + words)
-        flight.observe(tick, phase, raw, tiles, state['random_seed'], state['spawners'])
-        flight.check_typed(state, tick, phase, raw, orders)
+        motion.observe(tick, phase, raw, tiles, state['random_seed'], state['spawners'])
+        motion.check_typed(state, tick, phase, raw, orders)
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 6 {name} differs from DOS')
     require(inactive == INACTIVE, 'Level 6 debris slot lifetime differs')
     counts = effects.finish(DOS['damage'], **COUNTS)
     return dict(status='match', first=FIRST, last=LAST, frames=LAST - FIRST + 1, inactive=inactive,
-                effects=counts, digests=DOS, flight=flight.report(), original_fidelity_claim=False)
+                effects=counts, digests=DOS, **motion.report(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

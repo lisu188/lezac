@@ -172,7 +172,8 @@ class FlightTest(unittest.TestCase):
         args = self.actors(player=(610, 377)), plane, 1902809706, before
         planes = plane + bytes(2 * CELLS)
         self.flight.observe(16756, 'present', args[0], planes, args[2], before)
-        self.flight.observe(16756, 'post_update', raw, planes, 2496025562, after, handoff=planes)
+        mid = storage.Handoff(raw, planes, 2496025562)
+        self.flight.observe(16756, 'post_update', raw, planes, 2496025562, after, handoff=mid)
         self.assertEqual(self.flight.pickups, dict(probes=4, repeated=0))
         walkers = self.flight.walkers
         self.assertEqual(walkers.stats['births'], 3)
@@ -185,12 +186,12 @@ class FlightTest(unittest.TestCase):
                         walkers.match(16757, changed)
         self.assertEqual(self.flight.cache, {(18, 352, 100): ([0]*4, 5)})
         with self.assertRaises(EvidenceError):
-            self.flight.advance_flyers(*args, raw, 2496025562, [after[1], after[0], *after[2:]])
+            self.flight.advance(*args, raw, 2496025562, [after[1], after[0], *after[2:]])
         for offset in (3, 6, 14, 16, 18, 22, 25, 36, 37):
             changed = raw.copy()
             changed[76 + 38 + offset] ^= 1
             with self.subTest(offset=offset), self.assertRaises(EvidenceError):
-                self.flight.advance_flyers(*args, changed, 2496025562, after)
+                self.flight.advance(*args, changed, 2496025562, after)
 
     def assert_typed(self, check, actor):
         check([actor])
@@ -259,6 +260,7 @@ class FlightTest(unittest.TestCase):
         body[2] = 24
         struct.pack_into('<hhHH', body, 6, 87, 0, 216, 128)
         raw = self.actors((body, shown))
+        raw[114:152], raw[1240:1248] = pre[114:152], pre[1240:1248]
         after = [[remaining, free, timer-1] for remaining, free, timer in before]
         self.flight.observe(20994, 'post_update', raw, self.plane + bytes(2 * CELLS), 7, after)
         self.assertEqual(self.flight.walkers.timers['braking'], 1)
@@ -281,11 +283,12 @@ class FlightTest(unittest.TestCase):
         new = old.copy()
         new[12], new[25] = 48, 2
         raw = self.actors((new, shown))
+        raw[114:152], raw[1240:1248] = pre[114:152], pre[1240:1248]
         plane = bytearray(self.plane)
         plane[45*180 + 61] = 0x4d
         before = [[0, 3, 10], [8, 2, 59], [0, 2, 10], [0, 2, 10]]
         after = [[0, 3, 9], [8, 2, 58], [0, 2, 9], [0, 2, 9]]
-        self.flight.advance_flyers(pre, plane, 7, before, raw, 7, after)
+        self.flight.advance(pre, plane, 7, before, raw, 7, after)
         self.assertEqual(self.flight.stats['shifted'], 1)
         self.assertEqual(self.flight.stats['platforms'], 1)
         actor = dict(order=4, identity=[4, 4, 1, 1], position=[488, 344, 0], motion=[0, 48, 0, 48],
@@ -299,7 +302,178 @@ class FlightTest(unittest.TestCase):
         self.assert_typed(check, actor)
         pre[78] = 2
         with self.assertRaises(EvidenceError):
-            self.flight.advance_flyers(pre, plane, 7, before, raw, 7, after)
+            self.flight.advance(pre, plane, 7, before, raw, 7, after)
+
+    def test_retirement_keeps_pre_impact_spawn_image(self):
+        # Tick 19340, reduced to one earlier retirement and one new walker.
+        self.flight.tick = 19340
+        plane = bytearray(self.plane)
+        for y in range(39, 43):
+            plane[180*y+98:180*y+102] = bytes([0x47]*4)
+        retired = bytearray(38)
+        retired[0], retired[2], retired[21] = 11, 1, 5
+        pre = self.actors((retired, (0, 0, bytes(4))))
+        first = [[2, 3, 1], [5, 3, 217], [0, 2, 97], [2, 2, 97]]
+        last = [[1, 3, 70], [5, 3, 216], [0, 2, 96], [2, 2, 96]]
+        old = bytearray(38)
+        old[:5] = bytes((1, 3, 0, 1, 2))
+        struct.pack_into('<H', old, 14, 468)
+        old[20:29] = bytes((6, 3, 44, 44, 45, 2, 2, 1, 1))
+        old[36:38] = bytes((2, 1))
+        body = old.copy()
+        body[0], body[2] = 12, 25
+        body[21:28] = bytes((2, 46, 46, 47, 254, 2, 0))
+        post = self.actors((body, (792, 328, self.flight.desc[47])))
+        post[114:152] = old
+        struct.pack_into('<hh4s', post, 1240, 792, 328, self.flight.desc[43])
+        planes = plane + bytes(2 * CELLS)
+        self.flight.observe(19340, 'present', pre, planes, 4192521089, first)
+        self.flight.observe(19340, 'post_update', post, planes, 239795853, last)
+        self.assertEqual(self.flight.walkers.stats['fatal_births'], 1)
+        self.flight.tick = 19340
+        changed = post.copy()
+        changed[1244:1248] = self.flight.desc[47]
+        with self.assertRaisesRegex(EvidenceError, 'inactive slot 1 '):
+            self.flight.advance(pre, plane, 4192521089, first, changed, 239795853, last)
+        for offset in (114, 115, 128, 150, 1240, 1244, 1247):
+            changed = post.copy()
+            changed[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'inactive slot 1 '):
+                self.flight.advance(pre, plane, 4192521089, first, changed, 239795853, last)
+
+    def check_pass(self, tick, before, after, seed, end, *, plane=None, mid=None):
+        self.flight.tick = tick
+        first = [[0, 3, 10], [0, 3, 10], [0, 2, 10], [0, 2, 10]]
+        last = [[0, free, 9] for _, free, _ in first]
+        tiles = self.plane if plane is None else plane
+        if mid is None:
+            mid = storage.Handoff(after, tiles + bytes(2 * CELLS), end)
+        self.flight.advance(before, tiles, seed, first, after, end, last, mid)
+
+    @staticmethod
+    def fragments(x, y, velocities, sprite):
+        rows = []
+        for vx, vy in velocities:
+            part = bytearray(38)
+            part[0], part[2] = 11, 14
+            part[21:29] = bytes((5, 70, 69, 79, 0, 2, 2, 1))
+            struct.pack_into('<hhHH', part, 6, vx, vy, vx % 256, vy % 256)
+            rows.append((part, (x + vx // 256, y + vy // 256, sprite)))
+        return rows
+
+    def test_two_rewards_consume_six_words_each(self):
+        # Reduced tick 21042: two falling corpses, rolls 37 and 58.
+        desc = self.flight.desc
+        rows = []
+        for x, y, fx, fy, sprite in ((473, 378, 216, 185, 49), (477, 338, 82, 62, 47)):
+            body = bytearray(38)
+            body[0], body[2], body[37] = 12, 1, 4
+            body[20:29] = bytes((6, 2, 44, 44, 45, 254, 2, 0, 1))
+            struct.pack_into('<hhHH', body, 6, 0, 2047, fx, fy)
+            rows.append((body, (x, y, desc[sprite])))
+        before = self.actors(*rows)
+        fade, present = (row for row, _ in rows)
+        fade[0], fade[2] = 0, 18
+        fade[20:29] = bytes((0, 5, 69, 69, 79, 2, 2, 1, 1))
+        struct.pack_into('<hhHH', fade, 6, 0, 0, 216, 184)
+        present[0], present[2], present[20] = 19, 100, 4
+        struct.pack_into('<hhHH', present, 6, 0, 1847, 82, 61)
+        parts = self.fragments(473, 386, [(75, -19), (103, -176)], desc[69])
+        parts += self.fragments(477, 346, [(130, -300), (21, -79)], desc[69])
+        after = self.actors((fade, (473, 386, desc[68])), (present, (477, 346, desc[61])), *parts)
+        args = 21042, before, after, 3576765308, 1744692432
+        self.check_pass(*args)
+        self.assertEqual(self.flight.timers.rolls, [(21042, 0, 37, 0), (21042, 1, 58, 19)])
+        mid = storage.Handoff(after, bytes(3 * CELLS), args[-1])
+        for offset in (78, 114, 116, 122, 158, 196, 234, 272, 1278, 1215, 1471, -3, -4):
+            changed = after.copy()
+            changed[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                self.check_pass(*args, mid=mid._replace(raw=changed))
+        with self.assertRaisesRegex(EvidenceError, 'RNG'):
+            self.check_pass(*args, mid=mid._replace(seed=args[-1] ^ 1))
+        with self.assertRaisesRegex(EvidenceError, 'short actor RNG'):
+            self.check_pass(*args[:-1], 3704368798)
+
+    def test_collection_applies_gravity_before_replacing_hotspot(self):
+        desc = self.flight.desc
+        # The first contact is only one pixel inside the horizontal limit.
+        for tick, kind, timer, x, player, fx, fy, seed, end, speed, fraction, sprite in (
+            (20405, 19, 22, 551, (560, 423), 104, 64, 3653712617, 445401742, -136, 184, 88),
+            (20421, 24, 78, 502, (509, 416), 107, 219, 320511908, 922070581, -236, 239, 86),
+        ):
+            item = bytearray(38)
+            item[0], item[2] = kind, timer
+            height = 16 - desc[42+kind][1]
+            item[20:29] = bytes((height, 2, 54, 54, 56, 254, 2, 0, 1))
+            struct.pack_into('<HH', item, 10, fx, fy)
+            picture = x, 416 + height, desc[42+kind]
+            before = self.actors((item, picture), player=player)
+            score = item.copy()
+            score[0], score[2], score[20], score[21] = 11, 26, 10, 5
+            struct.pack_into('<hhHH', score, 6, 0, speed, fx, fraction)
+            after = self.actors((score, (x, 425, desc[sprite-1])), player=player)
+            self.check_pass(tick, before, after, seed, end)
+            for outside in ((x+10, 416), (x, 406)):
+                wrong = self.actors((item, picture), player=outside)
+                with self.subTest(tick=tick, player=outside), self.assertRaises(EvidenceError):
+                    self.check_pass(tick, wrong, after, seed, end)
+            for offset in (76, 78, 84, 86, 88, 96, 97, 1234, 1239):
+                bad = after.copy()
+                bad[offset] ^= 1
+                with self.subTest(tick=tick, offset=offset), self.assertRaises(EvidenceError):
+                    self.check_pass(tick, before, bad, seed, end)
+
+    def test_large_bomb_and_immediate_fragments(self):
+        desc = self.flight.desc
+        bomb = bytearray(38)
+        bomb[0], bomb[2], bomb[21], bomb[28] = 16, 1, 2, 1
+        struct.pack_into('<HH', bomb, 10, 210, 36)
+        before = self.actors((bomb, (420, 416, desc[60])))
+        plane = bytearray(self.plane)
+        plane[54*180 + 53] = 1
+        bomb[0], bomb[2] = 0, 18
+        bomb[21:29] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
+        velocities = [(-20, -126), (87, -115), (-76, 0), (133, 183), (-74, -6)]
+        parts = self.fragments(420, 416, velocities, desc[69])
+        after = self.actors((bomb, (420, 416, desc[68])), *parts)
+        self.check_pass(20958, before, after, 882111000, 3361627670, plane=plane)
+        for offset in (98, 1239, 76+5*38+8, 1232+5*8+2):
+            changed = after.copy()
+            changed[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                self.check_pass(20958, before, changed, 882111000, 3361627670, plane=plane)
+
+    def test_player_allocations_follow_actor_handoff(self):
+        # One example of each recorded constructor, reduced to slot zero.
+        desc = self.flight.desc
+        for tick, pos, speed, kind, timer, velocity, point, sprite, animation in (
+            (16589, (1184, 432), (-1071, 0), 10, 12, (0, -147), (1182, 442), 88, (10, 5, 0, 0, 0, 0, 0, 0, 1)),
+            (16803, (463, 436), (-528, -2000), 11, 5, (0, -200), (467, 445), 91, (6, 5, 78, 74, 79, 0, 2, 0, 1)),
+            (18252, (752, 227), (506, -308), 13, 20, (759, -808), (752, 227), 58, (8, 2, 0, 0, 0, 0, 0, 0, 1)),
+            (18314, (700, 232), (0, 0), 11, 8, (0, 0), (848, 328), 74, (0, 5, 74, 74, 79, 2, 2, 1, 1)),
+            (20559, (381, 410), (192, -720), 16, 200, (288, -1220), (381, 410), 61, (0, 2, 0, 0, 0, 0, 0, 0, 1)),
+        ):
+            before = self.actors(player=pos)
+            row = bytearray([0x5a]*38)
+            row[22:29] = bytes((78, 74, 79, 0, 2, 1, 1))
+            before[76:114] = row
+            row[0], row[2] = kind, timer
+            row[20:29] = bytes(animation)
+            struct.pack_into('<hhHH', row, 6, *velocity, 0, 0)
+            after = self.actors((row, (*point, desc[sprite-1])))
+            struct.pack_into('<hh', after, 6, *speed)
+            mid = storage.Handoff(before, bytes(3 * CELLS), 7)
+            self.check_pass(tick, before, after, 7, 7, mid=mid)
+            for offset in (78, 79, 82, 86, 90, 96, 98, 103, 105, 113, 1239):
+                bad = after.copy()
+                bad[offset] ^= 0x40
+                with self.subTest(tick=tick, offset=offset), self.assertRaisesRegex(EvidenceError, 'allocation'):
+                    self.check_pass(tick, before, bad, 7, 7, mid=mid)
+            early = before.copy()
+            early[76:114] = after[76:114]
+            with self.subTest(tick=tick), self.assertRaisesRegex(EvidenceError, 'actor pass differs'):
+                self.check_pass(tick, before, after, 7, 7, mid=mid._replace(raw=early))
 
     def test_two_fragments_precede_turn(self):
         # Reduced tick 20346: retain only the two actors that consume the
@@ -314,23 +488,23 @@ class FlightTest(unittest.TestCase):
         new = old.copy()
         new[25] = 1
         struct.pack_into('<hhHH', new, 6, -377, 176, 24, 29)
-        rows = [(bytearray(38), (622, 432, self.flight.desc[68])), (new, (479, 349, self.flight.desc[55]))]
-        for vx, vy in ((142, -69), (145, 234)):
-            particle = bytearray(38)
-            particle[0], particle[2] = 11, 14
-            particle[21:29] = bytes((5, 70, 69, 79, 0, 2, 2, 1))
-            struct.pack_into('<hhHH', particle, 6, vx, vy, vx, vy % 256)
-            rows.append((particle, (622, 432 + vy // 256, self.flight.desc[69])))
+        fade = bytearray(38)
+        fade[2] = 18
+        fade[21:29] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
+        plane = bytearray(self.plane)
+        plane[56*180 + 78] = 1
+        rows = [(fade, (622, 432, self.flight.desc[68])), (new, (479, 349, self.flight.desc[55]))]
+        rows += self.fragments(622, 432, [(142, -69), (145, 234)], self.flight.desc[69])
         after = self.actors(*rows)
         first = [[0, 3, 159], [4, 2, 39], [0, 2, 115], [2, 2, 115]]
         last = [[0, 3, 158], [4, 2, 38], [0, 2, 114], [2, 2, 114]]
 
         def check(pre, post):
-            self.flight.advance_flyers(pre, self.plane, 972940174, first, post, 2904798785, last)
+            self.flight.advance(pre, plane, 972940174, first, post, 2904798785, last)
 
         check(before, after)
         self.assertEqual(self.flight.stats['bursts'], 1)
-        for slot in (1, 2, 3):
+        for slot in (0, 1, 2, 3):
             changed = after.copy()
             changed[76 + 38*slot + 6] ^= 1
             with self.subTest(slot=slot), self.assertRaises(EvidenceError):

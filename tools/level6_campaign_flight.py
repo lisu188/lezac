@@ -1,14 +1,15 @@
-"""Predict the recorded Level 6 walkers and flyers in physical actor order."""
+"""Predict the recorded Level 6 nonplayer pass in physical actor order."""
 from collections import Counter
 import struct
 
 from capture_original_shipped_monster_profiles import profiles
 from level1_fidelity import first_difference, require
-from level4_flyer_motion import prefix, spawn_parameters
+from level4_flyer_motion import RandomWords, spawn_parameters
 from level5_actor_contacts import terrain
-from level5_timed_motion import burst, record, transient_step, visual
+from level5_timed_motion import record, visual
 from level6_campaign_pickups import CELLS, check_pickups, red_positions
-from level6_campaign_walkers import Walkers
+from level6_campaign_timers import Timers
+from level6_campaign_walkers import Walkers, spawn
 from level6_flyer_motion import homing, resolve
 from natural_explosion_playback import sprite_indices
 
@@ -37,23 +38,6 @@ def newborn(source, words):
     row[21:29] = bytes((4, 54, 54, 56, source[29], source[29], 1, 1))
     row[36:38] = bytes((hp, 2))
     return row, bytearray(source[:4] + bytes(4))
-
-
-def earlier_burst(pre, raw, index, seed, end, used, desc):
-    # The only earlier expiry before a far turn here is a stationary small
-    # bomb. Predict both appended fragments, not just an RNG skip count.
-    count = pre[-4]
-    bomb = record(pre, index)
-    require(bomb[0] == 13 and bomb[6:10] == bytes(4) and raw[-4] == count + 2 and
-            record(raw, index)[0] == 0, 'unexpected Level 6 pre-steering burst')
-    records = [(bytearray(record(pre, i)), None) for i in range(30)]
-    size, _ = burst(records, count, visual(pre, index), seed, end, used, 13, desc)
-    for slot in range(count, count + size):
-        actor, shown = records[slot]
-        require(transient_step(actor, shown, 1, desc, Counter()) and
-                actor == record(raw, slot) and shown == visual(raw, slot),
-                'Level 6 earlier fragment differs')
-    return 2 * size
 
 
 def step(actor, shown, slot, plane, target, clock, draw, desc, stats):
@@ -105,6 +89,7 @@ class Motion:
     def __init__(self, sprites):
         self.desc = list(sprite_indices(sprites))
         self.walkers = Walkers(self.desc)
+        self.timers = Timers(self.desc)
         self.pickups = Counter()
         self.sources = [raw for level, _, _, raw in profiles() if level == 6]
         require([(row[11], row[26]) for row in self.sources] == [(1, 3), (4, 4), (4, 3), (1, 3)],
@@ -127,57 +112,74 @@ class Motion:
             require(phase == 'post_update' and self.before is not None, 'unpaired Level 6 update')
             pre, before, start, previous = self.before
             tiles = before[:CELLS]
-            born, words = self.advance_flyers(pre, tiles, start, previous, raw, seed, sources)
+            born, words = self.advance(pre, tiles, start, previous, raw, seed, sources, handoff)
             self.walkers.update(tick, pre, tiles, raw, self.sources, born, words)
             positions = red_positions(pre, self.sources, born)
-            check_pickups(tick, positions, before, planes, handoff, self.pickups)
+            mid = handoff.planes if handoff is not None else None
+            check_pickups(tick, positions, before, planes, mid, self.pickups)
             self.before = None
             self.tick += 1
 
-    def advance_flyers(self, pre, plane, seed, previous, raw, end, current):
+    def advance(self, pre, plane, seed, previous, raw, end, current, handoff=None):
         clock = self.tick - 3153
         target = struct.unpack_from('<hh', pre, 1216)
         born = spawned(self.sources, previous, current, raw)
-        used = 4 * len(born)
-        words = prefix(seed, end, used)
-        pending = []
+        draws = RandomWords(seed, end)
+        words = draws.take(4 * len(born))
+        records = [(bytearray(record(pre, i)), bytearray(visual(pre, i))) for i in range(30)]
+        active = pre[-4] + len(born)
+        require(active <= 30, f'{self.tick}: too many Level 6 spawns')
+        for n, index in enumerate(born):
+            slot = pre[-4] + n
+            params = words[4*n:4*n+4]
+            if index == 1:
+                row, picture = newborn(self.sources[index], params)
+                row[1] = slot + 2
+                self.stats['births'] += 1
+            else:
+                walker = spawn(self.sources[index], index, slot, params)
+                row, picture = walker.row, walker.picture
+            # A retirement may strand this pre-update image in the old tail.
+            picture[4:] = self.desc[row[22] - 1]
+            records[slot] = row, picture
+
+        # Visit appended fragments this tick. A retirement moves the next
+        # actor under the cursor and leaves a stale copy in the old tail.
+        slot = retired = survivors = pending = 0
 
         def draw():
-            nonlocal used
-            for index in pending:
-                used += earlier_burst(pre, raw, index, seed, end, used, self.desc)
-                self.stats['bursts'] += 1
-            pending.clear()
-            used += 2
-            return prefix(seed, end, used)[-2:]
+            nonlocal pending
+            self.stats['bursts'] += pending
+            pending = 0
+            return draws.take(2)
 
-        removed = survivors = 0
-        for index in range(pre[-4] + len(born)):
-            if index < pre[-4]:
-                row, picture = record(pre, index), visual(pre, index)
-                if row[2] == 1 and clock & 1:
-                    if row[21] == 5:
-                        removed += 1
-                    elif row[0] in (12, 13, 14, 15, 16):
-                        pending.append(index)
-                if row[21] != 4:
-                    continue
+        while slot < active:
+            row, picture = records[slot]
+            if row[21] == 3:
+                # The ordered walker pass checks the resulting row and image.
+                require(row[0] in (1, 4) and row[37] in (1, 3, 4), 'unexpected Level 6 walker')
+                slot += 1
+                continue
+            if row[21] == 4:
+                self.stats['shifted'] += int(retired > 0)
+                row, picture, edges, timer = step(row, picture, slot, plane, target, clock, draw, self.desc, self.stats)
+                self.cache[struct.unpack_from('<3H', row, 14)] = (edges, timer)
+                survivors += row[0] == 4
             else:
-                source = index - pre[-4]
-                if born[source] != 1:
+                if retired and row[21] == 2:
+                    self.timers.events['shifted_timers'] += 1
+                old = active
+                active = self.timers.advance(self.tick, records, slot, active, plane, target, draws)
+                if active < old:
+                    retired += 1
                     continue
-                row, picture = newborn(self.sources[1], words[4*source:4*source + 4])
-                self.stats['births'] += 1
-            slot = index - removed
-            self.stats['shifted'] += int(removed > 0)
-            actor, image, edges, timer = step(row, picture, slot, plane, target, clock, draw, self.desc, self.stats)
-            require(slot < raw[-4] and actor == record(raw, slot) and image == visual(raw, slot),
-                    f'{self.tick}: Level 6 flyer prediction differs at slot {slot}')
-            key = struct.unpack_from('<3H', actor, 14)
-            self.cache[key] = (edges, timer)
-            survivors += actor[0] == 4
+                pending += int(active > old)
+            require(slot < raw[-4] and row == record(raw, slot) and picture == visual(raw, slot),
+                    f'{self.tick}: Level 6 actor prediction differs at slot {slot}')
+            slot += 1
         require(survivors == sum(record(raw, i)[21] == 4 for i in range(raw[-4])),
                 f'{self.tick}: Level 6 flyer population differs')
+        self.timers.finish(self.tick, records, active, pre, raw, draws.seed, handoff)
         return born, words
 
     def check_typed(self, state, tick, phase, raw, orders):
@@ -226,4 +228,5 @@ class Motion:
                 f'incomplete Level 6 flight: {self.stats}')
         require(self.pickups == dict(probes=42254, repeated=305, first=5, second=5, flyer=10, second_above=1),
                 f'incomplete Level 6 pickup contacts: {self.pickups}')
-        return dict(flight=dict(self.stats), walkers=self.walkers.report(), pickups=dict(self.pickups))
+        return dict(flight=dict(self.stats), walkers=self.walkers.report(), pickups=dict(self.pickups),
+                    timed=self.timers.report())

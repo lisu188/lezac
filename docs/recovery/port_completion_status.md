@@ -952,7 +952,12 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   predicts both map planes after the actor pass on those 4,889 frames.
   DOS confirms ten consumed cells at the end of their respective updates,
   not the intermediate checkpoint or a first-cell collapse seed.
-  The [timed actor pass](natural_level5_storage.md#timers-and-slot-reuse)
+  The [Level 6 timer check](natural_level6_storage.md#timers-and-rewards)
+  includes 4,430 timed steps, 6,143 effect visits and 99,577 inactive
+  slots, on these same frames. It also checks the App's actor count,
+  records, visuals and RNG before the 160 later allocations. The DOS
+  recording brackets each whole update, not this intermediate phase.
+  The [Level 5 timed actor pass](natural_level5_storage.md#timers-and-slot-reuse)
   predicts 1,169 bomb, corpse and reward steps, 3,933 behavior-5 visits
   and the inactive slots after each update. This narrows contact and
   animation evidence on that route, not every behavior or inventory.

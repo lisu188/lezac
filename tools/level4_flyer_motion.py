@@ -6,15 +6,24 @@ from level1_fidelity import first_difference, require
 from level6_flyer_motion import resolve
 
 
+class RandomWords:
+    """Consume only the known prefix of a tick, never seeking a matching roll."""
+
+    def __init__(self, seed, end):
+        self.seed = seed
+        self.end = end
+
+    def take(self, size, *, label='actor'):
+        values = []
+        for _ in range(size):
+            require(self.seed != self.end, f'short {label} RNG prefix')
+            self.seed = (self.seed * 0x08088405 + 1) & 0xffffffff
+            values.append(self.seed >> 16)
+        return values
+
+
 def prefix(seed, end, size):
-    # There are other consumers later in the tick. Never search ahead for
-    # a matching velocity or consume a word past the observed RNG endpoint.
-    values = []
-    for _ in range(size):
-        require(seed != end, 'short kind-3 RNG prefix')
-        seed = (seed * 0x08088405 + 1) & 0xffffffff
-        values.append(seed >> 16)
-    return values
+    return RandomWords(seed, end).take(size, label='kind-3')
 
 
 def spawn_parameters(raw, draws):

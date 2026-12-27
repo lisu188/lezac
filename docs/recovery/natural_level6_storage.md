@@ -120,8 +120,8 @@ ends at (479,349) with fractions (24,29). Using the first pair instead
 would give (-144,-19). The final draw of this tick is not attributed here.
 This is a prediction from observed boundaries, not instruction tracing.
 The integer pursuit check covers only these vectors, not arbitrary Real48
-inputs. Other bombs, concurrent bursts and alternate routes are outside
-the scope of this particular draw-order check.
+inputs. The [timer check](#timers-and-rewards) also accounts for the
+other recorded bursts. Alternate routes are outside this comparison.
 
 ## Ordered walkers
 
@@ -181,6 +181,43 @@ glyph 109 and word 16505 at cell 9067 at this checkpoint alone leaves the
 final hashes unchanged but must fail the comparison. Conversely, 42
 non-pickup probes see a change by the end of the tick: the final map is
 not an interchangeable input to the actor pass.
+
+## Timers and rewards
+
+The [timer check](../../tools/level6_campaign_timers.py) follows all
+4,889 updates in the same physical pass as flight. It uses the two
+observed DOS boundaries, not a second run or an inferred extra frame.
+There are 4,430 behavior-2 steps (including the walker corpses counted
+above), 2,221 decrements and 53 steps after a retirement changed the
+slot. The 17 deaths leave 16 expired corpses and one at the exit.
+
+At 1000:766D the corpse draw uses Random(100); the sound choice follows
+before either of the two fragments draws its velocities. A second corpse
+on that update therefore starts six words later. At tick 19066 slots 0
+and 6 roll 56 and 41: both produce kind 19. At tick 21042 slots 2 and 4
+roll 37 (no reward) and 58 (kind 19). The last roll on the route, at
+21146, is exactly 40 and produces kind 19. In all, eleven rewards appear.
+Nine expire. The two pickups are kind 19 at 20405 and kind 24 at 20421,
+with 22 and 78 timer units still left. The speed draw precedes gravity;
+the old hotspot still applies until the score marker takes over. The
+resulting vertical speeds in 8.8 units are -136 and -236.
+
+The 20 small bombs, two kind-16 bombs and 16 expired corpses append
+40, 10 and 32 fragments respectively. Appended fragments move immediately.
+There are 6,143 behavior-5 visits, 1,824 animation advances and 258
+retirements. At 19340 the retirement at slot 15 moves a newly spawned
+walker from slot 17 to 16. The old tail retains sprite 44; the active
+copy dies on its first step and shows sprite 48. The post-update check
+includes all 99,577 inactive record and visual pairs.
+
+The App additionally checks all 30 nonplayer slots, both counts and
+the RNG seed at `after_nonplayers`. DOS does **not** supply this
+intermediate sample. The 160 later allocations comprise 22 throws,
+31 score markers, 104 portal effects and three launch-pad markers.
+The checker covers retained bytes and constructor fields, including
+the pre-step position and velocity derived from the final player speed
+for throws (no side reflections here). It does not predict every later
+draw, the positions of all effects or the player's decisions.
 
 ## Limits
 

@@ -81,8 +81,15 @@ def check_live_segments(row, raw):
     expected = 250 - ((clock - int(phase == 'present')) & 1)
     if tick == FIRST and phase == 'present':
         expected = 6
-    segments = state['monsters'][1:]
-    require(len(segments) == 6 and raw[2 * 38] == 30, f'{tick} {phase}: boss group differs')
+    offset = 2 * 38
+    require(len(state['monsters']) == 7 and raw[offset] == 30 and raw[offset + 21] == 6,
+            f'{tick} {phase}: boss group differs')
+    head, *segments = state['monsters']
+    counters = head['health'][0], head['health'][2]
+    require(head['identity'][:2] == [30, 6] and head['order'] == 1 and
+            all(type(value) is int for value in counters) and
+            counters == (raw[offset + 36], raw[offset + 2]),
+            f'{tick} {phase}: live boss counters differ')
     for slot, monster in enumerate(segments, start=3):
         offset = slot * 38
         require(monster['identity'][:2] == [31, 5] and raw[offset] == 31 and raw[offset + 21] == 5,

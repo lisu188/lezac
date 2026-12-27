@@ -6,6 +6,9 @@ and audio, follows the [seven-level keyboard route](natural_campaign_clear.md)
 and checks the first five result reels. Both use original DOS observations,
 not the separate campaign regression's C++ baseline.
 
+The [continuous Level 6 check](natural_level6_storage.md) also covers the
+preceding 2,731 ticks, binds both replay joins and compares the same exit.
+
 ## Why the HUD changed
 
 In the [instruction model](../../src/core/actor_finish.hpp) the visual-type-4

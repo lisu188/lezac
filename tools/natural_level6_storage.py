@@ -1,0 +1,114 @@
+"""Compare the continuous Level 6 campaign, including both joins, with a single DOS run."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+import campaign_actor_backing as backing
+from campaign_effect_playback import CampaignEffects
+from level1_fidelity import read_ppm, require, safe_file, validate_state
+from natural_campaign_clear import campaign_rows
+import natural_level5_entry as entry
+from natural_level5_storage import player_bytes
+import natural_level6_flash as flash
+
+
+class Span(NamedTuple):
+    first: int
+    last: int
+    route: str
+
+
+FIRST, LAST = 16501, flash.EXIT.last
+SPANS = (
+    Span(FIRST, 18100, '322b5dc10633adb3b0e54ddc1ee62f01b9b6f7f004dd7127c2cc9ffb88eb6268'),
+    Span(18100, flash.APPROACH.last, flash.APPROACH.route),
+    Span(flash.EXIT.first, LAST, flash.EXIT.route),
+)
+
+# Derived only from the continuous original recording by audit_level6_storage.py.
+DOS = {
+    'rgb': 'f2dfd200a93a1ae5ddc8f27eba0dd7ad7c93a910934c5a107bb07e4ab8084f8d',
+    'actors': '50dbbab807e6b2ee7df2dce75a2cecbb0e53b3479fe7db651446da4ef436cd5c',
+    'typed': 'cc7ec2cbacc9d718c9017c23294a4f4c1800a29ef7928baad42bfd24f6080708',
+    'player': 'bf3d14d4d54c85231ea47cc5488943ec00ad03f785d82f130454a1e66ac3e58c',
+    'planes': 'a0d5359c540dc1d85a7b98fc072e143dc61741427ce76b59cd9387946b15462b',
+    'damage': '2696a749cd678c576bc1fc060cf57d7161333d47a506b7f872b1e1ebc3d2b78f',
+}
+COUNTS = dict(boundaries=9778, placements=22, bombs=3184, markers=56, transients=12066,
+              flames=8168, debris=788516, collapse=68566)
+INACTIVE = 9009
+
+
+def run(exe, case):
+    for span in SPANS:
+        part = case / str(span.first)
+        part.mkdir()
+        flash.run(exe, part, span)
+
+
+def joined_rows(case):
+    reels = entry.entry_reference()['score_reels'] + [flash.entry.original()['fifth_reel']]
+    overlap = {}
+    next_tick = FIRST
+    for first, last, pin in SPANS:
+        require(first == next_tick and 0 < last - first < 2048, 'discontinuous Level 6 inputs')
+        part = case / str(first)
+        folder = part / 'run'
+        entry.check_reels(folder / 'result_reels.jsonl', reels, expected_sizes=[42, 34, 58, 42, 58])
+        for row, raw, orders in campaign_rows(part, first=first, last=last, level=6, clear=last, route_sha=pin):
+            tick, phase = row['tick'], row['phase']
+            pixels = read_ppm(safe_file(folder, row['frame'])) if phase == 'present' else None
+            # The scout runs from startup each time. Bind all four phases and
+            # the physical records at each repeated tick, counting it once.
+            if (tick == first and first != FIRST) or (tick == last and last != LAST):
+                sample = (json.dumps([row, orders], sort_keys=True, allow_nan=False), raw, pixels)
+                if tick == first:
+                    require(overlap.pop(phase, None) == sample, f'{first} {phase}: Level 6 join differs')
+                    continue
+                require(phase not in overlap, 'duplicate or missing Level 6 join phase')
+                overlap[phase] = sample
+            yield row, raw, orders, pixels
+        expected = set() if last == LAST else {'input', 'present', 'after_nonplayers', 'post_update'}
+        require(overlap.keys() == expected, 'incomplete Level 6 overlap')
+        next_tick = last
+    require(not overlap and next_tick == LAST, 'incomplete Level 6 joins')
+
+
+def compare(case):
+    effects = CampaignEffects((entry.ROOT / 'BOMOMIMK.SPR').read_bytes(), FIRST, FIRST - 3153)
+    hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
+    inactive = 0
+    for row, raw, orders, pixels in joined_rows(case):
+        tick, phase, state = row['tick'], row['phase'], row['state']
+        if phase not in backing.PHASES:
+            continue
+        if phase == 'present':
+            validate_state(state)
+            hashes['rgb'].update(pixels)
+        require(state['flow'][4] == int(tick == LAST and phase == 'post_update'),
+                f'{tick} {phase}: Level 6 exit differs')
+        ds = effects.observe(row, raw, orders)
+        inactive += flash.check_reuse(ds, tick, phase, legacy=False)
+        hashes['actors'].update(raw)
+        hashes['typed'].update(bytes.fromhex(backing.cpp_typed_digest(state, orders)))
+        hashes['player'].update(player_bytes(state, row['hud_completion']))
+        tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
+        require(state['dimensions'] == [180, 64] and len(tiles) == 11520 and len(words) == 23040,
+                'Level 6 terrain dimensions differ')
+        hashes['planes'].update(tiles + words)
+    for name, digest in hashes.items():
+        require(digest.hexdigest() == DOS[name], f'Level 6 {name} differs from DOS')
+    require(inactive == INACTIVE, 'Level 6 debris slot lifetime differs')
+    counts = effects.finish(DOS['damage'], **COUNTS)
+    return dict(status='match', first=FIRST, last=LAST, frames=LAST - FIRST + 1, inactive=inactive,
+                effects=counts, digests=DOS, original_fidelity_claim=False)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    args = parser.parse_args()
+    print(json.dumps(entry.replay_checked(args.exe, args.out, run, compare), sort_keys=True))

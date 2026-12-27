@@ -1430,7 +1430,10 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
   table against the converted JSON: seven 13-byte records, top score `541200`,
   cutoff `474930`, score sum `3508890`, and colon-padded `aga:::::` names.
 - `PROEFS.SON` parsing as a fixed-size sound-effect bank and `GRAN.MST`
-  parsing as seven fixed-size opaque records. The GRAN roundtrip now loads the
+  parsing as seven fixed-size opaque records. These 57-byte JSON chunks
+  preserve the original bytes; they are not actor boundaries. The resource
+  bank owns one 399-byte buffer and exposes read-only chunk views so the
+  level-7 loader can read across chunks without flattening them. The GRAN roundtrip loads the
   shipped raw file and converted JSON independently, reports
   `raw_json_match=1`, and pins record-level byte fingerprints for later
   comparison. `--debug-gran-static-consumer-model` statically recovers the

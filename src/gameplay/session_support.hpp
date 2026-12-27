@@ -123,7 +123,6 @@ using lezac::app::InputMapper;
 using lezac::gameplay::FrameControls;
 using lezac::resources::SoundEffectRecord;
 using lezac::resources::SoundBank;
-using lezac::resources::GranRecord;
 using lezac::resources::GranBank;
 using lezac::resources::decodeLevelRle3;
 using lezac::resources::parseMonsterSpawner;

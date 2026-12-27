@@ -975,7 +975,7 @@ if(BUILD_TESTING)
     target_link_libraries(lezac_resource_domain_codecs_test PRIVATE lezac_resources)
     add_test(NAME resource_domain_codecs COMMAND lezac_resource_domain_codecs_test)
     set_tests_properties(resource_domain_codecs PROPERTIES
-        PASS_REGULAR_EXPRESSION "^resource_domain_codecs=ok records=2 sound=2 gran=1 levels=2 malformed=14")
+        PASS_REGULAR_EXPRESSION "^resource_domain_codecs=ok records=2 sound=2 gran=1 levels=2 rejected=24[\r\n]")
 
     add_executable(lezac_record_save_original_test tests/resources/record_save_original_test.cpp)
     target_link_libraries(lezac_record_save_original_test PRIVATE lezac_resources)

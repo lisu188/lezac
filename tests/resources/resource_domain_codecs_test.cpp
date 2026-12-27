@@ -3,18 +3,29 @@
 #include "resources/records.hpp"
 #include "resources/sound.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace lezac::resources;
 
 namespace {
+template <typename T>
+concept BorrowsChunk = requires { std::declval<T>().chunk(0); };
+template <typename T>
+concept BorrowsPayload = requires { std::declval<T>().payload(); };
+static_assert(BorrowsChunk<const GranBank&> && !BorrowsChunk<GranBank&&>);
+static_assert(BorrowsPayload<const GranBank&> && !BorrowsPayload<GranBank&&>);
+static_assert(GranBank::Chunk::extent == 57 && kGranPayloadSize == 399);
+
 struct TestFile {
     std::string path;
     ~TestFile() { std::remove(path.c_str()); }
@@ -27,10 +38,15 @@ struct TestFile {
 void require(bool condition) {
     if (!condition) throw std::runtime_error("domain resource codec mismatch");
 }
-template <typename Fn> void rejects(Fn fn) {
-    bool rejected = false;
-    try { fn(); } catch (const std::runtime_error&) { rejected = true; }
-    require(rejected);
+size_t rejectionCount = 0;
+template <typename Error = std::runtime_error, typename Fn> void rejects(Fn fn) {
+    try {
+        fn();
+    } catch (const Error&) {
+        ++rejectionCount;
+        return;
+    }
+    throw std::runtime_error("invalid resource input accepted");
 }
 }
 
@@ -79,16 +95,49 @@ int main() {
     json.text(R"({"record_size":5,"records":[{"bytes_hex":"01 02 03 04 05"}]})");
     rejects([&] { loadSon(json.path); });
 
-    binary.bytes(std::vector<uint8_t>(7 * kGranRecordSize, 0x2a));
+    std::vector<uint8_t> payload(399);
+    std::iota(payload.begin(), payload.end(), uint8_t{0});
+    binary.bytes(payload);
     const auto gran = loadRawGran(binary.path);
-    require(gran.records.size() == 7 && gran.records[6].bytes.size() == kGranRecordSize &&
-            gran.records[6].bytes[56] == 0x2a);
-    binary.bytes(std::vector<uint8_t>(7 * kGranRecordSize - 1));
-    rejects([&] { loadRawGran(binary.path); });
+    require(gran.recordCount() == 7 && gran.payload() == payload);
+    auto copy = gran;
+    require(copy == gran && copy.payload().data() != gran.payload().data());
+    const auto moved = std::move(copy);
+    for (const auto* owner : {&gran, &moved}) {
+        for (size_t i = 0; i < 7; ++i) {
+            const auto view = owner->chunk(i);
+            require(view.data() == owner->payload().data() + i * 57);
+            require(std::ranges::equal(view, std::span{payload}.subspan(i * 57, 57)));
+        }
+    }
+    const GranBank empty;
+    rejects<std::out_of_range>([&] { empty.chunk(0); });
+    rejects<std::out_of_range>([&] { gran.chunk(7); });
+    rejects<std::out_of_range>([&] { gran.chunk(static_cast<size_t>(-1)); });
+    for (size_t size : {size_t{398}, size_t{400}}) {
+        rejects<std::invalid_argument>([&] {
+            static_cast<void>(GranBank{std::vector<uint8_t>(size)});
+        });
+        binary.bytes(std::vector<uint8_t>(size));
+        rejects([&] { loadRawGran(binary.path); });
+    }
     json.text(R"({"record_size":56,"records":[]})");
     rejects([&] { loadGran(json.path); });
     json.text(R"({"record_size":57,"records":[]})");
     rejects([&] { loadGran(json.path); });
+
+    // The total is still 399 bytes; each individual chunk must have 57.
+    for (const int first : {56, 58}) {
+        std::string doc = R"({"record_size":57,"records":[)";
+        for (const int length : {first, 114 - first, 57, 57, 57, 57, 57}) {
+            doc += R"({"bytes_hex":")";
+            for (int i = 0; i < length; ++i) doc += "00 ";
+            doc += R"("},)";
+        }
+        doc.pop_back();
+        json.text(doc + "]}");
+        rejects([&] { loadGran(json.path); });
+    }
 
     // A symmetric field swap can pass a round trip, so check the decoded fields independently.
     std::array<uint8_t, 30> wire{};
@@ -144,5 +193,6 @@ int main() {
     rejects([&] { loadLevels(json.path); });
     json.text(R"({"levels":[{"width":1,"height":1,"fieldB":1,"tiles_rows_hex":["01"],"word_rows_hex":["0000"]}]})");
     rejects([&] { loadLevels(json.path); });
-    std::cout << "resource_domain_codecs=ok records=2 sound=2 gran=1 levels=2 malformed=14\n";
+    std::cout << "resource_domain_codecs=ok records=2 sound=2 gran=1 levels=2 rejected="
+              << rejectionCount << '\n';
 }

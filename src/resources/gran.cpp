@@ -1,40 +1,48 @@
 #include "resources/gran.hpp"
 
-#include "resources/binary.hpp"
 #include "resources/io.hpp"
 #include "resources/json.hpp"
 
 #include <stdexcept>
+#include <utility>
 
 namespace lezac::resources {
 
+GranBank::GranBank(std::vector<uint8_t> bytes) : bytes_(std::move(bytes)) {
+    if (bytes_.size() != kGranPayloadSize)
+        throw std::invalid_argument("GRAN payload size mismatch");
+}
+
+GranBank::Chunk GranBank::chunk(size_t index) const & {
+    if (index >= recordCount()) throw std::out_of_range("GRAN chunk index");
+    return std::span{bytes_}.subspan(index * kGranRecordSize).first<kGranRecordSize>();
+}
+
 GranBank loadGran(const std::string& path) {
-    auto json = readTextFile(path);
-    GranBank bank;
-    bank.recordSize = static_cast<size_t>(extractInt(json, "record_size", static_cast<int>(kGranRecordSize)));
-    if (bank.recordSize != kGranRecordSize) {
+    const auto json = readTextFile(path);
+    const int size = extractInt(json, "record_size", static_cast<int>(kGranRecordSize));
+    if (size != static_cast<int>(kGranRecordSize)) {
         throw std::runtime_error(path + " record_size does not match GRAN.MST fixed record size");
     }
-    auto recordObjects = extractObjectArray(json, "records");
-    if (recordObjects.size() != 7) {
+    const auto recordObjects = extractObjectArray(json, "records");
+    if (recordObjects.size() != kGranRecordCount) {
         throw std::runtime_error(path + " records array does not contain seven records");
     }
+    std::vector<uint8_t> bytes;
+    bytes.reserve(kGranPayloadSize);
     for (const auto& recJson : recordObjects) {
-        bank.records.push_back({extractRecordBytes(recJson, bank.recordSize, path)});
+        const auto chunk = extractRecordBytes(recJson, kGranRecordSize, path);
+        bytes.insert(bytes.end(), chunk.begin(), chunk.end());
     }
-    return bank;
+    return GranBank{std::move(bytes)};
 }
 
 GranBank loadRawGran(const std::string& path) {
     auto data = readFile(path);
-    if (data.size() != 7 * kGranRecordSize) {
+    if (data.size() != kGranPayloadSize) {
         throw std::runtime_error(path + " raw size does not match seven GRAN records");
     }
-    GranBank bank;
-    for (size_t off = 0; off < data.size();) {
-        bank.records.push_back({getBytes(data, off, kGranRecordSize)});
-    }
-    return bank;
+    return GranBank{std::move(data)};
 }
 
 }

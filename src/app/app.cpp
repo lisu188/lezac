@@ -2036,7 +2036,8 @@ public:
                     !std::equal(ammo.begin(), ammo.begin() + 4, bombInventory_.counts.begin()) ||
                     !std::equal(ammo.begin() + 4, ammo.end(), bombInventory2_.counts.begin()) ||
                     weapons[0] != bombTypeIndex(bombInventory_.selected) + 1 || weapons[1] != bombTypeIndex(bombInventory2_.selected) + 1 ||
-                    latches[0] != reentryFire1_ || latches[1] != reentryFire2_) fail("combat inventory/latch mismatch");
+                    latches[0] != uint8_t{reentryFire1_} || latches[1] != uint8_t{reentryFire2_})
+                    fail("combat inventory/latch mismatch");
             }
             if (!seed && playerDead_) { if (pendingLifeLoss_) ++dyingStates; else ++waitingStates; }
             const auto links = bytes(fields.at("links"), 96);
@@ -2230,7 +2231,7 @@ public:
                 const bool fire = next >= 16 && (next - 16) % 24 == 0;
                 if (stage != 5 || sample != next || number(f.at("sample")) != sample - 1 || f.size() != 6 ||
                     f.at("address") != "1b7b" || f.at("after_render") != "1" || fire == heldCombatFire ||
-                    bytes(f.at("before"), 1)[0] != reentryFire1_ || bytes(f.at("value"), 1)[0] != fire)
+                    bytes(f.at("before"), 1)[0] != uint8_t{reentryFire1_} || bytes(f.at("value"), 1)[0] != uint8_t{fire})
                     fail("invalid combat key event");
                 heldCombatFire = fire; reentryFire1_ = fire; ++combatKeys;
             } else if (fireReentry && tag == "key") {
@@ -3169,12 +3170,13 @@ public:
                 sound_.setRequestAttemptCounting(false);
                 const bool success = sharedActorCount() > static_cast<size_t>(count);
                 if (sharedActorCount() != static_cast<size_t>(number(fields.at("count")))) fail("actor count mismatch");
-                if (number(fields.at("result")) != success || number(fields.at("visuals")) != static_cast<int>(sharedActorCount()) + 2 ||
+                if (number(fields.at("result")) != int{success} ||
+                    number(fields.at("visuals")) != static_cast<int>(sharedActorCount()) + 2 ||
                     number(fields.at("frame")) != frame) fail("allocation result mismatch");
                 const auto expectedInventory = bytes(fields.at("inventory"), 4);
                 for (size_t i = 0; i < 4; ++i) if (bombInventory_.counts[i] != expectedInventory[i]) fail("inventory mismatch");
                 if (number(fields.at("selected")) != bombTypeIndex(bombInventory_.selected) + 1 ||
-                    number(fields.at("fire")) != (mode == "bomb" && success)) fail("fire side effect mismatch");
+                    number(fields.at("fire")) != int{mode == "bomb" && success}) fail("fire side effect mismatch");
                 // DS:1B76 records successful placement, not a sound request.
                 if (sound_.requestAttemptCount() != 0 || sound_.latch().active)
                     fail("unexpected allocation sound request");

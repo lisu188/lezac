@@ -132,8 +132,8 @@ def load_evidence():
 
 def mutations(raw):
     text = raw.decode("ascii")
-    yield text.rsplit("complete ", 1)[0]
-    yield text.split("end samples=", 1)[0]
+    yield text.rsplit("complete ", 1)[0], None
+    yield text.split("end samples=", 1)[0], None
     for old, new in (("head_health_modified=0", "head_health_modified=1"),
                      ("physical_keyboard=0", "physical_keyboard=1"),
                      ("per_tick_actor_seed=0", "per_tick_actor_seed=1"),
@@ -141,23 +141,28 @@ def mutations(raw):
                      ("key sample=15 next_sample=16", "key sample=15 next_sample=17"),
                      ("address=1b7b", "address=1b80"), ("after_render=1", "after_render=0")):
         require(old in text, "mutation target missing")
-        yield text.replace(old, new, 1)
+        yield text.replace(old, new, 1), None
     rows = text.splitlines()
-    for prefix, key, value in (("tick sample=16 ", "control", "idle"),
-                               ("tick sample=16 ", "ammo", "c8140600c8140600"),
-                               ("tick sample=16 ", "latches", "0100"),
-                               ("tick sample=16 ", "normalized", "0000000000"),
-                               ("tick sample=0 ", "rng", "00000000"),
-                               ("case ", "weapons", "0401")):
+    for prefix, key, value, reason in (
+            ("tick sample=16 ", "control", "idle", None),
+            ("tick sample=16 ", "ammo", "c8140600c8140600", None),
+            ("tick sample=16 ", "latches", "0100", None),
+            ("tick sample=16 ", "normalized", "0000000000", None),
+            ("tick sample=0 ", "rng", "00000000", None),
+            ("case ", "weapons", "0401", None),
+            # Converting a captured byte to bool first would let 02 stand in for 01.
+            ("key sample=15 ", "value", "02", "invalid combat key event"),
+            ("case ", "latches", "0200", "combat inventory/latch mismatch"),
+            ("case ", "latches", "0002", "combat inventory/latch mismatch")):
         changed = list(rows)
         index = next(i for i, row in enumerate(rows) if row.startswith(prefix))
         old = key + "=" + fields(rows[index])[key]
         require(old != key + "=" + value, "mutation unchanged")
         changed[index] = rows[index].replace(old, key + "=" + value)
-        yield "\n".join(changed) + "\n"
+        yield "\n".join(changed) + "\n", reason
     key_row = next(row for row in rows if row.startswith("key sample=15 "))
-    yield text.replace(key_row + "\n", "", 1)
-    yield text.replace(key_row + "\n", key_row + "\n" + key_row + "\n", 1)
+    yield text.replace(key_row + "\n", "", 1), None
+    yield text.replace(key_row + "\n", key_row + "\n" + key_row + "\n", 1), None
     index = next(i for i, row in enumerate(rows) if row.startswith("case "))
     original = fields(rows[index])["actors"]
     head_raw, tail = original.split(":", 1)
@@ -166,7 +171,7 @@ def mutations(raw):
         head[offset] = 0
         changed = list(rows)
         changed[index] = rows[index].replace("actors=" + original, "actors=" + head.hex() + ":" + tail)
-        yield "\n".join(changed) + "\n"
+        yield "\n".join(changed) + "\n", "sample=0: head health seed contradicts provenance"
 
 
 def main():
@@ -192,12 +197,11 @@ def main():
             require(result.returncode == 0 and "different_pixels=0" in result.stdout and
                     "shots=22 reentries=3" in result.stdout and "whole_game_parity=0" in result.stdout, "production replay failed: " + result.stderr)
         count = 0
-        for data in mutations(raw):
+        for data, reason in mutations(raw):
             result = run(data.encode("ascii"))
             require(result.returncode != 0 and "boss-continuous" in result.stderr, "mutation accepted or unrelated failure")
-            if count >= 17:
-                require("sample=0: head health seed contradicts provenance" in result.stderr,
-                        "reduced starting health was not rejected at the case boundary")
+            if reason:
+                require(reason in result.stderr, f"wrong rejection: expected {reason}: {result.stderr}")
             count += 1
     print(f"boss_active_combat_fixture=ok samples=800 views=12 shots=22 reentries=3 keys=66 newline_variants=2 mutations_rejected={count} silent_children=1 whole_game_parity=0")
 

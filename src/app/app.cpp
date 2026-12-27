@@ -4,6 +4,7 @@
 #include "diagnostics/evidence_fields.hpp"
 #include "diagnostics/hex.hpp"
 #include "diagnostics/original_image.hpp"
+#include "diagnostics/text_fixture.hpp"
 #include "diagnostics/runtime_oracles.hpp"
 #include "diagnostics/level_words.hpp"
 #include "diagnostics/actor_steering_fixture.hpp"
@@ -113,6 +114,7 @@
 namespace {
 using lezac::diagnostics::FrameInspection;
 using lezac::diagnostics::OriginalImage;
+namespace fixtureText = lezac::diagnostics::text;
 using namespace lezac::gameplay;
 using namespace lezac::gameplay::detail;
 
@@ -121,6 +123,15 @@ using lezac::rendering::argb;
 using lezac::diagnostics::hex2;
 using lezac::diagnostics::hex4;
 using lezac::diagnostics::hex64;
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+ActorAnimation fixtureAnimation(const std::vector<uint8_t>& raw, size_t at) {
+    return {raw[at], raw[at + 1], raw[at + 2], raw[at + 3], raw[at + 4], raw[at + 5],
+            static_cast<int8_t>(raw[at + 6])};
+}
 
 std::string joinPath(const std::string& dir, const std::string& name) {
     return (std::filesystem::path(dir) / name).string();
@@ -1473,37 +1484,10 @@ public:
         monsters_.clear();
         std::ifstream input(fixture);
         if (!input) throw std::runtime_error("cannot open render-boundary fixture");
-        auto bytes = [](const std::string& hex, size_t count) {
-            if (hex.size() != count * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("invalid render-boundary bytes");
-            std::vector<uint8_t> result;
-            for (size_t i = 0; i < count; ++i)
-                result.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16)));
-            return result;
-        };
-        auto number = [](const std::string& text) {
-            size_t end = 0;
-            int value = std::stoi(text, &end);
-            if (end != text.size()) throw std::runtime_error("invalid render-boundary integer");
-            return value;
-        };
-        auto decodeRle = [&](const std::string& text, size_t size) {
-            if (text.empty() || text.back() == ',') throw std::runtime_error("invalid render-boundary run");
-            std::vector<uint8_t> result;
-            std::istringstream stream(text);
-            std::string run;
-            while (std::getline(stream, run, ',')) {
-                const size_t colon = run.find(':');
-                if (colon == std::string::npos) throw std::runtime_error("invalid render-boundary run");
-                const int count = number(run.substr(0, colon));
-                const auto value = bytes(run.substr(colon + 1), 1);
-                if (count <= 0 || static_cast<size_t>(count) > size - result.size())
-                    throw std::runtime_error("render-boundary run overflow");
-                result.insert(result.end(), static_cast<size_t>(count), value[0]);
-            }
-            if (result.size() != size) throw std::runtime_error("truncated render-boundary pixels");
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid render-boundary bytes");
+        const auto number = fixtureText::integerReader("invalid render-boundary integer");
+        const auto decodeRle = fixtureText::pixelReader(number, bytes, fixtureText::error,
+            {"invalid render-boundary run", "render-boundary run overflow", "truncated render-boundary pixels", true});
         std::ofstream manifest;
         if (!outDir.empty()) {
             std::filesystem::create_directories(outDir);
@@ -1530,14 +1514,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) throw std::runtime_error("data after render-boundary completion");
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(line);
-            std::string token;
-            while (stream >> token) {
-                const size_t eq = token.find('=');
-                if (eq != std::string::npos && !fields.emplace(token.substr(0, eq), token.substr(eq + 1)).second)
-                    throw std::runtime_error("duplicate render-boundary field");
-            }
+            const auto fields = fixtureText::fields(line, "duplicate render-boundary field");
             if (line.rfind("capture=", 0) == 0) {
                 aliasProbe = fields.at("capture") == "render_boundary_tall_original_v2";
                 tall = aliasProbe || fields.at("capture") == "render_boundary_tall_original_v1";
@@ -1710,36 +1687,10 @@ public:
     void debugRedPaletteOriginal(const std::string& fixture, const std::string& outDir) {
         load();
         initSdl();
-        auto number = [](const std::string& text) {
-            size_t end = 0;
-            const int value = std::stoi(text, &end);
-            if (end != text.size() || value < 0 || value > 65535)
-                throw std::runtime_error("invalid palette integer");
-            return value;
-        };
-        auto bytes = [](const std::string& hex, size_t count) {
-            if (hex.size() != count * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("invalid palette bytes");
-            std::vector<uint8_t> result(count);
-            for (size_t i = 0; i < count; ++i)
-                result[i] = static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
-        auto rle = [&](const std::string& value, size_t size) {
-            std::vector<uint8_t> result;
-            std::istringstream stream(value);
-            std::string run;
-            if (value.empty() || value.back() == ',') throw std::runtime_error("invalid palette run");
-            while (std::getline(stream, run, ',')) {
-                const size_t colon = run.find(':');
-                if (colon == std::string::npos) throw std::runtime_error("invalid palette run");
-                const int count = number(run.substr(0, colon));
-                if (!count || result.size() + count > size) throw std::runtime_error("palette run overflow");
-                result.insert(result.end(), count, bytes(run.substr(colon + 1), 1)[0]);
-            }
-            if (result.size() != size) throw std::runtime_error("truncated palette pixels");
-            return result;
-        };
+        const auto number = fixtureText::integerReader("invalid palette integer", 0, 65535);
+        const auto bytes = fixtureText::byteReader("invalid palette bytes");
+        const auto rle = fixtureText::pixelReader(number, bytes, fixtureText::error,
+            {"invalid palette run", "palette run overflow", "truncated palette pixels"});
         auto dacColor = [](const std::vector<uint8_t>& dac, size_t index) {
             return 0xff000000u | (static_cast<uint32_t>(vga6To8(dac[index * 3])) << 16) |
                    (static_cast<uint32_t>(vga6To8(dac[index * 3 + 1])) << 8) | vga6To8(dac[index * 3 + 2]);
@@ -1771,14 +1722,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) throw std::runtime_error("data after palette completion");
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(line);
-            std::string token;
-            while (stream >> token) {
-                const size_t eq = token.find('=');
-                if (eq != std::string::npos && !fields.emplace(token.substr(0, eq), token.substr(eq + 1)).second)
-                    throw std::runtime_error("duplicate palette field");
-            }
+            const auto fields = fixtureText::fields(line, "duplicate palette field");
             auto value = [&](const std::string& key) { return number(fields.at(key)); };
             if (line.rfind("capture=", 0) == 0) {
                 const int level = value("level");
@@ -1942,33 +1886,9 @@ public:
         auto fail = [&](const std::string& what) {
             throw std::runtime_error("boss-continuous " + name + " sample=" + std::to_string(sample) + ": " + what);
         };
-        auto number = [&](const std::string& text) {
-            size_t end = 0; const int n = std::stoi(text, &end);
-            if (end != text.size()) fail("invalid integer");
-            return n;
-        };
-        auto bytes = [&](const std::string& text, size_t count) {
-            if (text.size() != count * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> raw(count);
-            for (size_t i = 0; i < count; ++i) raw[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return raw;
-        };
-        auto rle = [&](const std::string& text, size_t count) {
-            std::vector<uint8_t> raw; std::istringstream input(text); std::string run;
-            if (text.empty() || text.back() == ',') fail("invalid RLE");
-            while (std::getline(input, run, ',')) {
-                const auto colon = run.find(':');
-                if (colon == std::string::npos) fail("invalid RLE");
-                const int n = number(run.substr(0, colon));
-                if (n <= 0 || static_cast<size_t>(n) > count - raw.size()) fail("RLE overflow");
-                raw.insert(raw.end(), n, bytes(run.substr(colon + 1), 1)[0]);
-            }
-            if (raw.size() != count) fail("truncated RLE");
-            return raw;
-        };
-        auto animation = [](const std::vector<uint8_t>& raw, size_t at) {
-            return ActorAnimation{raw[at], raw[at + 1], raw[at + 2], raw[at + 3], raw[at + 4], raw[at + 5], static_cast<int8_t>(raw[at + 6])};
-        };
+        const auto number = fixtureText::integerReader(fail);
+        const auto bytes = fixtureText::byteReader(fail);
+        const auto rle = fixtureText::pixelReader(number, bytes, fail, {.truncated = "truncated RLE"});
         auto registers = [&](const std::string& text, int boundary) {
             const auto raw = bytes(text, 12);
             if (le16(raw, 0) != 0x01a2 || le16(raw, 2) != 0x0c44 || le16(raw, 6) != 0x18b3 ||
@@ -2001,7 +1921,7 @@ public:
                 player_.x = static_cast<float>(le16(visual, 0)); player_.y = static_cast<float>(le16(visual, 2));
                 player_.vx8 = static_cast<int16_t>(le16(p, 6)); player_.vy8 = static_cast<int16_t>(le16(p, 8));
                 player_.fracX = p[10]; player_.fracY = p[12]; player_.idleTicks = p[2]; player_.dropTicks = le16(p, 14);
-                player_.animation = animation(p, 22); player_.animationBackup = animation(p, 29);
+                player_.animation = fixtureAnimation(p, 22); player_.animationBackup = fixtureAnimation(p, 29);
                 player_.spriteIndex = static_cast<uint8_t>(spriteIndex(visual));
                 energy_ = number(fields.at("energy")); lives_ = number(fields.at("lives"));
                 reentryTimer_ = le16(p, 16);
@@ -2016,7 +1936,7 @@ public:
                 player_.vx8 != static_cast<int16_t>(le16(p, 6)) || player_.vy8 != static_cast<int16_t>(le16(p, 8)) ||
                 player_.fracX != le16(p, 10) || player_.fracY != le16(p, 12) || player_.idleTicks != p[2] || player_.dropTicks != le16(p, 14))
                 fail("player motion mismatch got=" + std::to_string(player_.x) + "," + std::to_string(player_.y));
-            if (playerAnimation != animation(p, 22).packed() || player_.animationBackup.packed() != animation(p, 29).packed() ||
+            if (playerAnimation != fixtureAnimation(p, 22).packed() || player_.animationBackup.packed() != fixtureAnimation(p, 29).packed() ||
                 player_.spriteIndex != spriteIndex(visual)) fail("player animation mismatch got sprite=" + std::to_string(player_.spriteIndex) + " wanted=" + std::to_string(spriteIndex(visual)));
             // Death helper 30A3 leaves the remaining-objective count in 2074;
             // the caller copies that scratch byte to the HUD cache at 7FC2.
@@ -2162,7 +2082,7 @@ public:
                 spriteIndex(std::vector<uint8_t>(visual.begin(), visual.begin() + 8)) != player_.spriteIndex)
                 fail("boundary player " + std::string(phase));
             const auto deathAnimation = state2Visual_.animation.packed();
-            if (animation(p, 22).packed() != deathAnimation || animation(p, 29).packed() != player_.animationBackup.packed()) fail("boundary animation");
+            if (fixtureAnimation(p, 22).packed() != deathAnimation || fixtureAnimation(p, 29).packed() != player_.animationBackup.packed()) fail("boundary animation");
             ++boundaryCounts[phase];
             if (std::string(phase) == "intro_wait" && !outDir.empty()) {
                 const auto& intro = levelFlow_.intro();
@@ -2175,10 +2095,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line); std::string tag, token; row >> tag;
-            if (tag.find('=') != std::string::npos) row = std::istringstream(line);
-            std::map<std::string, std::string> f;
-            while (row >> token) { const auto eq = token.find('='); if (eq == std::string::npos || !f.emplace(token.substr(0, eq), token.substr(eq + 1)).second) fail("invalid fields"); }
+            const auto [tag, f] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             if (tag == "capture=" + (activeCombat ? replay : reentry ? "boss_mass" : replay) + (extendedCombat ? "_candidate_v1" : bombProbe ? "_probe_v1" : "_original_v1")) {
                 if (stage || f.size() != (activeCombat || mass ? 10u : (bombProbe ? 9u : 7u)) || f.at("level") != "7" || f.at("temp_copy") != "1" || f.at("seeded_case_boundary") != "1" ||
                     f.at("per_tick_actor_seed") != "0" || (!flameProbe && f.at("observed_backdrop") != "1") || f.at("natural_campaign") != "0" ||
@@ -2362,41 +2279,15 @@ public:
         auto fail = [&](const std::string& what) {
             throw std::runtime_error("launch-marker " + name + " sample=" + std::to_string(sample) + ": " + what);
         };
-        auto number = [&](const std::string& text) {
-            size_t end = 0;
-            const int value = std::stoi(text, &end);
-            if (end != text.size()) fail("invalid integer");
-            return value;
-        };
-        auto bytes = [&](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
-        auto decodeRle = [&](const std::string& text, size_t size) {
-            std::vector<uint8_t> result;
-            std::istringstream list(text); std::string run;
-            if (text.empty() || text.back() == ',') fail("invalid RLE");
-            while (std::getline(list, run, ',')) {
-                const auto colon = run.find(':');
-                if (colon == std::string::npos) fail("invalid RLE");
-                const int count = number(run.substr(0, colon));
-                if (count <= 0 || static_cast<size_t>(count) > size - result.size()) fail("RLE overflow");
-                result.insert(result.end(), count, bytes(run.substr(colon + 1), 1)[0]);
-            }
-            if (result.size() != size) fail("truncated pixels");
-            return result;
-        };
-        auto animation = [](const std::vector<uint8_t>& raw, size_t at) {
-            return ActorAnimation{raw[at], raw[at + 1], raw[at + 2], raw[at + 3], raw[at + 4], raw[at + 5], static_cast<int8_t>(raw[at + 6])};
-        };
+        const auto number = fixtureText::integerReader(fail);
+        const auto bytes = fixtureText::byteReader(fail);
+        const auto decodeRle = fixtureText::pixelReader(number, bytes, fail);
         std::vector<uint8_t> originalMap, originalBackdrop, descriptors;
         auto checkPlayer = [&](const std::vector<uint8_t>& raw) {
             if (raw[0] || raw[1] || raw[0x14] || raw[0x15] || player_.vx8 != static_cast<int16_t>(le16(raw, 6)) ||
                 player_.vy8 != static_cast<int16_t>(le16(raw, 8)) || player_.fracX != le16(raw, 10) || player_.fracY != le16(raw, 12) ||
-                player_.idleTicks != raw[2] || player_.dropTicks != le16(raw, 14) || player_.animation.packed() != animation(raw, 0x16).packed() ||
-                player_.animationBackup.packed() != animation(raw, 0x1D).packed()) fail("player continuity mismatch");
+                player_.idleTicks != raw[2] || player_.dropTicks != le16(raw, 14) || player_.animation.packed() != fixtureAnimation(raw, 0x16).packed() ||
+                player_.animationBackup.packed() != fixtureAnimation(raw, 0x1D).packed()) fail("player continuity mismatch");
         };
         auto checkActors = [&](const std::map<std::string, std::string>& fields) {
             const auto ordered = sharedActorEntries();
@@ -2441,18 +2332,8 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line); std::string tag, token;
-            row >> tag;
-            if (tag.find('=') != std::string::npos) row = std::istringstream(line);
-            std::map<std::string, std::string> fields;
-            while (row >> token) {
-                const auto equal = token.find('=');
-                if (equal == std::string::npos || !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second) fail("invalid fields");
-            }
-            auto requireFields = [&](std::initializer_list<const char*> keys) {
-                if (fields.size() != keys.size()) fail("invalid field count");
-                for (const auto* key : keys) if (!fields.count(key)) fail("missing field");
-            };
+            const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
+            const auto requireFields = fixtureText::fieldCheck(fields, fail);
             auto registers = [&](const std::string& text, bool view) {
                 const auto regs = bytes(text, 12);
                 if (le16(regs, 0) != 0x01a2 || le16(regs, 2) != 0x0c44 || le16(regs, 6) != 0x18b3 ||
@@ -2510,7 +2391,7 @@ public:
                 const auto raw = bytes(fields.at("entry"), 38);
                 player_.x = static_cast<float>(x); player_.y = static_cast<float>(y); player_.vx8 = player_.vy8 = 0;
                 player_.fracX = caseIndex >= 8 ? 83 : 0; player_.fracY = caseIndex >= 8 ? 149 : 0;
-                player_.animation = animation(raw, 0x16); player_.animationBackup = animation(raw, 0x1D);
+                player_.animation = fixtureAnimation(raw, 0x16); player_.animationBackup = fixtureAnimation(raw, 0x1D);
                 player_.idleTicks = raw[2]; player_.dropTicks = 0; player_.spriteIndex = 0;
                 syncPlayerVelocityMirror(player_);
                 logicTick_ = firstFrame - 1; lives_ = 99; energy_ = 100;
@@ -2620,33 +2501,9 @@ public:
         for (int phase = 0; phase < 8; ++phase) expectedNames.insert("shake_" + std::to_string(phase));
         const std::map<std::string, int> spriteIds{{"effect", 69}, {"bomb", 57}, {"monster", 43}, {"reward", 62}, {"last_sprite", 90}};
         auto fail = [](const std::string& what) { throw std::runtime_error("visual-order " + what); };
-        auto number = [&](const std::string& text) {
-            size_t end = 0;
-            const int value = std::stoi(text, &end);
-            if (end != text.size()) fail("invalid integer");
-            return value;
-        };
-        auto bytes = [&](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
-        auto decodeRle = [&](const std::string& text, size_t size) {
-            std::vector<uint8_t> result;
-            std::istringstream stream(text);
-            std::string run;
-            if (text.empty() || text.back() == ',') fail("invalid RLE");
-            while (std::getline(stream, run, ',')) {
-                const auto colon = run.find(':');
-                if (colon == std::string::npos) fail("invalid RLE");
-                const int count = number(run.substr(0, colon));
-                if (count <= 0 || static_cast<size_t>(count) > size - result.size()) fail("RLE overflow");
-                result.insert(result.end(), count, bytes(run.substr(colon + 1), 1)[0]);
-            }
-            if (result.size() != size) fail("truncated pixels");
-            return result;
-        };
+        const auto number = fixtureText::integerReader(fail);
+        const auto bytes = fixtureText::byteReader(fail);
+        const auto decodeRle = fixtureText::pixelReader(number, bytes, fail);
         std::ifstream input(fixture);
         if (!input) fail("cannot open fixture");
         std::ofstream manifest;
@@ -2667,19 +2524,8 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line);
-            std::string tag, token;
-            row >> tag;
-            if (tag.find('=') != std::string::npos) row = std::istringstream(line);
-            std::map<std::string, std::string> fields;
-            while (row >> token) {
-                const auto equal = token.find('=');
-                if (equal == std::string::npos || !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second) fail("invalid fields");
-            }
-            auto requireFields = [&](std::initializer_list<const char*> keys) {
-                if (fields.size() != keys.size()) fail("invalid field count");
-                for (const auto* key : keys) if (!fields.count(key)) fail("missing field");
-            };
+            const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
+            const auto requireFields = fixtureText::fieldCheck(fields, fail);
             if (tag == "capture=visual_order_original_v1") {
                 requireFields({"capture", "level", "seeded", "temp_copy", "before", "after", "pitch"});
                 if (stage || fields.at("level") != "1" || fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
@@ -2808,25 +2654,9 @@ public:
     void debugSharedActorOrderOriginal(const std::string& fixture, const std::string& outDir) {
         load();
         initSdl();
-        auto bytes = [](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("invalid shared-order bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
-        using Entry = std::pair<std::vector<uint8_t>, std::vector<uint8_t>>;
-        auto entries = [&](const std::string& text) {
-            std::vector<Entry> result;
-            std::istringstream stream(text);
-            std::string item;
-            if (text != "-") while (std::getline(stream, item, ',')) {
-                const auto colon = item.find(':');
-                if (colon == std::string::npos) throw std::runtime_error("invalid shared-order actor");
-                result.emplace_back(bytes(item.substr(0, colon), 38), bytes(item.substr(colon + 1), 8));
-            }
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid shared-order bytes");
+        using Entry = fixtureText::ActorEntry;
+        const auto entries = fixtureText::actorReader(bytes, "invalid shared-order actor");
         const std::array<std::string, 10> names{"retire_front", "retire_back", "corpse_front_full", "effect_front_full",
             "corpse_bomb_full", "bomb_corpse_full", "two_bombs_full", "two_corpses_full", "mixed_forward", "mixed_reverse"};
         std::ifstream input(fixture);
@@ -2847,19 +2677,8 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line);
-            std::string tag, token;
-            row >> tag;
-            std::map<std::string, std::string> fields;
-            if (tag.find('=') != std::string::npos) row = std::istringstream(line);
-            while (row >> token) {
-                const auto equal = token.find('=');
-                if (equal == std::string::npos || !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second) fail("invalid fields");
-            }
-            auto requireFields = [&](std::initializer_list<const char*> keys) {
-                if (fields.size() != keys.size()) fail("invalid field count");
-                for (const auto* key : keys) if (!fields.count(key)) fail("missing field");
-            };
+            const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
+            const auto requireFields = fixtureText::fieldCheck(fields, fail);
             auto checkRegisters = [&] {
                 const auto regs = bytes(fields.at("regs"), 12);
                 if (le16(regs, 0) != 0x01a2 || le16(regs, 2) != 0x0c44 || le16(regs, 4) != 0x0c44 ||
@@ -3046,31 +2865,10 @@ public:
     void debugSharedCapacityOriginal(const std::string& fixture, const std::string& outDir) {
         load();
         initSdl();
-        auto bytes = [](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("invalid shared-capacity bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
-        using Entry = std::pair<std::vector<uint8_t>, std::vector<uint8_t>>;
-        auto entries = [&](const std::string& text) {
-            std::vector<Entry> result;
-            std::istringstream stream(text);
-            std::string item;
-            if (text != "-") while (std::getline(stream, item, ',')) {
-                const auto colon = item.find(':');
-                if (colon == std::string::npos) throw std::runtime_error("invalid shared-capacity actor");
-                result.emplace_back(bytes(item.substr(0, colon), 38), bytes(item.substr(colon + 1), 8));
-            }
-            return result;
-        };
-        auto number = [](const std::string& text) {
-            size_t end = 0;
-            const int value = std::stoi(text, &end);
-            if (end != text.size() || value < 0 || value > 65535) throw std::runtime_error("invalid shared-capacity integer");
-            return value;
-        };
+        const auto bytes = fixtureText::byteReader("invalid shared-capacity bytes");
+        using Entry = fixtureText::ActorEntry;
+        const auto entries = fixtureText::actorReader(bytes, "invalid shared-capacity actor");
+        const auto number = fixtureText::integerReader("invalid shared-capacity integer", 0, 65535);
         std::ifstream input(fixture);
         if (!input) throw std::runtime_error("cannot open shared-capacity fixture");
         std::ofstream manifest;
@@ -3091,16 +2889,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line);
-            std::string tag, token;
-            row >> tag;
-            std::map<std::string, std::string> fields;
-            if (tag.find('=') != std::string::npos) row = std::istringstream(line);
-            while (row >> token) {
-                const auto equal = token.find('=');
-                if (equal == std::string::npos || !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second)
-                    fail("invalid fields");
-            }
+            const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             if (tag == "capture=shared_capacity_original_v1") {
                 if (stage || fields.at("seeded") != "1" || fields.at("temp_copy") != "1" || fields.at("level") != "1") fail("invalid provenance");
                 mode = fields.at("mode");
@@ -7749,9 +7538,6 @@ public:
             if (le16(bytes, 0xb1d4 + i * 2) != markerSprites[i])
                 throw std::runtime_error("original reward score-marker descriptor table differs");
         }
-        auto require = [](bool ok, const char* message) {
-            if (!ok) throw std::runtime_error(message);
-        };
         int cases = 0;
         for (const uint32_t seed : {0x12345678u, 1850251855u}) {
             for (const unsigned parity : {0u, 1u}) {
@@ -9428,9 +9214,6 @@ public:
         ui_.setMenu(true);
         ui_.setPage(MenuPage::Records);
         bool running = true;
-        auto require = [](bool value, const char* message) {
-            if (!value) throw std::runtime_error(message);
-        };
         auto capture = [&](const std::string& name) {
             inspectRenderedFrame("clocked-sound-" + name);
             if (!outDir.empty()) {
@@ -11000,12 +10783,7 @@ public:
             SDL_SCANCODE_INSERT, SDL_SCANCODE_DOWN}};
         const std::array<std::string, 21> cases{{"m", "z", "x", "n", "c", "Up", "Left", "Right", "Insert", "Down",
             "z+Right", "x+Left", "m+Up", "c+Down", "n+Insert", "x+n", "Right+Insert", "m+c", "Up+Down", "z+x", "Left+Right"}};
-        auto bytes = [&](const std::string& text, size_t count) {
-            if (text.size() != count * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> value(count);
-            for (size_t i = 0; i < count; ++i) value[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return value;
-        };
+        const auto bytes = fixtureText::byteReader(fail);
         std::ifstream input(fixture);
         if (!input) fail("cannot open fixture");
         std::vector<std::vector<uint8_t>> hardware, normalized;
@@ -11016,12 +10794,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty()) continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line); std::string tag, token; row >> tag;
-            std::map<std::string, std::string> fields;
-            while (row >> token) {
-                const auto eq = token.find('=');
-                if (eq == std::string::npos || !fields.emplace(token.substr(0, eq), token.substr(eq + 1)).second) fail("invalid fields");
-            }
+            const auto [tag, fields] = fixtureText::tagged(line, fail);
             if (tag == "capture" && !header) {
                 if (fields.size() != 9 || fields.at("schema") != "key_ownership_v1" || fields.at("players") != "2" ||
                     fields.at("physical_keys") != "1" || fields.at("ammo_seeded") != "1" || fields.at("actor_seeded") != "0" ||
@@ -11483,18 +11256,8 @@ public:
         std::ifstream input(fixture);
         auto fail = [](const std::string& message) { throw std::runtime_error("active-fire: " + message); };
         if (!input) fail("cannot open fixture");
-        auto number = [&](const std::string& text) {
-            size_t used = 0;
-            const int value = std::stoi(text, &used);
-            if (used != text.size() || value < -32768 || value > 65535) fail("invalid integer");
-            return value;
-        };
-        auto bytes = [&](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
+        const auto number = fixtureText::integerReader(fail, -32768, 65535);
+        const auto bytes = fixtureText::byteReader(fail);
         auto reset = [&] {
             playerCount_ = 2; resetLevel(0); ui_.setMenu(false); ui_.setPaused(false);
             monsters_.clear(); bombs_.clear(); transientActors_.clear(); bonusDrops_.clear(); launchPadMarkers_.clear();
@@ -11507,12 +11270,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty()) continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line); std::string tag, token; row >> tag;
-            std::map<std::string, std::string> f;
-            while (row >> token) {
-                const auto eq = token.find('=');
-                if (eq == std::string::npos || !f.emplace(token.substr(0, eq), token.substr(eq + 1)).second) fail("invalid fields");
-            }
+            const auto [tag, f] = fixtureText::tagged(line, fail);
             if (tag == "capture" && !header) {
                 if (f.size() != 6 || f.at("schema") != "active_fire_v1" || f.at("seeded") != "1" ||
                     f.at("natural") != "0" || f.at("hooks") != "6bd5,6cb3" || f.at("cases") != "64" ||
@@ -11713,17 +11471,9 @@ public:
             if (value > 65535) fail("integer overflow");
             return static_cast<int>(value);
         };
-        auto bytes = [&](const std::string& text, size_t size) {
-            if (text.size() != size * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> result(size);
-            for (size_t i = 0; i < size; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader(fail);
         auto putWord = [](std::vector<uint8_t>& raw, size_t at, uint16_t value) {
             raw[at] = static_cast<uint8_t>(value); raw[at + 1] = static_cast<uint8_t>(value >> 8);
-        };
-        auto animation = [](const std::vector<uint8_t>& raw, size_t at) {
-            return ActorAnimation{raw[at], raw[at + 1], raw[at + 2], raw[at + 3], raw[at + 4], raw[at + 5], static_cast<int8_t>(raw[at + 6])};
         };
         int stage = 0, cases = 0, width = 0, height = 0;
         bool complete = false;
@@ -11734,12 +11484,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty()) continue;
             if (complete) fail("record after completion");
-            std::istringstream row(line); std::string tag, token; row >> tag;
-            std::map<std::string, std::string> f;
-            while (row >> token) {
-                const auto eq = token.find('=');
-                if (eq == std::string::npos || !f.emplace(token.substr(0, eq), token.substr(eq + 1)).second) fail("invalid fields");
-            }
+            const auto [tag, f] = fixtureText::tagged(line, fail);
             if (tag == "capture" && stage == 0) {
                 if (f.size() != 7 || f.at("schema") != "state2_prepass_v1" || f.at("level") != "1" ||
                     f.at("seeded") != "1" || f.at("natural") != "0" || f.at("hooks") != "7c3d,7ebb" || f.at("cases") != "54" ||
@@ -11781,7 +11526,7 @@ public:
                 player.x = 24; player.y = static_cast<float>(y);
                 player.vx8 = static_cast<int16_t>(le16(before, 6)); player.vy8 = static_cast<int16_t>(le16(before, 8));
                 player.fracX = before[10]; player.fracY = before[12]; player.idleTicks = before[2]; player.dropTicks = le16(before, 14);
-                player.animation = animation(before, 22); player.animationBackup = animation(before, 29);
+                player.animation = fixtureAnimation(before, 22); player.animationBackup = fixtureAnimation(before, 29);
                 bool descriptorFound = false;
                 for (size_t i = 1; i < 92; ++i) {
                     if (std::equal(visual.begin() + 4, visual.end(), descriptors.begin() + i * 4)) {
@@ -13542,17 +13287,7 @@ public:
             manifest.open(joinPath(outDir, "manifest.csv"));
             manifest << "case,checkpoint,frame,bombs,pixel_x,pixel_y,vx8,vy8,frac_x,frac_y,timer,frame_hash\n";
         }
-        auto bytes = [](const std::string& hex, size_t size = 0x26) {
-            if (hex.size() != size * 2 ||
-                hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
-                throw std::runtime_error("invalid bomb actor record");
-            }
-            std::vector<uint8_t> raw;
-            for (size_t i = 0; i < hex.size(); i += 2) {
-                raw.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
-            }
-            return raw;
-        };
+        const auto bytes = fixtureText::byteReader("invalid bomb actor record");
         const std::array<std::string, 4> approaches{"none", "left", "right", "jump"};
         for (int weapon = 1; weapon <= 4; ++weapon) {
             for (int variant = 0; variant < (motionSuite ? 4 : 2); ++variant) {
@@ -13617,7 +13352,7 @@ public:
                         header = true;
                     } else if (kind == "seed") {
                         if (!header || seeded) throw std::runtime_error("unexpected bomb seed");
-                        auto raw = bytes(fields.at("raw"));
+                        auto raw = bytes(fields.at("raw"), 0x26);
                         previousFrame = std::stoi(fields.at("frame"));
                         if ((previousFrame & 1) != parity || raw[0] != 12 + weapon || raw[0x15] != 2) {
                             throw std::runtime_error("bomb constructor identity mismatch");
@@ -13667,7 +13402,7 @@ public:
                         if (!seeded || expired || originalCounter <= 0) {
                             throw std::runtime_error("bomb tick outside live trace");
                         }
-                        auto raw = bytes(fields.at("raw"));
+                        auto raw = bytes(fields.at("raw"), 0x26);
                         const int frame = std::stoi(fields.at("frame"));
                         if (frame != ((previousFrame + 1) & 0xffff) ||
                             raw[0] != 12 + weapon || raw[0x15] != 2 ||
@@ -13730,18 +13465,8 @@ public:
         auto fail = [](const std::string& message) { throw std::runtime_error("natural-bomb-visual: " + message); };
         std::ifstream input(fixture);
         if (!input) fail("cannot open fixture");
-        auto number = [&](const std::string& text) {
-            size_t used = 0;
-            const int value = std::stoi(text, &used);
-            if (used != text.size() || value < 0 || value > 65535) fail("invalid integer");
-            return value;
-        };
-        auto bytes = [&](const std::string& text, size_t count) {
-            if (text.size() != count * 2 || text.find_first_not_of("0123456789abcdef") != std::string::npos) fail("invalid bytes");
-            std::vector<uint8_t> result(count);
-            for (size_t i = 0; i < count; ++i) result[i] = static_cast<uint8_t>(std::stoul(text.substr(i * 2, 2), nullptr, 16));
-            return result;
-        };
+        const auto number = fixtureText::integerReader(fail, 0, 65535);
+        const auto bytes = fixtureText::byteReader(fail);
         bool header = false, complete = false;
         int observations = 0, previousTick = 0, previousPhase = -1;
         std::string line;
@@ -15970,17 +15695,7 @@ public:
             while (std::getline(stream, field, separator)) fields.push_back(field);
             return fields;
         };
-        auto bytes = [](const std::string& hex, size_t size) {
-            if (hex.size() != 2 * size ||
-                hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
-                throw std::runtime_error("invalid impact fixture byte record");
-            }
-            std::vector<uint8_t> result;
-            for (size_t i = 0; i < hex.size(); i += 2) {
-                result.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i, 2), nullptr, 16)));
-            }
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid impact fixture byte record", fixtureText::HexCase::Mixed);
         auto decodeDebris = [&](const std::string& hex) {
             return DebrisRecord::fromPacked(bytes(hex, DebrisRecord::byteCount));
         };
@@ -20153,24 +19868,7 @@ public:
         initSdl();
         std::ifstream input(fixturePath);
         if (!input) throw std::runtime_error("cannot open flame fixture");
-        auto bytes = [](const std::string& hex, size_t count) {
-            if (hex.size() != count * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos)
-                throw std::runtime_error("invalid flame fixture bytes");
-            std::vector<uint8_t> value;
-            for (size_t i = 0; i < count; ++i) value.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16)));
-            return value;
-        };
-        auto fieldsFor = [](const std::string& line) {
-            std::map<std::string, std::string> fields;
-            std::istringstream stream(line);
-            std::string token;
-            while (stream >> token) {
-                const auto eq = token.find('=');
-                if (eq != std::string::npos && !fields.emplace(token.substr(0, eq), token.substr(eq + 1)).second)
-                    throw std::runtime_error("duplicate flame field");
-            }
-            return fields;
-        };
+        const auto bytes = fixtureText::byteReader("invalid flame fixture bytes");
         std::string line, name;
         std::set<std::string> seen;
         std::map<std::string, std::string> tick;
@@ -20192,7 +19890,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) throw std::runtime_error("data after flame completion");
-            const auto fields = fieldsFor(line);
+            const auto fields = fixtureText::fields(line, "duplicate flame field");
             if (line.rfind("capture=", 0) == 0) {
                 if (header || fields.at("capture") != "flame_lifecycle_original_v1" ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
@@ -20504,14 +20202,7 @@ public:
             {"repeated_ground", {1,0,3,9,174}}, {"fatal_air", {1,2048,3,0,98}},
             {"control_air", {1,2048,3,31,98}},
         };
-        auto bytes = [](const std::string& hex, size_t size) {
-            if (hex.size() != size * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
-                throw std::runtime_error("invalid monster-damage bytes");
-            }
-            std::vector<uint8_t> result;
-            for (size_t i = 0; i < size; ++i) result.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16)));
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid monster-damage bytes");
         std::ofstream manifest;
         if (!outDir.empty()) {
             std::filesystem::create_directories(outDir);
@@ -20530,15 +20221,7 @@ public:
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty() || line[0] == '#') continue;
             if (complete) throw std::runtime_error("data after monster-damage completion");
-            std::istringstream row(line);
-            std::map<std::string, std::string> fields;
-            std::string token;
-            while (row >> token) {
-                const auto eq = token.find('=');
-                if (eq != std::string::npos && !fields.emplace(token.substr(0, eq), token.substr(eq + 1)).second) {
-                    throw std::runtime_error("duplicate monster-damage field");
-                }
-            }
+            const auto fields = fixtureText::fields(line, "duplicate monster-damage field");
             if (line.rfind("capture=", 0) == 0) {
                 if (header || fields.at("capture") != "monster_damage_original_v1" ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
@@ -20630,7 +20313,7 @@ public:
                 std::map<int, int> expectedMap, actualMap;
                 if (fields.at("map") != "-") {
                     std::istringstream cells(fields.at("map"));
-                    while (std::getline(cells, token, ',')) {
+                    for (std::string token; std::getline(cells, token, ',');) {
                         const auto colon = token.find(':');
                         if (colon == std::string::npos || !expectedMap.emplace(std::stoi(token.substr(0, colon)),
                             std::stoi(token.substr(colon + 1), nullptr, 16)).second) fail();
@@ -20720,29 +20403,9 @@ public:
             manifest << "case,sample,frame,actor_count,effect_count,rng,frame_hash,effects,rewards"
                      << (corpseLifecycle ? ",corpses\n" : "\n");
         }
-        auto bytes = [](const std::string& hex, size_t size) {
-            if (hex.size() != size * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
-                throw std::runtime_error("invalid death-effects bytes");
-            }
-            std::vector<uint8_t> result;
-            for (size_t i = 0; i < size; ++i) {
-                result.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16)));
-            }
-            return result;
-        };
-        using Entry = std::pair<std::vector<uint8_t>, std::vector<uint8_t>>;
-        auto entries = [&](const std::string& value) {
-            std::vector<Entry> result;
-            if (value == "-") return result;
-            std::istringstream list(value);
-            std::string entry;
-            while (std::getline(list, entry, ',')) {
-                const auto colon = entry.find(':');
-                if (colon == std::string::npos) throw std::runtime_error("invalid death-effects entry");
-                result.emplace_back(bytes(entry.substr(0, colon), 38), bytes(entry.substr(colon + 1), 8));
-            }
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid death-effects bytes");
+        using Entry = fixtureText::ActorEntry;
+        const auto entries = fixtureText::actorReader(bytes, "invalid death-effects entry");
         std::map<std::string, std::array<uint32_t, 3>> probes{
             {"reward_even", {0x90e25b93u, 1, 0}}, {"reward_odd", {0x90e25b93u, 1, 1}},
             {"no_reward_even", {0, 1, 0}}, {"no_reward_odd", {0, 1, 1}},
@@ -20786,13 +20449,7 @@ public:
         std::vector<uint8_t> descriptors;
         while (std::getline(input, line)) {
             if (line.empty() || line.front() == '#') continue;
-            std::map<std::string, std::string> fields;
-            std::istringstream row(line);
-            std::string field;
-            while (row >> field) {
-                const auto equal = field.find('=');
-                if (equal != std::string::npos) fields.emplace(field.substr(0, equal), field.substr(equal + 1));
-            }
+            const auto fields = fixtureText::fields(line);
             if (complete) throw std::runtime_error("data after death-effects completion");
             if (line.rfind("capture=", 0) == 0) {
                 if (header || fields.at("capture") != (corpseLifecycle ? "corpse_lifecycle_original_v1" : rewardLifecycle ? "reward_lifecycle_original_v1" : "death_transients_original_v1") ||
@@ -21000,16 +20657,7 @@ public:
         if (!outDir.empty()) std::filesystem::create_directories(outDir);
         std::ifstream input(fixturePath);
         if (!input) throw std::runtime_error("cannot open " + fixturePath);
-        auto bytes = [](const std::string& hex, size_t size) {
-            if (hex.size() != size * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
-                throw std::runtime_error("invalid fracture actor bytes");
-            }
-            std::vector<uint8_t> result;
-            for (size_t i = 0; i < size; ++i) {
-                result.push_back(static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16)));
-            }
-            return result;
-        };
+        const auto bytes = fixtureText::byteReader("invalid fracture actor bytes");
         bool header = false, seeded = false, complete = false, rngChecked = false;
         int samples = 0, live = 0, previousFrame = -1;
         uint64_t lastHash = 0;
@@ -21018,13 +20666,7 @@ public:
         std::string line;
         while (std::getline(input, line)) {
             if (line.empty() || line.front() == '#') continue;
-            std::istringstream row(line);
-            std::map<std::string, std::string> fields;
-            std::string field;
-            while (row >> field) {
-                auto equal = field.find('=');
-                if (equal != std::string::npos) fields.emplace(field.substr(0, equal), field.substr(equal + 1));
-            }
+            const auto fields = fixtureText::fields(line);
             if (line.rfind("capture=", 0) == 0) {
                 if (header || fields.at("capture") != "fracture_actor_original_v1" ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1") {
@@ -21665,9 +21307,6 @@ public:
         levelFlow_.setInteractiveEnabled(false);
         playerCount_ = 2; lives_ = lives2_ = 2;
         ui_.setMenu(true); beginLevelForPlay(0); ui_.setMenu(false);
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         presentation_.resetHudObjectivesForLevel(); collected_ = 0; logicTick_ = 1;
         actorSlots_.setSharedResult(0x55aa); sound_.writeSharedCursor(0x55aa);
         prepareHudObjectives();
@@ -21725,9 +21364,6 @@ public:
         levelFlow_.setInteractiveEnabled(false);
         const auto le16 = [](const auto& raw, size_t at) {
             return static_cast<uint16_t>(raw[at] | (uint16_t{raw[at + 1]} << 8));
-        };
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
         };
         playerCount_ = 2; lives_ = lives2_ = 2;
         ui_.setMenu(true); beginLevelForPlay(0); ui_.setMenu(false);
@@ -21799,9 +21435,6 @@ public:
     void debugLinkAliasOwnership() {
         load(); initSdl(); legacyActorSeedsEnabled_ = false;
         levelFlow_.setInteractiveEnabled(false);
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         const auto aliases = [&]() -> const auto& { return actorSlots_.state().links[0]; };
         const auto word = [&](size_t at) { return static_cast<uint16_t>(aliases()[at] | (uint16_t{aliases()[at + 1]} << 8)); };
         require(word(4) == 40 && aliases()[14] == 1, "alias startup did not write saved width and font tag");
@@ -21910,9 +21543,6 @@ public:
         std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
         std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
         sound_.setRequestAttemptCounting(true);
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         std::vector<uint8_t> bytes{'P','T','D','S','v','1',0,0};
         const auto word = [&](uint16_t value) {
             bytes.push_back(static_cast<uint8_t>(value));
@@ -22085,9 +21715,6 @@ public:
     void debugPlayerHealthOwnership() {
         load(); initSdl(); legacyActorSeedsEnabled_ = false;
         levelFlow_.setInteractiveEnabled(false);
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         const auto rawHealth = [&] { return actorSlots_.state().actors[0][36]; };
         size_t observations = 0, fatalChecks = 0, bonusWrites = 0, damageOrderChecks = 0;
         for (int players : {1, 2}) {
@@ -22242,9 +21869,6 @@ public:
 
     void debugPlayerVisualOwnership() {
         load(); initSdl(); legacyActorSeedsEnabled_ = false;
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         const auto word = [](const auto& bytes, size_t offset) {
             return static_cast<uint16_t>(bytes[offset] | (uint16_t{bytes[offset + 1]} << 8));
         };
@@ -22326,9 +21950,6 @@ public:
         load();
         initSdl();
         legacyActorSeedsEnabled_ = false;
-        const auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         const auto word = [](const auto& bytes, size_t offset) {
             return static_cast<uint16_t>(bytes[offset] | (uint16_t{bytes[offset + 1]} << 8));
         };
@@ -22403,9 +22024,6 @@ public:
         initSdl();
         legacyActorSeedsEnabled_ = false;
         const ActorAnimation backup{43, 43, 46, 2, 2, 2, -1};
-        auto require = [](bool condition, const char* message) {
-            if (!condition) throw std::runtime_error(message);
-        };
         auto checkBindings = [&] {
             const auto entries = sharedActorEntries();
             require(entries.size() == actorSlots_.count(), "production lifecycle count mismatch");
@@ -23321,14 +22939,7 @@ public:
             if (!manifest) throw std::runtime_error("cannot create player walk manifest");
             manifest << "route,sample,phase,frame,x,y,vx8,vy8,frac_x,frac_y,sprite,cursor,idle,drop,collapse,frame_hash\n";
         }
-        auto bytes = [](const std::string& hex, size_t size) {
-            if (hex.size() != size * 2 || hex.find_first_not_of("0123456789abcdef") != std::string::npos) {
-                throw std::runtime_error("invalid original player record");
-            }
-            std::vector<uint8_t> raw(size);
-            for (size_t i = 0; i < size; ++i) raw[i] = static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
-            return raw;
-        };
+        const auto bytes = fixtureText::byteReader("invalid original player record");
         auto localWord = [](const std::vector<uint8_t>& raw, int offset) {
             return static_cast<int16_t>(le16(raw, static_cast<size_t>(0x3A + offset)));
         };
@@ -23344,9 +22955,7 @@ public:
                                    {"down_floor", 28}, {"hill_fall", 154}, {"platform_collapse", 144}};
         if (checkTransients) routes = {{"platform_collapse", 144}};
         if (!routeFilter.empty()) {
-            routes.erase(std::remove_if(routes.begin(), routes.end(), [&](const auto& route) {
-                return route.first != routeFilter;
-            }), routes.end());
+            std::erase_if(routes, [&](const auto& route) { return route.first != routeFilter; });
             if (routes.empty()) throw std::runtime_error("unknown original player route filter");
         }
         int samples = 0, overspeed = 0, airCoast = 0;

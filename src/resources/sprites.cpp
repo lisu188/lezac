@@ -1,5 +1,6 @@
 #include "resources/sprites.hpp"
 
+#include "resources/binary.hpp"
 #include "resources/io.hpp"
 #include "resources/json.hpp"
 
@@ -35,10 +36,7 @@ SpriteBank loadSprites(const std::string& path) {
         Sprite s;
         s.width = extractInt(spriteJson, "width");
         s.height = extractInt(spriteJson, "height");
-        for (const auto& row : extractStringArray(spriteJson, "rows_hex")) {
-            auto bytes = parseHexByteList(row);
-            s.pixels.insert(s.pixels.end(), bytes.begin(), bytes.end());
-        }
+        appendHexRows(spriteJson, "rows_hex", s.pixels, parseHexByteList);
         if (s.pixels.size() != static_cast<std::size_t>(s.width) * s.height) {
             throw std::runtime_error(path + " sprite size mismatch");
         }
@@ -67,11 +65,7 @@ SpriteBank loadRawSprites(const std::string& path) {
         if (offset + pixelCount > data.size()) {
             throw std::runtime_error(path + " truncated sprite pixels");
         }
-        sprite.pixels.insert(sprite.pixels.end(),
-                             data.begin() + static_cast<std::ptrdiff_t>(offset),
-                             data.begin() +
-                                 static_cast<std::ptrdiff_t>(offset + pixelCount));
-        offset += pixelCount;
+        sprite.pixels = getBytes(data, offset, pixelCount);
         bank.sprites.push_back(std::move(sprite));
     }
     if (offset != data.size()) {

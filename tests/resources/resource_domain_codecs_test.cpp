@@ -3,9 +3,11 @@
 #include "resources/records.hpp"
 #include "resources/sound.hpp"
 
+#include <array>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -49,6 +51,16 @@ int main() {
     rejects([&] { parseRawRecords({}, "empty"); });
     rejects([&] { parseRawRecords({1, 0}, "truncated"); });
 
+    std::vector<Record> capped(256, record);
+    capped.back().nameLength = 9;
+    for (const auto& path : {binary.path, json.path}) {
+        saveRecords(path, capped);
+        capped[254].nameLength = 9;
+        rejects([&] { saveRecords(path, capped); });
+        require(loadRecords(path).size() == 255);
+        capped[254].nameLength = 8;
+    }
+
     std::vector<uint8_t> sound(2 + 130 * kSoundStepSize);
     sound[0] = 130;
     binary.bytes(sound);
@@ -77,6 +89,14 @@ int main() {
     rejects([&] { loadGran(json.path); });
     json.text(R"({"record_size":57,"records":[]})");
     rejects([&] { loadGran(json.path); });
+
+    // A symmetric field swap can pass a round trip, so check the decoded fields independently.
+    std::array<uint8_t, 30> wire{};
+    std::iota(wire.begin(), wire.end(), 1);
+    const MonsterSpawner expected{
+        0x0201, 0x0403, 0x0605, 0x0807, 9, 10, 11, 12,
+        0x0e0d, 0x100f, 0x1211, 0x1413, 0x1615, 0x1817, 25, 26, 27, 28, 29, 30};
+    require(parseMonsterSpawner(wire) == expected && packMonsterSpawner(expected) == wire);
 
     std::vector<uint8_t> level{1,0,1,0,1,1,0,0, 3,0,0,1,0, 3,0,0,0,0, 0,0,0,0, 0,0,0};
     binary.bytes(level);

@@ -5,28 +5,27 @@
 #include "resources/binary.hpp"
 
 #include <algorithm>
-#include <stdexcept>
-#include <utility>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <ranges>
+#include <span>
+#include <stdexcept>
 
 namespace lezac::resources {
 
 std::vector<Record> parseJsonRecords(const std::string& json) {
     std::vector<Record> records;
-    auto recordObjects = extractObjectArray(json, "records");
-    for (const auto& recJson : recordObjects) {
-        Record r;
+    for (const auto& recJson : extractObjectArray(json, "records")) {
+        auto& r = records.emplace_back();
         r.score = static_cast<uint32_t>(extractInt(recJson, "score"));
         r.level = static_cast<uint8_t>(extractInt(recJson, "level"));
         const int length = extractInt(recJson, "name_length", 8);
         if (length < 0 || length > 8) throw std::runtime_error("invalid record name length");
         r.nameLength = static_cast<uint8_t>(length);
         r.name = extractString(recJson, "decoded_name", "nessuno");
-        r.encodedName = extractString(recJson, "encoded_name", "");
-        records.push_back(r);
+        r.encodedName = extractString(recJson, "encoded_name");
     }
     return records;
 }
@@ -41,7 +40,7 @@ std::string decodeRawRecordName(std::string encoded) {
 
 std::vector<Record> parseRawRecords(const std::vector<uint8_t>& data,
                                     const std::string& path) {
-    constexpr size_t kRecordSize = 13;
+    constexpr size_t kRecordSize = RecordWireBytes{}.size();
     if (data.empty()) {
         throw std::runtime_error(path + " is empty");
     }
@@ -49,19 +48,16 @@ std::vector<Record> parseRawRecords(const std::vector<uint8_t>& data,
     if (data.size() != 1 + static_cast<size_t>(count) * kRecordSize) {
         throw std::runtime_error(path + " raw record table size mismatch");
     }
-    std::vector<Record> records;
-    records.reserve(count);
+    std::vector<Record> records(count);
     for (size_t i = 0; i < count; ++i) {
-        size_t off = 1 + i * kRecordSize;
-        Record record;
+        const size_t off = 1 + i * kRecordSize;
+        auto& record = records[i];
         record.score = le32(data, off);
         record.nameLength = data[off + 4];
         if (record.nameLength > 8) throw std::runtime_error(path + " invalid record name length");
-        std::string encoded(data.begin() + static_cast<std::ptrdiff_t>(off + 5),
-                            data.begin() + static_cast<std::ptrdiff_t>(off + 13));
-        record.name = decodeRawRecordName(encoded.substr(0, record.nameLength));
-        record.encodedName = encoded;
-        records.push_back(std::move(record));
+        const auto name = std::span(data).subspan(off + 5, 8);
+        record.encodedName.assign(name.begin(), name.end());
+        record.name = decodeRawRecordName(record.encodedName.substr(0, record.nameLength));
     }
     return records;
 }
@@ -72,9 +68,7 @@ std::vector<Record> loadRawRecords(const std::string& path) {
 
 std::vector<Record> loadRecords(const std::string& path) {
     auto data = readFile(path);
-    auto first = std::find_if(data.begin(), data.end(), [](uint8_t byte) {
-        return !std::isspace(static_cast<unsigned char>(byte));
-    });
+    const auto first = std::ranges::find_if_not(data, [](uint8_t byte) { return std::isspace(byte); });
     if (first != data.end() && *first == '{') {
         return parseJsonRecords(std::string(data.begin(), data.end()));
     }
@@ -99,8 +93,7 @@ RecordWireBytes encodedRecordBytes(const Record& record) {
     RecordWireBytes bytes{};
     for (size_t i = 0; i < 4; ++i) bytes[i] = static_cast<uint8_t>(record.score >> (8 * i));
     bytes[4] = record.nameLength;
-    const auto name = encodedRecordName(record);
-    for (size_t i = 0; i < 8; ++i) bytes[5 + i] = static_cast<uint8_t>(name[i]);
+    std::ranges::copy(encodedRecordName(record), bytes.begin() + 5);
     return bytes;
 }
 
@@ -121,34 +114,29 @@ bool isJsonRecordPath(const std::string& path) {
     return ext == ".json";
 }
 
-void saveRecords(const std::string& path, const std::vector<Record>& records) {
-    const size_t count = std::min<size_t>(records.size(), 255);
-    for (size_t i = 0; i < count; ++i) {
-        if (records[i].nameLength > 8) throw std::runtime_error("invalid record name length");
+void saveRecords(const std::string& path, const std::vector<Record>& allRecords) {
+    const auto records = allRecords | std::views::take(255);
+    for (const auto& record : records) {
+        if (record.nameLength > 8) throw std::runtime_error("invalid record name length");
     }
-    if (!isJsonRecordPath(path)) {
-        std::ofstream out(path, std::ios::binary);
-        if (!out) {
-            throw std::runtime_error("cannot create " + path);
-        }
-        out.put(static_cast<char>(count));
-        for (size_t i = 0; i < count; ++i) {
-            const auto bytes = encodedRecordBytes(records[i]);
+    const bool json = isJsonRecordPath(path);
+    std::ofstream out(path, json ? std::ios::out : std::ios::binary);
+    if (!out) throw std::runtime_error("cannot create " + path);
+    if (!json) {
+        out.put(static_cast<char>(records.size()));
+        for (const auto& record : records) {
+            const auto bytes = encodedRecordBytes(record);
             out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         }
         return;
     }
 
-    std::ofstream out(path);
-    if (!out) {
-        throw std::runtime_error("cannot create " + path);
-    }
     out << "{\n";
     out << "  \"file\": \"RECS.DAT\",\n";
     out << "  \"type\": \"high_scores\",\n";
-    out << "  \"record_count\": " << count << ",\n";
+    out << "  \"record_count\": " << records.size() << ",\n";
     out << "  \"records\": [\n";
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = 0; i < records.size(); ++i) {
         std::string name = encodedRecordName(records[i]);
         out << "    {\n";
         out << "      \"index\": " << i << ",\n";
@@ -157,7 +145,7 @@ void saveRecords(const std::string& path, const std::vector<Record>& records) {
         out << "      \"name_length\": " << static_cast<int>(records[i].nameLength) << ",\n";
         out << "      \"encoded_name\": " << std::quoted(name) << ",\n";
         out << "      \"decoded_name\": " << std::quoted(records[i].name) << "\n";
-        out << "    }" << (i + 1 == count ? "\n" : ",\n");
+        out << "    }" << (i + 1 == records.size() ? "\n" : ",\n");
     }
     out << "  ]\n";
     out << "}\n";

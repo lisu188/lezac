@@ -9239,6 +9239,16 @@ if(BUILD_TESTING)
             natural_level6_blast_approach_original natural_level6_flash_original PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
             TIMEOUT 600 LABELS "level6;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level6_storage_original
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_level6_storage.py
+                    --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_level6_storage_out)
+        set_tests_properties(natural_level6_storage_original PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy"
+            TIMEOUT 1800 LABELS "level6;campaign;original;fullframe;natural-route")
+        add_test(NAME natural_level6_storage_guard
+            COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_natural_level6_storage.py)
+        set_tests_properties(natural_level6_storage_guard PROPERTIES
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 60 LABELS "level6;original;fixture-guard")
         add_test(NAME natural_campaign_clear_cpp
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/natural_campaign_clear.py
                     --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/natural_campaign_clear_out)

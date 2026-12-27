@@ -1,0 +1,105 @@
+# Continuous Level 6 campaign
+
+Ticks 16501..21389 inclusive comprise 4,889 gameplay presentations from
+the first playable frame through the update that enters the results screen.
+The original was recorded in one run from the title, not from saved memory.
+The 2,158 overlapping [western retreat and exit](natural_level6_flash.md)
+presentations and both map planes at each of their 4,316 boundaries were
+byte-identical to the earlier relocated recording. The 2,731 preceding
+ticks extend **that recording**. Some of these were already covered by
+shorter Level 6 tests. The counts are not additive.
+
+## Evidence
+
+- Original `LEZAC.EXE`: 52,384 bytes, SHA-256
+  `7579255148c2cb540b26f70dc8181c50b218b6808d8fa5208c832391bafa53ec`.
+- Private DOSBox SHA-256
+  `9213fb131e11cb195bdff40c24513740ce497c5caf1cef1900ad1faad5c5026b`.
+  [Relocated resident recorder](natural_level6_flash.md#slot-828), 0600
+  paragraphs, SHA-256
+  `701714780be9d892b87fd889748dc04a308602fc727df8c81a43093376ca32d7`.
+  Capture producer SHA-256
+  `8045ce2c2ea8017ef6e5d7978633ef932f5e885811b52bb585fa02782cff8d69`.
+- Private `capture.json` SHA-256
+  `f22b721d3b399399731ecb5e0555e6eb443e433118e373eb17954a4084c8d673`.
+  It pins 20 compressed segments (19 of 250 ticks, one of 139), original
+  canonical assets, the host and recorder, and the five completed reels
+  (42, 34, 58, 42, 58 frames). The capture restored the instrumented
+  locations and closed the child. No game assets, DS dumps, or frames
+  were added for this check.
+- [Campaign input](../../tests/fixtures/natural_campaign_clear.route)
+  through tick 21389: seed 305441741, step 40800 microseconds. The
+  prefix includes all events with event time below the last tick.
+  The replay holds eight collected objectives, 1,495 destroyed units,
+  and two health points at the exit. It makes 22 bomb placements.
+
+The [original audit](../../tools/audit_level6_storage.py) computes reference
+digests without executing the C++ port. Its input is the private directory,
+including the exact manifest. The [App replay](../../tools/natural_level6_storage.py)
+needs no private files. Both use the following byte order:
+
+1. RGB: 320 by 200, eight bits per channel, row-major, once per tick.
+2. All other streams: `present`, then `post_update` per tick. The 1,612
+   physical bytes include the player records, other actors, visuals,
+   auxiliary slots, counts and shared result. Typed actor and spawner
+   projection follows [campaign_actor_backing](../../tools/campaign_actor_backing.py).
+3. Player: little-endian logic clock, RNG, signed visual X/Y and velocities,
+   unsigned fractions, health, score, collected and destroyed counts,
+   inventory and the two HUD completion flags. The logic clock is tick
+   minus 3153. The map stream contains all 11,520 object bytes followed by
+   all 23,040 word-plane bytes at each boundary.
+4. Damage: the three bounds and all 21,560 bank bytes, including unused
+   storage. Slot 828 stays untouched through presentation 21005, is first
+   overwritten during that tick, and retires during tick 21241. The
+   9,009 boundaries before first use and the later inactive tail are
+   both checked.
+
+The App starts at the title three times, retaining 16501..18100,
+18100..19952 and 19952..21389. Each join must agree on every checkpoint,
+including input, after-nonplayer state, physical slot bytes, typed order
+and displayed pixels. The two repeated ticks count only once. The existing
+approach and exit checks remain independent.
+
+```sh
+python3 -B tools/audit_level6_storage.py PRIVATE_DOS_DIRECTORY
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy ctest --test-dir build -V -R '^natural_level6_storage_(original|guard)$'
+```
+
+## Red flyers
+
+All nine flyers on this route use the second 30-byte source in
+`LIVELS.SCH`. Count a birth when the remaining budget decreases; read
+the first three AI words at record offset 14 and HP minus one at offset
+36 on that update. A newborn is updated immediately. The next steering
+delay is `(-(tick - 3153)) % period`, not a private timer started at birth.
+The speed is in 8.8 units; the near test uses a strict Manhattan distance
+in pixels. These observations describe this route, not every possible seed.
+
+| Birth tick | Period | Speed | Radius | HP | Updates to turn |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 16756 | 18 | 352 | 100 | 8 | 5 |
+| 16816 | 15 | 339 | 85 | 5 | 2 |
+| 16876 | 11 | 385 | 94 | 5 | 5 |
+| 18984 | 19 | 369 | 93 | 4 | 15 |
+| 20324 | 11 | 386 | 51 | 8 | 0 |
+| 20384 | 18 | 444 | 106 | 4 | 13 |
+| 21212 | 14 | 317 | 105 | 6 | 1 |
+| 21272 | 18 | 421 | 79 | 5 | 7 |
+| 21332 | 16 | 423 | 86 | 7 | 13 |
+
+All four sources first spawn on tick 16756. At 17469 two red walkers are
+only five pixels apart, at (561,88) and (556,88). A separate red flyer at
+(406,312) removes the item from cell (51,40). The player is at (707,112).
+Count physical rows, not apparent silhouettes or visible pickups.
+
+## Limits
+
+Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots
+differed. There were 30 distinct offsets in the union: DS:2074..2075,
+78C0..78C1, 799E, 79A0, 79A2, 79A4, 79A8..79AC, 79C4 and 16 offsets
+within FF36..FF5F. The first group includes [clock samples](gameplay_frame_clock.md)
+and [sound service state](sound_service_precision.md). The 16 high bytes
+were fixed within each run; their origin is not established by comparing
+the two snapshots. No difference touched a compared gameplay bank. This
+is a scripted, single-player route, not a timing, audio, physical-input,
+all-memory, or whole-game fidelity claim.

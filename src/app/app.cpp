@@ -5712,8 +5712,11 @@ public:
 
         const std::string label = capture ? "frame sequence behavior-4 target" : "monster behavior-4 target autoplayer";
         std::optional<uint64_t> previous;
-        const auto inspect = [&](const char* frame, const char* step, const char* target) {
-            if (capture) return capture(frame);
+        const auto inspect = [&](const char* frame, const char* step, const char* target) -> void {
+            if (capture) {
+                capture(frame);
+                return;
+            }
             const auto hash = inspectRenderedFrame(std::string("autoplayer-monster-b4-target-") + step).hash;
             if (previous == hash)
                 throw std::runtime_error(std::format("monster behavior-4 target {} frame did not change", target));

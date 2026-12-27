@@ -98,6 +98,9 @@ target_link_libraries(lezac_gameplay PUBLIC lezac_core lezac_resources lezac_sou
 add_library(lezac_application OBJECT src/app/app.cpp src/app/sdl_runtime.cpp src/app/input_mapper.cpp
     src/diagnostics/frame_inspector.cpp)
 target_compile_definitions(lezac_application PRIVATE SDL_MAIN_HANDLED)
+target_compile_options(lezac_application PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Werror=return-type>
+    $<$<CXX_COMPILER_ID:MSVC>:/we4715>)
 target_include_directories(lezac_application PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_application PRIVATE SDL3::SDL3-shared)
 add_executable(lezac_cpp src/main.cpp $<TARGET_OBJECTS:lezac_application>)

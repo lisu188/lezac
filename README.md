@@ -53,7 +53,7 @@ On distributions providing SDL3, install the development package (e.g. `libsdl3-
 
 ```sh
 sudo apt-get install cmake ninja-build pkg-config g++ \
-  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libgl-dev libegl-dev libasound2-dev libpulse-dev libwayland-dev libdecor-0-dev
 cmake -DSDL3_WORK="$PWD/build/sdl3-sdk" -P tools/build_sdl3.cmake
 export SDL3_DIR="$PWD/build/sdl3-sdk/prefix/lib/cmake/SDL3"

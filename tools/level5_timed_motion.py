@@ -1,9 +1,9 @@
-"""Level 5 timed records and shared motion for recorded Level 6 corpses."""
+"""Timed records on Level 5 and shared actor rules for Level 6."""
 from collections import Counter
 import struct
 
 from level1_fidelity import require
-from level4_flyer_motion import prefix
+from level4_flyer_motion import RandomWords
 from level5_actor_contacts import terrain
 from level6_flyer_motion import resolve
 from natural_explosion_playback import sprite_indices
@@ -20,14 +20,15 @@ def visual(raw, index):
     return raw[start:start + 8]
 
 
-def small_edges(plane, x, y):
+def small_edges(plane, x, y, *, width=110, height=62):
     # 65DA..6642 tests one cell per side. Column 108 is reached three times.
     col, line = (x + 4) // 8, y // 8
-    require(len(plane) == 6820 and 1 <= col <= 108 and 1 <= line < 60,
-            'Level 5 small bomb outside recorded map')
-    center = line * 110 + col
+    require((width, height) in ((110, 62), (180, 64)) and len(plane) == width * height and
+            1 <= col < width - 1 and 1 <= line < height - 2,
+            'small bomb outside recorded map')
+    center = line * width + col
     return [int(1 <= plane[center + delta] <= bound)
-            for delta, bound in ((0, 0x4c), (220, 0x52), (109, 0x4c), (111, 0x4c))]
+            for delta, bound in ((0, 0x4c), (2 * width, 0x52), (width-1, 0x4c), (width+1, 0x4c))]
 
 
 def move(row, shown, plane, frame, stats, *, width=110, height=62):
@@ -36,9 +37,8 @@ def move(row, shown, plane, frame, stats, *, width=110, height=62):
     y -= row[20]
     vx, vy, fx, fy = struct.unpack_from('<hhHH', row, 6)
     if row[0] == 13:
-        require((width, height) == (110, 62), 'small bomb outside Level 5')
-        edges = small_edges(plane, x, y)
-        if (x + 4) // 8 == 108:
+        edges = small_edges(plane, x, y, width=width, height=height)
+        if (x + 4) // 8 == width - 2:
             stats['edge_column'] += 1
     else:
         edges, _, _ = terrain(plane, x, y, width=width, height=height)
@@ -70,7 +70,7 @@ def reward(roll):
 
 
 def convert(row, shown, kind, desc):
-    sprite = 43 + kind if kind else (69 if row[0] <= 14 else 74)
+    sprite = 43 + kind if kind else (69 if row[0] < 19 else 74)
     shown[4:] = desc[sprite - 1]
     row[0] = kind
     row[20] = 16 - shown[5]
@@ -88,12 +88,12 @@ def convert(row, shown, kind, desc):
 def transient_step(row, shown, frame, desc, stats):
     mode = row[27]
     require(row[21] == 5 and row[2] and
-            (row[0], mode) in ((0, 1), (10, 0), (11, 1), (11, 2)), 'unexpected Level 5 transient')
+            (row[0], mode) in ((0, 1), (10, 0), (11, 0), (11, 1), (11, 2)), 'unexpected transient')
     stats['steps'] += 1
     if mode:
         require(row[23] in (69, 74) and row[24] == 79 and row[23] <= row[22] <= row[24]
                 and row[25] <= row[26] == 2 and (row[28] == 1 or (mode == 2 and row[28] == 255)),
-                'unexpected Level 5 animation')
+                'unexpected transient animation')
         row[25] += 1
         if row[25] > row[26]:
             row[25] = 0
@@ -122,22 +122,21 @@ def transient_step(row, shown, frame, desc, stats):
     return True
 
 
-def burst(records, count, point, seed, end, used, kind, desc):
-    # On this route there is one burst per expiry tick and no simultaneous
-    # spawner. Only earlier far turns and the corpse roll/sound precede it.
-    size = 3 if kind == 14 else 2
-    require(count + size <= 30, 'insufficient backing for Level 5 particles')
-    skip = used + (2 if kind == 12 else 0)
-    words = prefix(seed, end, skip + 2 * size)
+def burst(records, count, point, draws, kind, desc):
+    require(kind in (12, 13, 14, 16), 'unobserved particle burst')
+    size = 2 if kind == 12 else kind - 11
+    require(count + size <= 30, 'insufficient backing for particles')
+    # Corpses draw the reward and sound before any fragment velocities.
+    roll = draws.take(2)[0] % 100 if kind == 12 else None
     for i in range(size):
         row = records[count + i][0]
         row[:3] = bytes((11, count + i + 2, 15))
-        vx, vy = (words[skip + i * 2 + j] % 600 - 300 for j in (0, 1))
+        vx, vy = (word % 600 - 300 for word in draws.take(2))
         struct.pack_into('<hhHH', row, 6, vx, vy, 0, 0)
         row[20:29] = bytes((0, 5, 69, 69, 79, 2, 2, 2, 1))
         # Sprite 13 until the actor pass reaches the new fragment this tick.
         records[count + i] = row, bytearray(point[:4] + desc[12])
-    return size, words[used] % 100 if kind == 12 else None
+    return size, roll
 
 
 def far_draws(row, shown, pre, clock):
@@ -156,6 +155,11 @@ def remove(records, index, active):
         records[j][0][1] -= 1
 
 
+def launch_velocity(vx, vy):
+    vx = (3 * abs(vx) // 2) * (-1 if vx < 0 else 1)
+    return struct.pack('<hhHH', vx, vy - 500, 0, 0)
+
+
 def launch(pre, raw, plane, kind, desc):
     x, y = struct.unpack_from('<hh', pre, 1216)
     vx, vy = struct.unpack_from('<hh', raw, 6)
@@ -166,8 +170,7 @@ def launch(pre, raw, plane, kind, desc):
         incoming = struct.unpack_from('<h', pre, 6)[0]
         require(incoming > 0 and vx == -(incoming // 2), 'Level 5 launch reflection differs')
         vx = incoming
-    vx = (3 * abs(vx) // 2) * (-1 if vx < 0 else 1)
-    return struct.pack('<hhHH', vx, vy - 500, 0, 0), pre[1216:1220] + desc[44 + kind]
+    return launch_velocity(vx, vy), pre[1216:1220] + desc[44 + kind]
 
 
 def birth(old, row, image, pre, raw, plane, desc, tick):
@@ -259,7 +262,9 @@ class TimedActors:
                     pick = 0
                     if kind in (12, 13, 14):
                         require(not emitted, f'{self.tick}: overlapping Level 5 bursts')
-                        emitted, roll = burst(records, active, shown, seed, end, used, kind, self.desc)
+                        draws = RandomWords(seed, end)
+                        draws.take(used)
+                        emitted, roll = burst(records, active, shown, draws, kind, self.desc)
                         active += emitted
                         self.events['particles'] += emitted
                         self.events['steering_draws'] += used

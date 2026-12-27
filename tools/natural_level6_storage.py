@@ -9,6 +9,7 @@ import campaign_actor_backing as backing
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, validate_state
 from level6_campaign_flight import Motion
+from level6_campaign_timers import Handoff
 from natural_campaign_clear import campaign_rows
 import natural_level5_entry as entry
 from natural_level5_storage import player_bytes
@@ -96,7 +97,7 @@ def compare(case):
         if phase == 'after_nonplayers':
             require(handoff is None and tick == motion.tick and motion.before is not None,
                     f'{tick}: unexpected Level 6 actor-pass map')
-            handoff = map_planes(state)
+            handoff = Handoff(raw, map_planes(state), state['random_seed'])
             continue
         if phase not in backing.PHASES:
             continue

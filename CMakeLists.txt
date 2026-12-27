@@ -109,10 +109,13 @@ target_link_libraries(lezac_cpp PRIVATE lezac_gameplay lezac_core lezac_resource
 if(WIN32)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sdl3-runtime-$<CONFIG>.txt"
          CONTENT "$<TARGET_FILE:SDL3::SDL3-shared>")
-    add_custom_command(TARGET lezac_cpp POST_BUILD
+    # One writer for the shared output directory, including standalone test builds.
+    add_custom_target(lezac_sdl3_runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:lezac_cpp>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:lezac_cpp>"
         VERBATIM)
+    add_dependencies(lezac_cpp lezac_sdl3_runtime)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(lezac_cpp PROPERTIES
         BUILD_RPATH "$<TARGET_FILE_DIR:SDL3::SDL3-shared>"
@@ -585,6 +588,19 @@ if(BUILD_TESTING)
     target_include_directories(lezac_sdl_display_ownership_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(lezac_sdl_display_ownership_test PRIVATE SDL3::Headers)
     add_test(NAME sdl_display_ownership COMMAND lezac_sdl_display_ownership_test)
+    add_executable(lezac_sdl_display_readback_test
+        tests/rendering/sdl_display_readback_test.cpp src/rendering/sdl_display.cpp src/app/sdl_runtime.cpp)
+    target_include_directories(lezac_sdl_display_readback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(lezac_sdl_display_readback_test PRIVATE SDL3::SDL3-shared)
+    target_compile_definitions(lezac_sdl_display_readback_test PRIVATE SDL_MAIN_HANDLED SDL_RenderPresent=lezacTestPresent)
+    if(WIN32)
+        add_dependencies(lezac_sdl_display_readback_test lezac_sdl3_runtime)
+    endif()
+    add_test(NAME sdl_display_readback COMMAND lezac_sdl_display_readback_test)
+    set_tests_properties(sdl_display_readback PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/startup_rng_original"
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_VIDEO_DRIVER=dummy;SDL_AUDIODRIVER=dummy;SDL_AUDIO_DRIVER=dummy;SDL_RENDER_DRIVER=software"
+        PASS_REGULAR_EXPRESSION "sdl_display_readback=ok frames=3 rgb_pixels=1728000")
     add_executable(lezac_sdl_audio_output_test
         tests/sound/sdl_audio_output_test.cpp src/sound/sdl_audio_output.cpp)
     target_include_directories(lezac_sdl_audio_output_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -695,6 +711,9 @@ if(BUILD_TESTING)
     add_executable(lezac_sdl3_runtime_test tests/app/sdl3_runtime_test.cpp src/app/sdl_runtime.cpp)
     target_compile_definitions(lezac_sdl3_runtime_test PRIVATE SDL_MAIN_HANDLED)
     target_link_libraries(lezac_sdl3_runtime_test PRIVATE lezac_sound)
+    if(WIN32)
+        add_dependencies(lezac_sdl3_runtime_test lezac_sdl3_runtime)
+    endif()
     add_test(NAME sdl3_runtime_silent COMMAND lezac_sdl3_runtime_test)
     set_tests_properties(sdl3_runtime_silent PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_AUDIO_DRIVER=invalid-audio;SDL_VIDEO_DRIVER=invalid-video"

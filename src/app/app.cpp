@@ -3,6 +3,7 @@
 #include "diagnostics/frame_inspector.hpp"
 #include "diagnostics/evidence_fields.hpp"
 #include "diagnostics/hex.hpp"
+#include "diagnostics/original_image.hpp"
 #include "diagnostics/runtime_oracles.hpp"
 #include "diagnostics/level_words.hpp"
 #include "diagnostics/actor_steering_fixture.hpp"
@@ -111,6 +112,7 @@
 
 namespace {
 using lezac::diagnostics::FrameInspection;
+using lezac::diagnostics::OriginalImage;
 using namespace lezac::gameplay;
 using namespace lezac::gameplay::detail;
 
@@ -7855,21 +7857,11 @@ public:
     }
 
     void debugBonusRewardStaticModel() {
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for bonus reward scan");
-        }
+        const OriginalImage image("bonus reward scan");
 
         constexpr uint16_t kScoreTableGhidraOffset = 0xaa56;
         constexpr uint16_t kScoreTableFileOffset = 0xb1c6;
-        if (imageBase + kScoreTableGhidraOffset != kScoreTableFileOffset) {
-            throw std::runtime_error("bonus reward score-table offset mapping changed");
-        }
+        static_assert(OriginalImage::fileOffset + kScoreTableGhidraOffset == kScoreTableFileOffset);
         constexpr std::array<uint16_t, 7> expectedScores{{
             2000, 1000, 1500, 2000, 3000, 1000, 5000,
         }};
@@ -7879,7 +7871,7 @@ public:
         uint32_t scoreSum = 0;
         uint16_t topScore = 0;
         for (size_t i = 0; i < expectedScores.size(); ++i) {
-            const uint16_t score = le16(exeBytes, kScoreTableFileOffset + i * 2);
+            const uint16_t score = image.word(kScoreTableGhidraOffset + i * 2);
             if (score != expectedScores[i]) {
                 throw std::runtime_error("bonus reward score table changed");
             }
@@ -8236,15 +8228,7 @@ public:
         // the 16-byte entries to the DS:0x79EA table counted by DS:0x79F9.
         // This is static instruction/file evidence only; no original runtime
         // capture is claimed.
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for GRAN consumer scan");
-        }
+        const OriginalImage image("GRAN consumer scan");
 
         struct PinnedWindow {
             const char* label;
@@ -8275,9 +8259,8 @@ public:
             for (size_t i = 0; i * 2 < hexText.size(); ++i) {
                 const uint8_t expected = static_cast<uint8_t>(
                     nibble(hexText[i * 2]) * 16 + nibble(hexText[i * 2 + 1]));
-                const size_t fileOffset = imageBase + window.ghidraOffset + i;
-                if (fileOffset >= exeBytes.size() ||
-                    exeBytes[fileOffset] != expected) {
+                const size_t offset = window.ghidraOffset + i;
+                if (offset >= image.bytes().size() || image.bytes()[offset] != expected) {
                     throw std::runtime_error(
                         std::string("GRAN consumer bytes changed: ") + window.label);
                 }
@@ -8688,16 +8671,7 @@ public:
     // Random(L)=(RandSeed>>16) mod L. The expected vectors are computed
     // independently from that formula.
     void debugTurboRandom() {
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 ||
-            exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        size_t imageBase = static_cast<size_t>(le16(exeBytes, 0x08)) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error(
-                "LEZAC.EXE image base changed for Turbo Random scan");
-        }
+        const OriginalImage image("Turbo Random scan");
         static const uint8_t kRandomEntry[] = {
             0xe8, 0x4c, 0x00, 0x33, 0xc0, 0x8b, 0xdc, 0x36,
             0x8b, 0x5f, 0x04, 0x0b, 0xdb, 0x74, 0x04, 0x92,
@@ -8710,26 +8684,16 @@ public:
             0x02, 0xf3, 0xb1, 0x05, 0xd3, 0xe3, 0x02, 0xf3,
             0x05, 0x01, 0x00, 0x83, 0xd2, 0x00, 0xa3, 0xfe,
             0x1a, 0x89, 0x16, 0x00, 0x1b, 0xc3};
-        auto requireBytes = [&](size_t offset, const uint8_t* expected,
-                                size_t length, const char* label) {
-            if (offset + length > exeBytes.size()) {
-                throw std::runtime_error(
-                    std::string("truncated Turbo Random ") + label);
-            }
-            for (size_t i = 0; i < length; ++i) {
-                if (exeBytes[offset + i] != expected[i]) {
-                    throw std::runtime_error(
-                        std::string("Turbo Random ") + label +
-                        " bytes changed");
-                }
-            }
+        const auto requireRuntime = [&](size_t offset, std::span<const uint8_t> expected,
+                                        const std::string& name) {
+            if (offset + expected.size() > image.bytes().size())
+                throw std::runtime_error("truncated Turbo Random " + name);
+            image.require(offset, expected, "Turbo Random " + name);
         };
-        size_t runtimeBase = imageBase + 0x9200;
-        requireBytes(runtimeBase + 0x13a8, kRandomEntry,
-                     sizeof(kRandomEntry), "entry");
-        requireBytes(runtimeBase + 0x13f7, kAdvance,
-                     sizeof(kAdvance), "advance");
-        if (le16(exeBytes, runtimeBase + 0x142d) != 0x8405) {
+        constexpr size_t runtimeBase = 0x9200;
+        requireRuntime(runtimeBase + 0x13a8, kRandomEntry, "entry");
+        requireRuntime(runtimeBase + 0x13f7, kAdvance, "advance");
+        if (image.word(runtimeBase + 0x142d) != 0x8405) {
             throw std::runtime_error(
                 "Turbo Random multiplier word changed");
         }
@@ -8777,15 +8741,7 @@ public:
         // decoded GRAN.MST boss model consumed by spawnLevel7Boss(). Live
         // process-memory captures pin the 1-based actor/link tables, visual
         // count 9, and visual rebase 2; motion timing remains unpromoted.
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for boss model scan");
-        }
+        const OriginalImage image("boss model scan");
         // Level-7 sprite bank selector at 1000:2C90: cmp byte [DS:79B7],7;
         // je -> load "prova.spr" (literal 1000:2AC9) instead of
         // "bomomimk.spr" (literal 1000:2ABC) through the far loader
@@ -8794,27 +8750,15 @@ public:
             0x80, 0x3e, 0xb7, 0x79, 0x07, 0x74, 0x0c, 0xbf, 0xbc, 0x2a, 0x0e,
             0x57, 0x9a, 0xdc, 0x05, 0xac, 0x08, 0xeb, 0x0a, 0xbf, 0xc9, 0x2a,
             0x0e, 0x57};
-        for (size_t i = 0; i < sizeof(kSelectorBytes); ++i) {
-            if (exeBytes[imageBase + 0x2C90 + i] != kSelectorBytes[i]) {
-                throw std::runtime_error("level-7 sprite bank selector bytes changed");
-            }
-        }
+        image.require(0x2C90, kSelectorBytes, "level-7 sprite bank selector");
         // Facing anim-set pair table rows in the initialized data segment
         // (runtime DS = CS + 0xAA2 paragraphs -> image linear 0xAA20):
         // sets 0x0e -> 41..42, 0x0f -> 43..44, 0x10 -> 40..40.
         static const uint8_t kAnimRows[] = {0x29, 0x2a, 0x2b, 0x2c, 0x28, 0x28};
-        const size_t animBase = imageBase + 0xAA20 + 0x58 + 2 * 0x0e;
-        for (size_t i = 0; i < sizeof(kAnimRows); ++i) {
-            if (exeBytes[animBase + i] != kAnimRows[i]) {
-                throw std::runtime_error("boss anim-set pair table bytes changed");
-            }
-        }
-        for (size_t set = 0x0e; set <= 0x10; ++set) {
-            if (kBossAnimSets[set][0] != exeBytes[imageBase + 0xAA20 + 0x58 + 2 * set] ||
-                kBossAnimSets[set][1] != exeBytes[imageBase + 0xAA20 + 0x59 + 2 * set]) {
-                throw std::runtime_error("kBossAnimSets diverged from shipped table");
-            }
-        }
+        constexpr size_t animBase = 0xAA20 + 0x58 + 2 * 0x0e;
+        image.require(animBase, kAnimRows, "boss anim-set pair table");
+        if (!std::ranges::equal(kBossAnimSets | std::views::drop(0x0e) | std::views::join, kAnimRows))
+            throw std::runtime_error("kBossAnimSets diverged from shipped table");
 
         // Decode the shipped boss model through the live consumer and report
         // the semantic table.
@@ -8883,38 +8827,9 @@ public:
     }
 
     void debugInputFireKeyModel() {
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for input key scan");
-        }
-
-        auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                                const std::string& label) {
-            std::vector<uint8_t> expected = parseHexByteList(hex);
-            size_t p = imageBase + offset;
-            if (p + expected.size() > exeBytes.size()) {
-                throw std::runtime_error(label + " context extends past LEZAC.EXE");
-            }
-            for (size_t i = 0; i < expected.size(); ++i) {
-                if (exeBytes[p + i] != expected[i]) {
-                    throw std::runtime_error(label + " context bytes changed");
-                }
-            }
-        };
-        auto countBytes = [&](const std::string& hex) {
-            std::vector<uint8_t> needle = parseHexByteList(hex);
-            int count = 0;
-            for (size_t p = imageBase; p + needle.size() <= exeBytes.size(); ++p) {
-                if (std::equal(needle.begin(), needle.end(), exeBytes.begin() + p)) {
-                    ++count;
-                }
-            }
-            return count;
+        const OriginalImage image("input key scan");
+        const auto requireBytes = [&](uint16_t offset, const std::string& hex, const std::string& label) {
+            image.require(offset, hex, label + " context");
         };
 
         requireBytes(0x10bd, "3c 31 75 04 88 26 7b 1b",
@@ -8926,8 +8841,8 @@ public:
         requireBytes(0x112f, "3c d2 75 04 88 26 80 1b",
                      "player 2 fire break gate");
 
-        int p1GateRefs = countBytes("7b 1b");
-        int p2GateRefs = countBytes("80 1b");
+        int p1GateRefs = image.count("7b 1b");
+        int p2GateRefs = image.count("80 1b");
         if (p1GateRefs != 7 || p2GateRefs != 7) {
             throw std::runtime_error("input fire key gate reference count changed");
         }
@@ -10738,30 +10653,7 @@ public:
              "76 03 e9 e7 00 80 7e f1 1f 75 03 e9 de 00 31 c0"},
         }};
 
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for behavior-4 scan");
-        }
-
-        auto requireBytes = [&](const Anchor& anchor) {
-            std::vector<uint8_t> expected = parseHexByteList(anchor.bytes);
-            size_t p = imageBase + anchor.offset;
-            if (p + expected.size() > exeBytes.size()) {
-                throw std::runtime_error(std::string(anchor.label) +
-                                         " extends past LEZAC.EXE");
-            }
-            for (size_t i = 0; i < expected.size(); ++i) {
-                if (exeBytes[p + i] != expected[i]) {
-                    throw std::runtime_error(std::string(anchor.label) +
-                                             " bytes changed");
-                }
-            }
-        };
+        const OriginalImage image("behavior-4 scan");
 
         int spawnerAnchors = 0;
         int branchAnchors = 0;
@@ -10769,7 +10661,7 @@ public:
         std::ostringstream targetMap;
         for (size_t i = 0; i < anchors.size(); ++i) {
             const Anchor& anchor = anchors[i];
-            requireBytes(anchor);
+            image.require(anchor.offset, anchor.bytes, anchor.label);
             if (std::string(anchor.region) == "spawner_loop") {
                 ++spawnerAnchors;
             } else if (std::string(anchor.region) == "behavior4_motion") {
@@ -10821,29 +10713,8 @@ public:
             {0x3ec1, "reverse_debris", "reverse", "debris", "dl", 0x2098, 0x0000, false},
         }};
 
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for lane-write scan");
-        }
-
-        auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                                const std::string& label) {
-            std::vector<uint8_t> expected = parseHexByteList(hex);
-            size_t p = imageBase + offset;
-            if (p + expected.size() > exeBytes.size()) {
-                throw std::runtime_error(label + " extends past LEZAC.EXE");
-            }
-            for (size_t i = 0; i < expected.size(); ++i) {
-                if (exeBytes[p + i] != expected[i]) {
-                    throw std::runtime_error(label + " bytes changed");
-                }
-            }
-        };
+        const OriginalImage image("lane-write scan");
+        const auto bytes = image.bytes();
         auto regName = [](uint8_t modrm) {
             switch ((modrm >> 3) & 0x07) {
             case 0:
@@ -10854,14 +10725,6 @@ public:
                 return std::string("r") + std::to_string((modrm >> 3) & 0x07);
             }
         };
-        auto hexByteLocal = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << "0x" << std::hex << std::nouppercase
-                << std::setw(2) << std::setfill('0')
-                << static_cast<int>(value);
-            return oss.str();
-        };
-
         constexpr uint16_t kDebrisMarkerBase = 0x4e20;
         constexpr uint8_t kDebrisMarkerStride = 0x0b;
         const std::string debrisSetup =
@@ -10879,25 +10742,25 @@ public:
 
         for (size_t i = 0; i < sites.size(); ++i) {
             const StoreSite& site = sites[i];
-            size_t p = imageBase + site.offset;
-            if (p + 4 > exeBytes.size() || exeBytes[p] != 0x88) {
+            const size_t p = site.offset;
+            if (p + 4 > bytes.size() || bytes[p] != 0x88) {
                 throw std::runtime_error(std::string(site.label) + " store opcode changed");
             }
-            const uint8_t modrm = exeBytes[p + 1];
+            const uint8_t modrm = bytes[p + 1];
             if ((modrm & 0xc7) != 0x85) {
                 throw std::runtime_error(std::string(site.label) + " store addressing changed");
             }
             if (regName(modrm) != site.sourceReg ||
-                le16(exeBytes, p + 2) != site.displacement) {
+                image.word(p + 2) != site.displacement) {
                 throw std::runtime_error(std::string(site.label) + " store target changed");
             }
 
-            if (std::string(site.direction) == "forward") {
+            if (std::string_view(site.direction) == "forward") {
                 ++forwardSites;
             } else {
                 ++reverseSites;
             }
-            if (std::string(site.target) == "collapse") {
+            if (std::string_view(site.target) == "collapse") {
                 ++collapseSites;
             } else {
                 ++debrisSites;
@@ -10905,11 +10768,11 @@ public:
 
             if (site.skipsDebrisSetup) {
                 size_t jump = p + 4;
-                if (jump + 2 > exeBytes.size() || exeBytes[jump] != 0xeb) {
+                if (jump + 2 > bytes.size() || bytes[jump] != 0xeb) {
                     throw std::runtime_error(std::string(site.label) +
                                              " debris-skip jump changed");
                 }
-                const int rel = static_cast<int8_t>(exeBytes[jump + 1]);
+                const int rel = static_cast<int8_t>(bytes[jump + 1]);
                 const uint16_t jumpTarget =
                     static_cast<uint16_t>(static_cast<int>(site.offset) + 6 + rel);
                 if (jumpTarget != static_cast<uint16_t>(site.pairedDebrisOffset + 4)) {
@@ -10919,11 +10782,10 @@ public:
                 ++jumpOverDebris;
 
                 const uint16_t setupOffset = static_cast<uint16_t>(site.offset + 6);
-                requireBytes(setupOffset, debrisSetup,
+                image.require(setupOffset, debrisSetup,
                              std::string(site.label) + " debris marker setup");
-                size_t setup = imageBase + setupOffset;
-                if (le16(exeBytes, setup + 7) != kDebrisMarkerBase ||
-                    exeBytes[setup + 11] != kDebrisMarkerStride) {
+                if (image.word(setupOffset + 7) != kDebrisMarkerBase ||
+                    bytes[setupOffset + 11] != kDebrisMarkerStride) {
                     throw std::runtime_error(std::string(site.label) +
                                              " debris marker constants changed");
                 }
@@ -10936,8 +10798,8 @@ public:
                       << hex4(site.displacement);
         }
 
-        requireBytes(0x3d31, sharedTail, "forward lane-write shared tail");
-        requireBytes(0x3ec5, sharedTail, "reverse lane-write shared tail");
+        image.require(0x3d31, sharedTail, "forward lane-write shared tail");
+        image.require(0x3ec5, sharedTail, "reverse lane-write shared tail");
 
         if (forwardSites != 2 || reverseSites != 2 || collapseSites != 2 ||
             debrisSites != 2 || jumpOverDebris != 2 || debrisMarkerSetups != 2) {
@@ -10953,7 +10815,7 @@ public:
                   << " debris=" << debrisSites
                   << " jump_over_debris=" << jumpOverDebris
                   << " debris_marker_base=" << hex4(kDebrisMarkerBase)
-                  << " debris_marker_stride=" << hexByteLocal(kDebrisMarkerStride)
+                  << " debris_marker_stride=" << hex2(kDebrisMarkerStride)
                   << " debris_marker_setups=" << debrisMarkerSetups
                   << " shared_tail=2"
                   << " pending_natural_forward=" << hex4(0x3d2d)
@@ -11044,74 +10906,38 @@ public:
         constexpr uint16_t kGate5ExitJump = 0x759b;
         constexpr uint16_t kSharedIntegration = 0x73e5;
 
-        std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE missing MZ header");
-        }
-        uint16_t headerParagraphs = le16(exeBytes, 0x08);
-        size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-        if (imageBase != 0x0770) {
-            throw std::runtime_error("LEZAC.EXE image base changed for actor/contact scan");
-        }
-
-        auto codeByte = [&](uint16_t offset) {
-            size_t p = imageBase + offset;
-            if (p >= exeBytes.size()) {
+        const OriginalImage image("actor/contact scan");
+        const auto codeByte = [&](uint16_t offset) {
+            if (offset >= image.bytes().size())
                 throw std::runtime_error("actor/contact offset extends past LEZAC.EXE");
-            }
-            return exeBytes[p];
-        };
-        auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                                const std::string& label) {
-            std::vector<uint8_t> expected = parseHexByteList(hex);
-            size_t p = imageBase + offset;
-            if (p + expected.size() > exeBytes.size()) {
-                throw std::runtime_error(label + " extends past LEZAC.EXE");
-            }
-            for (size_t i = 0; i < expected.size(); ++i) {
-                if (exeBytes[p + i] != expected[i]) {
-                    throw std::runtime_error(label + " bytes changed");
-                }
-            }
+            return image.bytes()[offset];
         };
         auto rel8Target = [&](uint16_t offset) {
             int rel = static_cast<int8_t>(codeByte(static_cast<uint16_t>(offset + 1)));
             return static_cast<uint16_t>(static_cast<int>(offset) + 2 + rel);
         };
-        auto rel16Target = [&](uint16_t offset) {
-            uint16_t raw = le16(exeBytes, imageBase + offset + 1);
-            int rel = raw >= 0x8000u ? static_cast<int>(raw) - 0x10000
-                                     : static_cast<int>(raw);
-            return static_cast<uint16_t>(static_cast<int>(offset) + 3 + rel);
-        };
-        auto bytesToHex = [&](uint16_t offset, size_t length) {
-            std::ostringstream oss;
-            for (size_t i = 0; i < length; ++i) {
-                oss << std::hex << std::nouppercase
-                    << std::setw(2) << std::setfill('0')
-                    << static_cast<int>(codeByte(static_cast<uint16_t>(offset + i)));
-            }
-            return oss.str();
+        const auto bytesToHex = [&](uint16_t offset, size_t length) {
+            return lezac::diagnostics::level1::hexBytes(image.bytes().subspan(offset, length));
         };
 
-        requireBytes(kScannerEntry, "55 89", "contact scanner entry");
-        requireBytes(kScannerReturn, "c9 c2 02 00", "contact scanner return");
-        requireBytes(kActorUpdateStart, "55 89", "actor update entry");
-        requireBytes(kActorUpdateEnd, "c9 c2 04 00", "actor update return");
-        requireBytes(kGate6, "80 7e cf 06 75 07 55 e8 58 f7 e9 8a 0e",
+        image.require(kScannerEntry, "55 89", "contact scanner entry");
+        image.require(kScannerReturn, "c9 c2 02 00", "contact scanner return");
+        image.require(kActorUpdateStart, "55 89", "actor update entry");
+        image.require(kActorUpdateEnd, "c9 c2 04 00", "actor update return");
+        image.require(kGate6, "80 7e cf 06 75 07 55 e8 58 f7 e9 8a 0e",
                      "actor contact gate6 snippet");
-        requireBytes(kGate5Integration, "80 7e cf 05 75 32",
+        image.require(kGate5Integration, "80 7e cf 05 75 32",
                      "actor gate5 integration snippet");
-        requireBytes(kGate5Exit, "80 7e cf 05 75 03 e9 e1 01",
+        image.require(kGate5Exit, "80 7e cf 05 75 03 e9 e1 01",
                      "actor gate5 exit snippet");
 
         if (rel8Target(kGate6Skip) != kGate6SkipTarget ||
-            rel16Target(kScannerCallsite) != kScannerEntry ||
-            rel16Target(kGate6IntegrationJump) != kSharedIntegration ||
+            image.relativeTarget(kScannerCallsite) != kScannerEntry ||
+            image.relativeTarget(kGate6IntegrationJump) != kSharedIntegration ||
             rel8Target(kGate5IntegrationSkip) != kGate5IntegrationSkipTarget ||
-            rel16Target(kGate5IntegrationJump) != kSharedIntegration ||
+            image.relativeTarget(kGate5IntegrationJump) != kSharedIntegration ||
             rel8Target(kGate5ExitSkip) != kGate5ExitSkipTarget ||
-            rel16Target(kGate5ExitJump) != kActorUpdateEnd) {
+            image.relativeTarget(kGate5ExitJump) != kActorUpdateEnd) {
             throw std::runtime_error("actor/contact static branch target changed");
         }
 
@@ -11136,10 +10962,10 @@ public:
         std::vector<uint16_t> integrationJumps;
         for (uint16_t offset = kActorUpdateStart; offset < kActorUpdateEnd - 2; ++offset) {
             uint8_t opcode = codeByte(offset);
-            if (opcode == 0xe8 && rel16Target(offset) == kScannerEntry) {
+            if (opcode == 0xe8 && image.relativeTarget(offset) == kScannerEntry) {
                 scannerCalls.push_back(offset);
             }
-            if (opcode == 0xe9 && rel16Target(offset) == kSharedIntegration) {
+            if (opcode == 0xe9 && image.relativeTarget(offset) == kSharedIntegration) {
                 integrationJumps.push_back(offset);
             }
         }
@@ -11180,12 +11006,12 @@ public:
                   << " scanner_calls=" << scannerCallList.str()
                   << " scanner_call_context=gate6"
                   << " gate6_skip=" << hex4(rel8Target(kGate6Skip))
-                  << " gate6_call=" << hex4(rel16Target(kScannerCallsite))
-                  << " gate6_integration=" << hex4(rel16Target(kGate6IntegrationJump))
+                  << " gate6_call=" << hex4(image.relativeTarget(kScannerCallsite))
+                  << " gate6_integration=" << hex4(image.relativeTarget(kGate6IntegrationJump))
                   << " gate5_skip=" << hex4(rel8Target(kGate5IntegrationSkip))
-                  << " gate5_integration=" << hex4(rel16Target(kGate5IntegrationJump))
+                  << " gate5_integration=" << hex4(image.relativeTarget(kGate5IntegrationJump))
                   << " gate5_exit_skip=" << hex4(rel8Target(kGate5ExitSkip))
-                  << " gate5_exit=" << hex4(rel16Target(kGate5ExitJump))
+                  << " gate5_exit=" << hex4(image.relativeTarget(kGate5ExitJump))
                   << " integration_jumps=" << integrationJumpList.str()
                   << '\n';
     }

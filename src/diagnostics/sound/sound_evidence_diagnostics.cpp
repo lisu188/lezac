@@ -1,28 +1,45 @@
 #include "diagnostics/sound/sound_diagnostics.hpp"
 #include "diagnostics/evidence_fields.hpp"
 #include "diagnostics/hex.hpp"
-#include "resources/binary.hpp"
+#include "diagnostics/original_image.hpp"
 #include "resources/io.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
+#include <ranges>
 #include <sstream>
+#include <string_view>
 #include <stdexcept>
 #include <utility>
 
 namespace lezac::diagnostics {
 using namespace sound;
 using resources::SoundEffectRecord;
-using resources::readFile;
 using resources::parseHexByteList;
-using resources::le16;
+
+namespace {
+int latchCallCount(const OriginalImage& image, size_t offset, size_t length) {
+    return static_cast<int>(std::ranges::count_if(std::views::iota(offset, offset + length),
+        [&](size_t p) { return image.nearCall(p) == 0x165a; }));
+}
+
+std::optional<uint8_t> priorityWrite(const OriginalImage& image, size_t offset) {
+    constexpr uint8_t prefix[]{0xc6, 0x06, 0x9f, 0x79};
+    const auto data = image.bytes();
+    if (offset >= data.size() || data.size() - offset < 5 ||
+        !std::ranges::equal(data.subspan(offset, std::size(prefix)), prefix)) return std::nullopt;
+    return data[offset + 4];
+}
+}
 
 void SoundDiagnostics::debugStaticSoundRequests() {
     struct StaticSoundWrite {
         uint16_t offset;
         uint16_t cursor;
+        bool operator==(const StaticSoundWrite&) const = default;
     };
     struct MappedStaticSoundWrite {
         uint16_t offset;
@@ -75,77 +92,33 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         {0x789c, "cursor_0001_no_latch"},
     }};
 
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound scan");
-    }
-    size_t imageSize = exeBytes.size() - imageBase;
+    const OriginalImage image("sound scan");
+    constexpr uint8_t request[]{0xc7, 0x06, 0x74, 0x20};
     std::vector<StaticSoundWrite> writes;
-    for (size_t off = 0; off + 6 <= imageSize; ++off) {
-        size_t p = imageBase + off;
-        if (exeBytes[p] == 0xc7 && exeBytes[p + 1] == 0x06 &&
-            exeBytes[p + 2] == 0x74 && exeBytes[p + 3] == 0x20) {
-            writes.push_back({
-                static_cast<uint16_t>(off),
-                le16(exeBytes, p + 4),
-            });
-        }
+    for (const auto [off, window] : image.bytes() | std::views::slide(6) | std::views::enumerate) {
+        if (std::ranges::equal(window | std::views::take(std::ssize(request)), request))
+            writes.push_back({static_cast<uint16_t>(off), image.word(off + 4)});
     }
-    if (writes.size() != kExpectedWrites.size()) {
+    if (writes.size() != kExpectedWrites.size())
         throw std::runtime_error("static sound request write count changed");
-    }
-    for (size_t i = 0; i < writes.size(); ++i) {
-        if (writes[i].offset != kExpectedWrites[i].offset ||
-            writes[i].cursor != kExpectedWrites[i].cursor) {
-            throw std::runtime_error("static sound request table changed");
-        }
-    }
+    if (!std::ranges::equal(writes, kExpectedWrites))
+        throw std::runtime_error("static sound request table changed");
 
-    auto nearLatchCallCount = [&](uint16_t offset) {
-        int count = 0;
-        for (size_t relOff = 0; relOff < 160; ++relOff) {
-            size_t callOff = static_cast<size_t>(offset) + relOff;
-            size_t p = imageBase + callOff;
-            if (p + 3 > exeBytes.size() || exeBytes[p] != 0xe8) continue;
-            uint16_t rawRel = le16(exeBytes, p + 1);
-            int signedRel = rawRel >= 0x8000u
-                                ? static_cast<int>(rawRel) - 0x10000
-                                : static_cast<int>(rawRel);
-            uint16_t target = static_cast<uint16_t>(callOff + 3 + signedRel);
-            if (target == 0x165a) ++count;
-        }
-        return count;
+    const auto nearLatchCallCount = [&](size_t offset) { return latchCallCount(image, offset, 160); };
+    const auto nearPriorityWrite = [&](size_t offset) {
+        return std::ranges::any_of(std::views::iota(offset, offset + 160),
+            [&](size_t p) { return priorityWrite(image, p).has_value(); });
     };
-    auto nearPriorityWrite = [&](uint16_t offset) {
-        for (size_t relOff = 0; relOff < 160; ++relOff) {
-            size_t p = imageBase + static_cast<size_t>(offset) + relOff;
-            if (p + 5 > exeBytes.size()) break;
-            if (exeBytes[p] == 0xc6 && exeBytes[p + 1] == 0x06 &&
-                exeBytes[p + 2] == 0x9f && exeBytes[p + 3] == 0x79) {
-                return true;
-            }
-        }
-        return false;
-    };
-    auto priorityAt = [&](uint16_t offset) {
-        size_t p = imageBase + offset;
-        if (p + 5 > exeBytes.size() || exeBytes[p] != 0xc6 ||
-            exeBytes[p + 1] != 0x06 || exeBytes[p + 2] != 0x9f ||
-            exeBytes[p + 3] != 0x79) {
-            throw std::runtime_error("expected static priority write missing");
-        }
-        return exeBytes[p + 4];
+    const auto priorityAt = [&](size_t offset) {
+        auto value = priorityWrite(image, offset);
+        if (!value) throw std::runtime_error("expected static priority write missing");
+        return *value;
     };
 
     const auto requireRequest = [&](size_t offset, const char* bytes) {
         const auto expected = parseHexByteList(bytes);
-        if (offset + expected.size() > imageSize ||
-            !std::equal(expected.begin(), expected.end(), exeBytes.begin() + imageBase + offset))
+        if (offset > image.bytes().size() ||
+            !std::ranges::equal(image.bytes().subspan(offset) | std::views::take(std::ssize(expected)), expected))
             throw std::runtime_error("level intro or collapse sound instructions changed");
     };
     requireRequest(0x2c04, "c7 06 74 20 78 00 c6 06 9f 79 0b e8 48 ea");
@@ -166,21 +139,14 @@ void SoundDiagnostics::debugStaticSoundRequests() {
         latchRefs += calls;
         if (nearPriorityWrite(writes[i].offset)) ++priorityCandidates;
         if (sound_.isDirectSoundSweep(writes[i].cursor)) ++directSweepWrites;
-        auto mappedIt = std::find_if(
-            kMappedWrites.begin(), kMappedWrites.end(),
-            [&](const MappedStaticSoundWrite& mapped) {
-                return mapped.offset == writes[i].offset;
-            });
+        auto mappedIt = std::ranges::find(kMappedWrites, writes[i].offset, &MappedStaticSoundWrite::offset);
         if (mappedIt != kMappedWrites.end()) {
             ++mappedWrites;
             if (mappedLabels.tellp() > 0) mappedLabels << ',';
             mappedLabels << hex4(mappedIt->offset) << ':' << mappedIt->label;
         } else {
-            auto unresolvedIt = std::find_if(
-                kUnresolvedWrites.begin(), kUnresolvedWrites.end(),
-                [&](const UnresolvedStaticSoundWrite& unresolved) {
-                    return unresolved.offset == writes[i].offset;
-                });
+            auto unresolvedIt = std::ranges::find(kUnresolvedWrites, writes[i].offset,
+                                                  &UnresolvedStaticSoundWrite::offset);
             if (unresolvedIt == kUnresolvedWrites.end()) {
                 throw std::runtime_error("unclassified static sound write");
             }
@@ -323,33 +289,12 @@ void SoundDiagnostics::debugStaticSoundRequests() {
 }
 
 void SoundDiagnostics::debugStaticSoundContexts() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound context scan");
-    }
-
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " context extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " context bytes changed");
-            }
-        }
+    const OriginalImage image("sound context scan");
+    const auto requireBytes = [&](uint16_t offset, const std::string& hex, const std::string& label) {
+        image.require(offset, hex, label + " context");
     };
-    auto imageContainsAscii = [&](const std::string& needle) {
-        std::vector<uint8_t> bytes(needle.begin(), needle.end());
-        return std::search(exeBytes.begin() + static_cast<long>(imageBase),
-                           exeBytes.end(), bytes.begin(), bytes.end()) != exeBytes.end();
+    const auto imageContainsAscii = [&](std::string_view text) {
+        return std::ranges::contains_subrange(image.bytes(), text);
     };
     auto priorityString = [](uint8_t priority) {
         if (priority == 0) return std::string("deferred");
@@ -450,54 +395,11 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
          "c7 06 74 20 01 00 eb 04 ff 06 74 20"},
     }};
 
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for unresolved sound scan");
-    }
-
-    auto requireBytes = [&](uint16_t offset, const std::string& hex,
-                            const std::string& label) {
-        std::vector<uint8_t> expected = parseHexByteList(hex);
-        size_t p = imageBase + offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(label + " extends past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(label + " bytes changed");
-            }
-        }
-    };
-    auto localLatchCallCount = [&](uint16_t offset) {
-        int count = 0;
-        for (size_t relOff = 0; relOff < 24; ++relOff) {
-            size_t callOff = static_cast<size_t>(offset) + relOff;
-            size_t p = imageBase + callOff;
-            if (p + 3 > exeBytes.size() || exeBytes[p] != 0xe8) continue;
-            uint16_t rawRel = le16(exeBytes, p + 1);
-            int signedRel = rawRel >= 0x8000u
-                                ? static_cast<int>(rawRel) - 0x10000
-                                : static_cast<int>(rawRel);
-            uint16_t target = static_cast<uint16_t>(callOff + 3 + signedRel);
-            if (target == 0x165a) ++count;
-        }
-        return count;
-    };
-    auto requirePriority = [&](const UnresolvedContext& context) {
-        if (context.priority < 0) return;
-        size_t p = imageBase + context.priorityOffset;
-        if (p + 5 > exeBytes.size() || exeBytes[p] != 0xc6 ||
-            exeBytes[p + 1] != 0x06 || exeBytes[p + 2] != 0x9f ||
-            exeBytes[p + 3] != 0x79 ||
-            exeBytes[p + 4] != static_cast<uint8_t>(context.priority)) {
-            throw std::runtime_error(std::string(context.label) +
-                                     " priority bytes changed");
-        }
+    const OriginalImage image("unresolved sound scan");
+    const auto requirePriority = [&](const UnresolvedContext& context) {
+        if (context.priority >= 0 &&
+            priorityWrite(image, context.priorityOffset) != static_cast<uint8_t>(context.priority))
+            throw std::runtime_error(std::string(context.label) + " priority bytes changed");
     };
 
     int localLatch = 0;
@@ -514,11 +416,11 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
     std::ostringstream actorContactCaptureCandidates;
     for (size_t i = 0; i < kContexts.size(); ++i) {
         const UnresolvedContext& context = kContexts[i];
-        requireBytes(context.offset, context.bytes, context.label);
+        image.require(context.offset, context.bytes, context.label);
         requirePriority(context);
         ++regionCounts[context.region];
         ++captureClassCounts[context.captureClass];
-        int calls = localLatchCallCount(context.offset);
+        int calls = latchCallCount(image, context.offset, 24);
         if (calls != context.expectedLocalLatchCalls) {
             throw std::runtime_error(std::string(context.label) +
                                      " local latch call count changed");
@@ -636,30 +538,7 @@ void SoundDiagnostics::debugStaticSoundUnresolvedContexts() {
 }
 
 void SoundDiagnostics::debugSoundRuntimeCaptureQueue() {
-    std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-    if (exeBytes.size() < 0x0770 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-        throw std::runtime_error("LEZAC.EXE missing MZ header");
-    }
-    uint16_t headerParagraphs = le16(exeBytes, 0x08);
-    size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
-    if (imageBase != 0x0770) {
-        throw std::runtime_error("LEZAC.EXE image base changed for sound runtime queue");
-    }
-
-    auto requireBytes = [&](const RuntimeSoundCaptureTarget& target) {
-        std::vector<uint8_t> expected = parseHexByteList(target.bytes);
-        size_t p = imageBase + target.offset;
-        if (p + expected.size() > exeBytes.size()) {
-            throw std::runtime_error(std::string(target.scenario) +
-                                     " bytes extend past LEZAC.EXE");
-        }
-        for (size_t i = 0; i < expected.size(); ++i) {
-            if (exeBytes[p + i] != expected[i]) {
-                throw std::runtime_error(std::string(target.scenario) +
-                                         " bytes changed");
-            }
-        }
-    };
+    const OriginalImage image("sound runtime queue");
 
     std::ostringstream targets;
     std::map<std::string, int> regionCounts;
@@ -667,7 +546,10 @@ void SoundDiagnostics::debugSoundRuntimeCaptureQueue() {
     for (size_t i = 0; i < kActorContactSoundCaptureTargets.size(); ++i) {
         const RuntimeSoundCaptureTarget& target =
             kActorContactSoundCaptureTargets[i];
-        requireBytes(target);
+        const auto expected = parseHexByteList(target.bytes);
+        if (target.offset + expected.size() > image.bytes().size())
+            throw std::runtime_error(std::string(target.scenario) + " bytes extend past LEZAC.EXE");
+        image.require(target.offset, expected, target.scenario);
         ++regionCounts[target.region];
         ++routeClassCounts[target.routeClass];
         if (i != 0) targets << ',';

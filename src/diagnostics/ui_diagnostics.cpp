@@ -1,4 +1,5 @@
 #include "diagnostics/ui_diagnostics.hpp"
+#include "diagnostics/hex.hpp"
 #include "resources/io.hpp"
 #include "resources/json.hpp"
 #include "resources/binary.hpp"
@@ -13,11 +14,6 @@ using namespace resources;
 namespace {
 constexpr uint16_t kEndFlowDispatcherStart = 0x1b14;
 constexpr uint16_t kEndFlowDispatcherRet = 0x1d42;
-std::string hex4(uint16_t value) {
-    std::ostringstream oss;
-    oss << "0x" << std::hex << std::nouppercase << std::setw(4) << std::setfill('0') << value;
-    return oss.str();
-}
 }
 
 void UiDiagnostics::debugRecordUpdate(const ui::RecordStore& store, const std::string& path) {

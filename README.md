@@ -43,7 +43,9 @@ These are **implemented subsystems and tested scenarios**, not a claim that ever
 
 ## Build and run
 
-Requirements: **CMake 3.20+**, a **C++23** compiler, and **SDL3 3.2+** with its shared library and CMake configuration. Ninja is used below but is optional for the game.
+Requirements: **CMake 3.20+**, a compiler and standard library with **C++23** support (including `std::views::zip` and `std::format`), and **SDL3 3.2+** with its shared library and CMake configuration. Ninja is used below but is optional for the game.
+
+CMake selects C++26 when the toolchain advertises it, otherwise C++23. Use `-DCMAKE_CXX_STANDARD=23` to match the Linux CI baseline or `-DCMAKE_CXX_STANDARD=26` to require C++26.
 
 CMake reads the included `LEZAC.EXE` as data to extract [the bilingual information and instruction screens](docs/recovery/title_text_banks.md). The installed port does not need the DOS executable.
 

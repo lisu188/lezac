@@ -1,15 +1,12 @@
 #include "diagnostics/sound/sound_diagnostics.hpp"
+#include "diagnostics/hex.hpp"
 #include "resources/binary.hpp"
 #include "resources/io.hpp"
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <map>
-#include <regex>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -18,7 +15,6 @@ namespace lezac::diagnostics {
 using namespace sound;
 using resources::SoundEffectRecord;
 using resources::readFile;
-using resources::readTextFile;
 using resources::parseHexByteList;
 using resources::le16;
 
@@ -234,19 +230,6 @@ void SoundDiagnostics::debugSonStepFields() {
         sound_.bank().payload.size() != sound_.bank().stepCount * kSoundStepSize) {
         throw std::runtime_error("PROEFS.SON step field layout mismatch");
     }
-
-    auto hex2 = [](uint8_t value) {
-        std::ostringstream oss;
-        oss << "0x" << std::hex << std::nouppercase << std::setw(2)
-            << std::setfill('0') << static_cast<int>(value);
-        return oss.str();
-    };
-    auto hex4 = [](uint16_t value) {
-        std::ostringstream oss;
-        oss << "0x" << std::hex << std::nouppercase << std::setw(4)
-            << std::setfill('0') << value;
-        return oss.str();
-    };
 
     struct StepFields {
         uint16_t periodWord = 0;

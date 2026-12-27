@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
+import subprocess
 
 from source_guardrails import diagnostic_text
-import re
 
 
 EXPECTED_FIELDS = [
@@ -114,6 +115,7 @@ def main() -> int:
         type=Path,
         default=default_repo_root(),
     )
+    parser.add_argument("--exe", type=Path, help="verify the compiled report in addition to the source layout")
     args = parser.parse_args()
     root = args.repo_root.resolve()
 
@@ -146,9 +148,21 @@ def main() -> int:
     for index, fields in enumerate(writer_loops):
         require_equal(fields, EXPECTED_FIELDS, f"capture writer loop {index}")
     require_candidate_freeze_old_byte_fields(capture)
-    for field in EXPECTED_FIELDS:
-        if f" lane_result_{field}=" not in main_cpp:
-            raise RuntimeError(f"C++ success output missing lane_result_{field}")
+    for marker in (
+        'LaneScratch result("lane_result", kLaneResultFieldNames)',
+        'result.report(" lane_result_scratch_present=")',
+        "for (auto [field, value] : std::views::zip(fields, values))",
+        "<< name << '_' << field << '=' << hex4(value)",
+    ):
+        if marker not in main_cpp:
+            raise RuntimeError(f"C++ lane-result writer missing {marker}")
+    if args.exe:
+        fixture = root / "tests/fixtures/dosbox/explosion_playback_oracle_lane_result_scratch_synthetic.txt"
+        report = subprocess.check_output(
+            [args.exe.resolve(), "--debug-explosion-playback-oracle", fixture], text=True, timeout=15
+        )
+        fields = re.findall(r" lane_result_([a-z_]+)=", report)
+        require_equal(fields, ["scratch_present", "kind", "cs_offset", *EXPECTED_FIELDS], "C++ output")
 
     print(
         "lane_result_layout=ok "

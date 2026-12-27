@@ -23,7 +23,9 @@ def source_contract(source):
         raise ValueError('history input routing differs')
     if diagnostic.index(ingest) > diagnostic.index(compact('if (fractureStorage && !collapseLaneHistory) take(fractureStateBytes);')):
         raise ValueError('history input not consumed before expected bytes')
-    cli = compact('if (argc > 3 && std::string(argv[1]) == "--debug-original-damage-lane-history") {'
+    if compact(source).count(compact('const std::string_view command = argv[1];')) != 1:
+        raise ValueError('CLI command input differs')
+    cli = compact('if (argc > 3 && command == "--debug-original-damage-lane-history") {'
         'app.debugOriginalDebrisUpdate(argv[2], argv[3], true, false, false, true, true, true); return 0; }')
     if compact(source).count(cli) != 1 or source.count('"--debug-original-damage-lane-history"') != 1:
         raise ValueError('history CLI routing differs')

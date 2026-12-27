@@ -22,10 +22,8 @@ public:
     void debugStaticSoundContexts();
     void debugStaticSoundUnresolvedContexts();
     void debugSoundRuntimeCaptureQueue();
-    int debugSoundCallsiteOracle(const std::string& path, bool expectError);
     void debugSoundHookEvidence(const std::string& fixturePath);
 private:
-    static std::string hex4(uint16_t value);
     sound::SoundEngine& sound_;
 };
 

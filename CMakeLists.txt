@@ -2,7 +2,16 @@ cmake_minimum_required(VERSION 3.20)
 
 project(lezac_cpp LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 23)
+# Prefer the newest mode the toolchain advertises, retaining the GCC 13 CI baseline.
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+    if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+        set(CMAKE_CXX_STANDARD 26)
+    else()
+        set(CMAKE_CXX_STANDARD 23)
+    endif()
+elseif(CMAKE_CXX_STANDARD LESS 23)
+    message(FATAL_ERROR "LEZAC requires C++23 or newer")
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -33,7 +42,10 @@ add_library(lezac_resources STATIC
 target_include_directories(lezac_resources PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(lezac_resources PUBLIC lezac_core)
 
-add_library(lezac_resource_diagnostics STATIC src/diagnostics/level_words.cpp)
+add_library(lezac_resource_diagnostics STATIC
+    src/diagnostics/level_words.cpp
+    src/diagnostics/runtime_oracles.cpp
+)
 target_link_libraries(lezac_resource_diagnostics PUBLIC lezac_resources)
 
 add_library(lezac_sound STATIC
@@ -3914,7 +3926,7 @@ if(BUILD_TESTING)
         add_test(NAME explosion_lane_result_layout_expectations
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_explosion_lane_result_layout.py
-                    ${CMAKE_CURRENT_SOURCE_DIR})
+                    ${CMAKE_CURRENT_SOURCE_DIR} --exe $<TARGET_FILE:lezac_cpp>)
         set_tests_properties(explosion_lane_result_layout_expectations PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
             PASS_REGULAR_EXPRESSION

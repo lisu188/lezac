@@ -1,5 +1,7 @@
 #pragma once
 
+#include "diagnostics/fixture_reader.hpp"
+
 #include <array>
 #include <cstdint>
 #include <fstream>
@@ -32,15 +34,7 @@ inline SurvivorViewportFixture readSurvivorViewportFixture(const std::string& pa
         if (!valid) throw std::runtime_error(reason);
     };
     require(input.good(), "Survivor viewport fixture missing");
-    const auto number = [&](unsigned size) {
-        uint32_t value = 0;
-        for (unsigned index = 0; index < size; ++index) {
-            const int byte = input.get();
-            require(byte >= 0, "Survivor viewport fixture truncated");
-            value |= static_cast<uint32_t>(byte) << (index * 8);
-        }
-        return value;
-    };
+    const FixtureReader reader{input, "Survivor viewport fixture truncated"};
     const auto take = [&](size_t size) {
         std::vector<uint8_t> bytes(size);
         input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size));
@@ -48,7 +42,8 @@ inline SurvivorViewportFixture readSurvivorViewportFixture(const std::string& pa
         return bytes;
     };
     require(take(8) == std::vector<uint8_t>({'L','Z','S','U','R','V','0','1'}), "Survivor viewport version differs");
-    require(number(4) == 8 && number(4) == 10 && number(2) == 60 && number(2) == 33,
+    require(reader.get<uint32_t>() == 8 && reader.get<uint32_t>() == 10 &&
+            reader.get<uint16_t>() == 60 && reader.get<uint16_t>() == 33,
             "Survivor viewport domain differs");
     SurvivorViewportFixture result;
     result.map = take(1980);
@@ -56,21 +51,15 @@ inline SurvivorViewportFixture readSurvivorViewportFixture(const std::string& pa
     result.descriptors = take(368);
     for (size_t index = 0; index < result.profiles.size(); ++index) {
         auto& profile = result.profiles[index];
-        profile.lost = static_cast<uint8_t>(number(1));
-        profile.reserve = static_cast<uint8_t>(number(1));
-        profile.target = static_cast<uint16_t>(number(2));
+        reader.fields(profile.lost, profile.reserve, profile.target);
         require(static_cast<size_t>(profile.lost) == (index < 6 ? index / 3 + 1 : index - 5) &&
                 profile.reserve == (index < 6 ? 0 : 1) &&
                 profile.target == (index < 6 ? std::array<uint16_t, 3>{{168, 240, 320}}[index % 3] : 168),
                 "Survivor viewport profile differs");
         for (size_t phase = 0; phase < profile.stages.size(); ++phase) {
             auto& stage = profile.stages[phase];
-            require(number(1) == phase, "Survivor viewport phase differs");
-            stage.remaining = static_cast<uint8_t>(number(1));
-            for (auto& value : stage.states) value = static_cast<uint8_t>(number(1));
-            for (auto& value : stage.reserves) value = static_cast<uint8_t>(number(1));
-            for (auto& value : stage.geometry) value = static_cast<uint16_t>(number(2));
-            for (auto& value : stage.visuals) value = static_cast<uint8_t>(number(1));
+            require(reader.get<uint8_t>() == phase, "Survivor viewport phase differs");
+            reader.fields(stage.remaining, stage.states, stage.reserves, stage.geometry, stage.visuals);
             require(stage.remaining == (profile.reserve == 0 && phase >= 2 ? 1 : 2),
                     "Survivor viewport remaining-player count differs");
             stage.pixels = take(64000);

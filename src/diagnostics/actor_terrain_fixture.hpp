@@ -11,7 +11,8 @@
 namespace lezac::diagnostics {
 
 constexpr uint8_t terrainEdgeMask(gameplay::ActorEdges edges) {
-    return static_cast<uint8_t>(edges.top | (edges.bottom << 1) | (edges.left << 2) | (edges.right << 3));
+    return static_cast<uint8_t>((edges.top ? 1 : 0) | (edges.bottom ? 2 : 0) |
+                                (edges.left ? 4 : 0) | (edges.right ? 8 : 0));
 }
 
 // Original 1000:655B..7517, width 60, behavior 4. The captured cursor

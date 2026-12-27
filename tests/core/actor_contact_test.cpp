@@ -370,6 +370,49 @@ void replay(const char* path,const char* root,bool oneGrant) {
         << " one_grant=" << oneGrant
         << " later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0\n";
 }
+// 1000:5EF4 calls 3A56 with the last flame cell in the box. In the two
+// natural overlaps all matches have equal mass, so swap the winning mass
+// and optionally append a different cell to distinguish both search errors.
+template<size_t N>
+void checkMixedBossHit(int x, const std::array<uint16_t, N>& cells, int samples) {
+    using lezac::gameplay::detail::BossFlameContact;
+    lezac::gameplay::ActiveMonster head;
+    head.x = x;
+    head.y = 310;
+    head.bossBoxW = 5;
+    head.bossBoxH = 4;
+    const auto scan = BossFlameContact::scan(head, 140, [&](uint16_t cell) {
+        return std::ranges::find(cells, cell) == cells.end() ? 0 : 117;
+    });
+    require(scan.active() && scan.lastCell == cells.back() && scan.amount == samples,
+            "Boss sampled a different flame box");
+
+    Memory data;
+    for (unsigned i = 0; i < N; ++i) data.store(0x209e + 11 * i, cells[i]);
+    data.store(0x209e + 11 * N, static_cast<uint16_t>(cells.back() - 2));
+    for (const auto count : {N, N + 1}) {
+        const auto owner = scan.owner(static_cast<uint16_t>(count), 105,
+                                      [&](uint16_t at) { return data.bytes[at]; });
+        require(owner == N, "Boss did not select the last matching flame");
+        for (const bool doubled : {false, true}) {
+            std::fill_n(data.bytes.begin() + 0x78d6, N + 1, doubled ? uint8_t{1} : uint8_t{9});
+            data.bytes[0x78d5 + N] = doubled ? uint8_t{9} : uint8_t{1};
+            const int damage = doubled ? samples * 2 : samples;
+            for (int delta : {-1, 0, 1}) {
+                for (int reserve : {0, 1}) {
+                    head.bossHpByte = static_cast<uint8_t>(damage + delta);
+                    head.bossLives = static_cast<uint8_t>(reserve);
+                    auto hit = scan;
+                    hit.apply(head, data.bytes[0x78d5 + owner]);
+                    require(hit.amount == damage && head.bossHpByte == static_cast<uint8_t>(delta) &&
+                            head.bossLives == static_cast<uint8_t>(delta < 0 ? reserve - 1 : reserve),
+                            "Boss flame mass, low byte or strict borrow differs");
+                }
+            }
+        }
+    }
+}
+
 void unit() {
     using lezac::gameplay::ActorTargetDelta;
     using lezac::gameplay::detail::BossHeadContact;
@@ -382,6 +425,12 @@ void unit() {
     const BossHeadContact ceiling{0, true, false, false, false};
     ceiling.finish(head);
     require(head.vy8 == 16384, "Boss ceiling tested before gravity wrapped");
+    // Level 7 ticks 22264 and 22472, in physical flame order.
+    checkMixedBossHit(358, std::to_array<uint16_t>({
+        5788, 5788, 5647, 5647, 5647, 5786, 5786, 5786, 5927, 5927, 5927, 5788}), 2);
+    checkMixedBossHit(796, std::to_array<uint16_t>({
+        5841, 5841, 5701, 5700, 5700, 5700, 5699, 5839, 5839, 5839,
+        5979, 5980, 5980, 5980, 5981, 5841, 5841}), 4);
     const lezac::gameplay::detail::BossFlameContact hit{uint16_t{648}, 1};
     for (unsigned index = 0; index < 4; ++index) {
         const auto address = static_cast<uint16_t>(0x2093 - 11 * index);

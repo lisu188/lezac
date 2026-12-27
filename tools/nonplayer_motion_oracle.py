@@ -11,6 +11,7 @@ from unicorn.unicorn_py3.unicorn import uclib
 from unicorn.x86_const import UC_X86_INS_IN, UC_X86_INS_OUT
 
 import check_actor_motion_fixture as parent
+import frozen_projection
 from frame_camera_oracle import EXE_SHA, LIB_SHA, REGS, sha
 
 DATA=0x1aa20
@@ -110,8 +111,12 @@ def generate(root,out):
         return sha(library.read_bytes())==LIB_SHA and any(line.endswith(str(library))
             for line in Path('/proc/self/maps').read_text().splitlines())
     require(mapped(),'Actual prefix library mapping differs')
-    names=tuple(dict.fromkeys((*parent.INPUTS[1:],'tools/check_actor_motion_fixture.py','tools/nonplayer_motion_oracle.py')))
+    names=tuple(dict.fromkeys((*parent.INPUTS[1:],'tools/check_actor_motion_fixture.py',
+        'tools/frozen_projection.py','tools/nonplayer_motion_oracle.py')))
     sources={name:sha((root/name).read_bytes()) for name in names}
+    for reader in (parent,frozen_projection):
+        require(sha(Path(reader.__file__).read_bytes())==sources['tools/'+reader.__name__+'.py'],
+            'Prefix reader source differs: '+reader.__name__)
     require((root/'tools/nonplayer_motion_oracle.py').read_bytes()==Path(__file__).read_bytes(),'Prefix producer source differs')
     raw=parent.read_fixture(root,root/'tests/fixtures/actor_motion')
     exe=(root/'LEZAC.EXE').read_bytes();require(sha(exe)==EXE_SHA,'Canonical prefix executable differs')

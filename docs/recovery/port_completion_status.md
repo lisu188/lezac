@@ -940,6 +940,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   also checks spawn order, 9,567 flyer steps and 3,768 walker steps on
   the same 3,500 frames used for physical storage. These include the
   gate segment above and overlap the eastern fork. They are not additive.
+  The [timed actor pass](natural_level5_storage.md#timers-and-slot-reuse)
+  predicts 1,169 bomb, corpse and reward steps, 3,933 behavior-5 visits
+  and the inactive slots after each update. This narrows contact and
+  animation evidence on that route, not every behavior or inventory.
 
 ## Guardrails
 

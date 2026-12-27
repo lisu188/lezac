@@ -30,8 +30,8 @@ public:
     }
     void setPlayerHealth(size_t index, uint8_t value) { storage_.player(index)[36] = value; }
     void setPlayerIdle(size_t index, uint8_t value) { storage_.player(index)[2] = value; }
-    void setPlayerDropTicks(size_t index, uint16_t value) { playerWord(storage_.player(index), 14, value); }
-    void setPlayerCountdown(size_t index, uint16_t value) { playerWord(storage_.player(index), 16, value); }
+    void setPlayerDropTicks(size_t index, uint16_t value) { storeWord<14>(storage_.player(index), value); }
+    void setPlayerCountdown(size_t index, uint16_t value) { storeWord<16>(storage_.player(index), value); }
     void setPlayerBehavior(size_t index, uint8_t value) { storage_.player(index)[21] = value; }
     void setPlayerAnimation(size_t index, const ActorAnimation& animation, bool backup = false) {
         auto& raw = storage_.player(index);
@@ -39,10 +39,7 @@ public:
         std::copy(bytes.begin(), bytes.end(), raw.begin() + (backup ? 29 : 22));
     }
     void writePlayerMotion(size_t index, const Player& player) {
-        auto& raw = storage_.player(index);
-        playerWord(raw, 10, player.fracX); playerWord(raw, 12, player.fracY);
-        playerWord(raw, 6, static_cast<uint16_t>(player.vx8));
-        playerWord(raw, 8, static_cast<uint16_t>(player.vy8));
+        storeMotion(storage_.player(index), player.vx8, player.vy8, player.fracX, player.fracY);
     }
     void setSharedResult(uint16_t value) { storage_.setSharedResult(value); }
     void setPlayer2Health(uint8_t value) { setPlayerHealth(1, value); }
@@ -59,16 +56,14 @@ public:
     const ActorStorage::Visual& visual(uint64_t order) const { return state().visuals[actor(order)[1]]; }
 
     void setPlayerPosition(size_t index, uint16_t x, uint16_t y) {
-        auto& row = playerVisual(index);
-        playerWord(row, 0, x); playerWord(row, 2, y);
+        storePosition(playerVisual(index), x, y);
     }
 
-    void setPlayerY(size_t index, uint16_t y) { playerWord(playerVisual(index), 2, y); }
-    void hidePlayer(size_t index) { playerWord(playerVisual(index), 0, 10000); }
+    void setPlayerY(size_t index, uint16_t y) { storeWord<2>(playerVisual(index), y); }
+    void hidePlayer(size_t index) { storeWord<0>(playerVisual(index), 10000); }
 
     void setPlayerSpriteOffset(size_t index, const Descriptor& descriptor) {
-        auto& row = playerVisual(index);
-        row[6] = descriptor[2]; row[7] = descriptor[3];
+        storePixelOffset(playerVisual(index), descriptor);
     }
 
     void setPlayerDescriptor(size_t index, const Descriptor& descriptor) {
@@ -166,13 +161,11 @@ public:
         return monster;
     }
 
-    void writeLinkMotion(size_t index,uint8_t phase,int16_t x,int16_t y) {
-        auto& link=storage_.link(index);
-        link[6]=phase;
-        const auto word=[](auto& bytes,size_t at,uint16_t value) {
-            bytes[at]=static_cast<uint8_t>(value);bytes[at+1]=static_cast<uint8_t>(value>>8);
-        };
-        word(link,11,static_cast<uint16_t>(x));word(link,13,static_cast<uint16_t>(y));
+    void writeLinkMotion(size_t index, uint8_t phase, int16_t x, int16_t y) {
+        auto& link = storage_.link(index);
+        link[6] = phase;
+        storeWord<11>(link, static_cast<uint16_t>(x));
+        storeWord<13>(link, static_cast<uint16_t>(y));
     }
 
     bool retire(uint64_t order) {
@@ -217,13 +210,8 @@ public:
     void writeBombMotion(uint64_t order, const Bomb& bomb) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        const auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
-        word(row, 0, static_cast<uint16_t>(bomb.pixelX)); word(row, 2, static_cast<uint16_t>(bomb.pixelY));
-        word(raw, 10, bomb.fracX); word(raw, 12, bomb.fracY);
-        word(raw, 6, static_cast<uint16_t>(bomb.vx8)); word(raw, 8, static_cast<uint16_t>(bomb.vy8));
+        storePosition(row, bomb.pixelX, bomb.pixelY);
+        storeMotion(raw, bomb.vx8, bomb.vy8, bomb.fracX, bomb.fracY);
     }
 
     void enterBombFade(uint64_t order, const TransientActor& fade, const Descriptor& descriptor) {
@@ -246,11 +234,9 @@ public:
         auto& raw = storage_.actor(require(order));
         raw[3] = monster.animationSetLeft;
         raw[4] = monster.animationSetRight;
-        const std::array<uint16_t, 3> parameters{monster.ai0, monster.ai1, monster.ai2};
-        for (size_t index = 0; index < parameters.size(); ++index) {
-            raw[14 + index * 2] = static_cast<uint8_t>(parameters[index]);
-            raw[15 + index * 2] = static_cast<uint8_t>(parameters[index] >> 8);
-        }
+        storeWord<14>(raw, monster.ai0);
+        storeWord<16>(raw, monster.ai1);
+        storeWord<18>(raw, monster.ai2);
         setActiveAnimation(order, monsterAnimation(monster));
         // 1000:7B43..7C36 leaves opaque byte5 and animation backup29..35 intact.
         raw[36] = static_cast<uint8_t>(monster.hp - 1);
@@ -260,24 +246,14 @@ public:
     void writeMonsterAnimation(uint64_t order, const ActiveMonster& monster, bool advanced,
                                const Descriptor& descriptor) {
         setActiveAnimation(order, monsterAnimation(monster));
-        if (advanced) {
-            auto& row = storage_.visual(actor(order)[1]);
-            row[6] = descriptor[2]; row[7] = descriptor[3];
-        }
+        if (advanced) storePixelOffset(storage_.visual(actor(order)[1]), descriptor);
     }
 
     void writeMonsterMotion(uint64_t order, const ActiveMonster& monster) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        const auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
-        word(raw, 6, static_cast<uint16_t>(monster.vx8));
-        word(raw, 8, static_cast<uint16_t>(monster.vy8));
-        word(raw, 10, monster.fracX); word(raw, 12, monster.fracY);
-        word(row, 0, static_cast<uint16_t>(monster.x));
-        word(row, 2, static_cast<uint16_t>(monster.y + monster.hotspotY));
+        storeMotion(raw, monster.vx8, monster.vy8, monster.fracX, monster.fracY);
+        storePosition(row, monster.x, monster.y + monster.hotspotY);
     }
 
     void applyMonsterImpact(uint64_t order, const Descriptor& descriptor) {
@@ -321,22 +297,14 @@ public:
                      bool animationAdvanced, const Descriptor& descriptor) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
         raw[0] = corpse.kind;
         raw[2] = timer;
-        word(raw, 6, static_cast<uint16_t>(corpse.vx8));
-        word(raw, 8, static_cast<uint16_t>(corpse.vy8));
-        word(raw, 10, corpse.fracX);
-        word(raw, 12, corpse.fracY);
+        storeMotion(raw, corpse.vx8, corpse.vy8, corpse.fracX, corpse.fracY);
         raw[20] = static_cast<uint8_t>(corpse.hotspotY);
         raw[21] = corpse.behavior;
         setActiveAnimation(order, monsterAnimation(corpse));
-        word(row, 0, static_cast<uint16_t>(corpse.x));
-        word(row, 2, static_cast<uint16_t>(corpse.y + corpse.hotspotY));
-        if (animationAdvanced) { row[6] = descriptor[2]; row[7] = descriptor[3]; }
+        storePosition(row, corpse.x, corpse.y + corpse.hotspotY);
+        if (animationAdvanced) storePixelOffset(row, descriptor);
     }
 
     void convertCorpse(uint64_t order, const CorpseRewardConversion& conversion, const Descriptor& descriptor) {
@@ -346,9 +314,7 @@ public:
         if (const auto* reward = std::get_if<BonusDrop>(&conversion)) {
             raw[0] = static_cast<uint8_t>(reward->type) + 0x13;
             raw[2] = reward->timer;
-            const uint16_t vy = static_cast<uint16_t>(reward->vy8);
-            raw[8] = static_cast<uint8_t>(vy);
-            raw[9] = static_cast<uint8_t>(vy >> 8);
+            storeWord<8>(raw, static_cast<uint16_t>(reward->vy8));
             raw[27] = 0;
         } else {
             const auto& fade = std::get<TransientActor>(conversion);
@@ -364,67 +330,42 @@ public:
                      const Descriptor& descriptor) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
         raw[0] = static_cast<uint8_t>(static_cast<uint8_t>(drop.type) + 0x13);
         raw[2] = drop.timer;
-        word(raw, 6, static_cast<uint16_t>(drop.vx8));
-        word(raw, 8, static_cast<uint16_t>(drop.vy8));
-        word(raw, 10, drop.fracX);
-        word(raw, 12, drop.fracY);
+        storeMotion(raw, drop.vx8, drop.vy8, drop.fracX, drop.fracY);
         raw[20] = drop.hotspotY;
         raw[21] = 2;
         setActiveAnimation(order, drop.animation);
-        word(row, 0, static_cast<uint16_t>(static_cast<int16_t>(drop.x)));
-        word(row, 2, static_cast<uint16_t>(static_cast<int16_t>(drop.y)));
-        if (animationAdvanced) { row[6] = descriptor[2]; row[7] = descriptor[3]; }
+        storePosition(row, static_cast<int16_t>(drop.x), static_cast<int16_t>(drop.y));
+        if (animationAdvanced) storePixelOffset(row, descriptor);
     }
 
     void writeTransient(uint64_t order, const TransientActor& actor, bool animationAdvanced,
                         const Descriptor& descriptor) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
         raw[0] = actor.kind;
         raw[2] = actor.timer;
-        word(raw, 6, static_cast<uint16_t>(actor.vx8));
-        word(raw, 8, static_cast<uint16_t>(actor.vy8));
-        word(raw, 10, actor.fracX);
-        word(raw, 12, actor.fracY);
+        storeMotion(raw, actor.vx8, actor.vy8, actor.fracX, actor.fracY);
         raw[20] = actor.hotspotY;
         raw[21] = 5;
         const auto animation = actor.animation.packed();
         std::copy(animation.begin(), animation.end(), raw.begin() + 22);
-        word(row, 0, static_cast<uint16_t>(actor.x));
-        word(row, 2, static_cast<uint16_t>(actor.y));
-        // 1000:6156 changes the pixel-offset word, retaining width/height.
-        if (animationAdvanced) { row[6] = descriptor[2]; row[7] = descriptor[3]; }
+        storePosition(row, actor.x, actor.y);
+        if (animationAdvanced) storePixelOffset(row, descriptor);
     }
 
     void writeMarker(uint64_t order, const LaunchPadMarker& marker, bool animationAdvanced,
                      const Descriptor& descriptor) {
         auto& raw = storage_.actor(require(order));
         auto& row = storage_.visual(raw[1]);
-        auto word = [](auto& bytes, size_t offset, uint16_t value) {
-            bytes[offset] = static_cast<uint8_t>(value);
-            bytes[offset + 1] = static_cast<uint8_t>(value >> 8);
-        };
         raw[0] = marker.kind;
         raw[2] = marker.timer;
-        word(raw, 6, static_cast<uint16_t>(marker.velocityX8));
-        word(raw, 8, static_cast<uint16_t>(marker.velocityY8));
-        word(raw, 10, marker.fracX);
-        word(raw, 12, marker.fracY);
+        storeMotion(raw, marker.velocityX8, marker.velocityY8, marker.fracX, marker.fracY);
         raw[21] = marker.mode;
         setActiveAnimation(order, marker.animation);
-        word(row, 0, static_cast<uint16_t>(marker.x));
-        word(row, 2, static_cast<uint16_t>(marker.y));
-        if (animationAdvanced) { row[6] = descriptor[2]; row[7] = descriptor[3]; }
+        storePosition(row, marker.x, marker.y);
+        if (animationAdvanced) storePixelOffset(row, descriptor);
     }
 
     void beginLevelIntro() {
@@ -456,10 +397,31 @@ public:
     }
 
 private:
-    template<size_t Size>
-    static void playerWord(std::array<uint8_t, Size>& row, size_t offset, uint16_t value) {
-        row[offset] = static_cast<uint8_t>(value);
-        row[offset + 1] = static_cast<uint8_t>(value >> 8);
+    template<size_t Offset, size_t Size>
+    static constexpr void storeWord(std::array<uint8_t, Size>& bytes, uint16_t value) noexcept {
+        static_assert(Offset < Size && Size - Offset >= 2);
+        bytes[Offset] = static_cast<uint8_t>(value);
+        bytes[Offset + 1] = static_cast<uint8_t>(value >> 8);
+    }
+
+    static constexpr void storeMotion(ActorStorage::Actor& raw, int16_t vx, int16_t vy,
+                                      uint8_t fracX, uint8_t fracY) noexcept {
+        storeWord<6>(raw, static_cast<uint16_t>(vx));
+        storeWord<8>(raw, static_cast<uint16_t>(vy));
+        // The carries are bytes, but both high bytes are cleared on writeback.
+        storeWord<10>(raw, fracX);
+        storeWord<12>(raw, fracY);
+    }
+
+    static constexpr void storePosition(ActorStorage::Visual& row, int x, int y) noexcept {
+        storeWord<0>(row, static_cast<uint16_t>(x));
+        storeWord<2>(row, static_cast<uint16_t>(y));
+    }
+
+    // 1000:6156 advances the pixel offset without installing new dimensions.
+    static constexpr void storePixelOffset(ActorStorage::Visual& row, const Descriptor& descriptor) noexcept {
+        row[6] = descriptor[2];
+        row[7] = descriptor[3];
     }
 
     ActorStorage::Visual& playerVisual(size_t index) {

@@ -90,7 +90,7 @@ def audit(path):
             hashes['rgb'].update(pixels)
             images.update(hashlib.sha256(pixels).digest())
         raw = backing.original_backing(ds)
-        motion.observe(tick, phase, raw, planes[:11520], struct.unpack_from('<I', ds, 0x1afe)[0],
+        motion.observe(tick, phase, raw, planes, struct.unpack_from('<I', ds, 0x1afe)[0],
                        backing.original_sources(ds))
         hashes['actors'].update(raw)
         hashes['typed'].update(bytes.fromhex(backing.original_pair(ds)[1]))

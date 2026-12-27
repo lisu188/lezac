@@ -948,6 +948,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   account for 23,942 live steps and 538 subsequent corpse visits on
   these same frames, including three fatal spawns. The last corpse
   has not expired by the exit.
+  The [enemy pickup check](natural_level6_storage.md#enemy-pickups)
+  predicts both map planes after the actor pass on those 4,889 frames.
+  DOS confirms ten consumed cells at the end of their respective updates,
+  not the intermediate checkpoint or a first-cell collapse seed.
   The [timed actor pass](natural_level5_storage.md#timers-and-slot-reuse)
   predicts 1,169 bomb, corpse and reward steps, 3,933 behavior-5 visits
   and the inactive slots after each update. This narrows contact and

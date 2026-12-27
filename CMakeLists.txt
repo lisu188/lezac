@@ -547,7 +547,7 @@ if(BUILD_TESTING)
     set_tests_properties(pattern_fill_unit PROPERTIES
         TIMEOUT 180 ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "^pattern_fill=ok patterns=6400 compared_pixels=409600000 budgets=9 original_cursor_cases=3 semantic_stages=3 invalid_inputs=6 timing_claim=0")
-    add_executable(lezac_canvas_palette_test tests/rendering/canvas_palette_test.cpp)
+    add_executable(lezac_canvas_palette_test tests/rendering/canvas_palette_test.cpp src/diagnostics/frame_inspector.cpp)
     target_link_libraries(lezac_canvas_palette_test PRIVATE lezac_rendering)
     add_test(NAME canvas_palette_unit COMMAND lezac_canvas_palette_test)
     set_tests_properties(canvas_palette_unit PROPERTIES

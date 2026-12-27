@@ -13,6 +13,12 @@ void SdlAudioOutput::StreamDeleter::operator()(SDL_AudioStream* stream) const no
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 }
 
+void SdlAudioOutput::disableStream() noexcept {
+    stream_.reset();
+    clockedPrimed_ = false;
+    SDL_ClearError();
+}
+
 void SdlAudioOutput::close() noexcept {
     stream_.reset();
     clockedPrimed_ = false;
@@ -34,8 +40,7 @@ void SdlAudioOutput::open() {
         return;
     }
     if (!SDL_ResumeAudioStreamDevice(stream_.get())) {
-        stream_.reset();
-        SDL_ClearError();
+        disableStream();
     }
 }
 
@@ -47,15 +52,19 @@ void SdlAudioOutput::playSamples(const std::vector<int16_t>& samples) {
 void SdlAudioOutput::queueAudio(const void* data, size_t bytes) {
     if (bytes > std::numeric_limits<int>::max() ||
         !SDL_PutAudioStreamData(stream_.get(), data, static_cast<int>(bytes))) {
-        stream_.reset();
-        SDL_ClearError();
+        disableStream();
     }
 }
 
-Uint32 SdlAudioOutput::queuedBytes() const {
+Uint32 SdlAudioOutput::queuedBytes() {
     if (!stream_) return 0;
     const int queued = SDL_GetAudioStreamQueued(stream_.get());
-    return static_cast<Uint32>(std::max(queued, 0));
+    if (queued < 0) {
+        // SDL3 reports a failed query as -1, not an empty queue.
+        disableStream();
+        return 0;
+    }
+    return static_cast<Uint32>(queued);
 }
 
 void SdlAudioOutput::playClockedSamples(const std::vector<int16_t>& samples) {
@@ -66,7 +75,9 @@ void SdlAudioOutput::playClockedSamples(const std::vector<int16_t>& samples) {
     const size_t count = std::min(samples.size(), maximumSamples);
     const Uint32 bytes = static_cast<Uint32>(count * sizeof(int16_t));
     const Uint32 queued = queuedBytes();
-    if (queued + bytes > maximumBytes) {
+    if (!enabled()) return;
+    const Uint32 leadBytes = clockedPrimed_ ? 0 : leadSamples * sizeof(int16_t);
+    if (queued > maximumBytes - bytes - leadBytes) {
         discardClockedSamples();
         if (!enabled()) return;
     }
@@ -83,8 +94,7 @@ void SdlAudioOutput::playClockedSamples(const std::vector<int16_t>& samples) {
 void SdlAudioOutput::discardClockedSamples() {
     droppedClockedBytes_ += queuedBytes();
     if (stream_ && !SDL_ClearAudioStream(stream_.get())) {
-        stream_.reset();
-        SDL_ClearError();
+        disableStream();
     }
     clockedPrimed_ = false;
 }

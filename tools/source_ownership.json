@@ -233,6 +233,7 @@
         "src/diagnostics/actor_storage_trace.hpp",
         "src/diagnostics/damage_storage_trace.hpp",
         "src/diagnostics/fracture_storage_trace.hpp",
+        "src/diagnostics/evidence_fields.hpp",
         "src/diagnostics/fixture_reader.hpp",
         "src/diagnostics/hex.hpp",
         "src/diagnostics/runtime_oracles.cpp",

@@ -1,4 +1,5 @@
 #include "diagnostics/sound/sound_diagnostics.hpp"
+#include "diagnostics/evidence_fields.hpp"
 #include "diagnostics/hex.hpp"
 #include "resources/binary.hpp"
 #include "resources/io.hpp"
@@ -730,38 +731,21 @@ void SoundDiagnostics::debugSoundRuntimeCaptureQueue() {
 }
 
 void SoundDiagnostics::debugSoundHookEvidence(const std::string& fixturePath) {
-    std::ifstream in(fixturePath);
-    if (!in) throw std::runtime_error("cannot open " + fixturePath);
-    std::map<std::string, std::string> kv;
     std::map<std::string, std::pair<uint16_t, int>> hooks;
-    std::string line;
-    while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || line[0] == '#') continue;
-        if (line.rfind("hook ", 0) == 0) {
-            std::istringstream hs(line.substr(5));
-            std::string name, curTok, priTok;
-            hs >> name >> curTok >> priTok;
-            if (curTok.rfind("cursor=", 0) != 0 ||
-                priTok.rfind("priority=", 0) != 0) {
-                throw std::runtime_error("malformed hook row: " + line);
-            }
-            hooks[name] = {static_cast<uint16_t>(
-                               std::stoul(curTok.substr(7), nullptr, 16)),
-                           std::stoi(priTok.substr(9))};
-            continue;
+    const EvidenceFields req(fixturePath, [&](const std::string& line) {
+        if (!line.starts_with("hook ")) return false;
+        std::istringstream hs(line.substr(5));
+        std::string name, curTok, priTok;
+        hs >> name >> curTok >> priTok;
+        if (!curTok.starts_with("cursor=") ||
+            !priTok.starts_with("priority=")) {
+            throw std::runtime_error("malformed hook row: " + line);
         }
-        auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        kv[line.substr(0, eq)] = line.substr(eq + 1);
-    }
-    auto req = [&](const char* key) -> std::string {
-        auto it = kv.find(key);
-        if (it == kv.end()) {
-            throw std::runtime_error(std::string("missing key ") + key);
-        }
-        return it->second;
-    };
+        hooks[name] = {static_cast<uint16_t>(
+                           std::stoul(curTok.substr(7), nullptr, 16)),
+                       std::stoi(priTok.substr(9))};
+        return true;
+    });
     if (req("sound_callsite_original") != "level1" ||
         req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
         req("accepted_cursor_offset") != "0x78c0" ||

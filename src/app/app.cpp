@@ -1,6 +1,7 @@
 #include "gameplay/game_session.hpp"
 #include "diagnostics/gameplay/gameplay_replay.hpp"
 #include "diagnostics/frame_inspector.hpp"
+#include "diagnostics/evidence_fields.hpp"
 #include "diagnostics/hex.hpp"
 #include "diagnostics/runtime_oracles.hpp"
 #include "diagnostics/level_words.hpp"
@@ -3474,6 +3475,13 @@ public:
                   << '\n';
     }
 
+    using CaptureFrame = std::function<FrameInspection(const std::string&)>;
+
+    struct MonsterRewardTrace {
+        int flameUpdates, corpseTicks;
+        uint32_t scoreDelta;
+    };
+
     void captureFrameSequence(const std::string& scenario, const std::string& outDir) {
         load();
         initSdl();
@@ -3554,8 +3562,7 @@ public:
         };
 
         std::vector<CapturedFrame> captures;
-        int capturedCorpseTicks = 0;
-        int capturedFlameUpdates = 0;
+        MonsterRewardTrace rewardTrace{};
         auto bonusTypeName = [](BonusType type) {
             switch (type) {
                 case BonusType::Present: return "present";
@@ -3669,6 +3676,7 @@ public:
             }
             writeArgbPpm(joinPath(outDir, frame.file), fb_, kScreenW, kScreenH);
             captures.push_back(std::move(frame));
+            return captures.back().inspection;
         };
 
         bool running = true;
@@ -3787,133 +3795,7 @@ public:
         } else if (scenario == "monster_bomb_reward") {
             pushKeyDown(SDLK_1);
             processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-                throw std::runtime_error("frame sequence failed to start monster bomb route");
-            }
-            capture("010_monster_bomb_start");
-
-            pushKeyDown(SDLK_N);
-            processEvents(running);
-            updateWithControls({}, 0);
-            if (bombs_.empty() || bombs_.back().owner != 1) {
-                throw std::runtime_error("frame sequence monster bomb did not place bomb");
-            }
-            bombs_.back().timer = 1;
-            Bomb placed = bombs_.back();
-            auto tiles = explosionTilesFor(placed);
-            std::array<int, 2> monsterTile = tiles.front();
-            for (const auto& tile : tiles) {
-                if (!monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize)) {
-                    monsterTile = tile;
-                    break;
-                }
-            }
-
-            ActiveMonster monster;
-            monster.x = monsterTile[0] * kTileSize;
-            monster.y = monsterTile[1] * kTileSize - kTileSize;
-            monster.kind = 1;
-            monster.behavior = 3;
-            monster.ai0 = 0;
-            monster.ai1 = 0;
-            monster.ai2 = 1;
-            monster.hp = 1;
-            monster.animDelay = 3;
-            monster.hotspotY = monsterHotspotY(monster.kind);
-            refreshMonsterAnimationProfile(monster);
-            initializeMonsterMotion(monster);
-            monster.animFrame = 44;
-            monster.animCursor = 44;
-            monsters_.push_back(monster);
-
-            player_.x = static_cast<float>(
-                std::min(level_.width * kTileSize - 24, (placed.x + 5) * kTileSize));
-            player_.y = static_cast<float>(placed.y * kTileSize);
-            randomSeed_ = 0x28148fe7u;  // Four particle draws lead to the fixed reward seed.
-            uint32_t scoreBefore = score_;
-            if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44) {
-                throw std::runtime_error(
-                    "frame sequence monster pre-impact sprite mismatch");
-            }
-            capture("020_monster_bomb_armed");
-
-            monsters_.front().animFrame = 43;
-            monsters_.front().animCursor = 43;
-            if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43) {
-                throw std::runtime_error(
-                    "frame sequence monster last pre-fatal sprite mismatch");
-            }
-            capture("025_monster_bomb_seeded_sprite");
-
-            FrameControls idle;
-            for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick) {
-                updateWithControls(idle, 1.0f / 60.0f);
-                inspectRenderedFrame("monster-reward-flame-" + std::to_string(tick));
-                ++capturedFlameUpdates;
-            }
-            capturedCorpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
-            if (capturedFlameUpdates < 2 || !bombs_.empty() || monsters_.empty() ||
-                monsters_.front().behavior != 2 ||
-                monsters_.front().kind != 0x0c ||
-                monsters_.front().stateTimer != capturedCorpseTicks ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error("frame sequence monster bomb did not kill monster");
-            }
-            capture("030_monster_bomb_death");
-
-            for (int frame = 1; frame < capturedCorpseTicks; ++frame) {
-                updateWithControls(idle, 1.0f / 60.0f);
-                if (monsters_.size() != 1 ||
-                    monsters_.front().stateTimer !=
-                        capturedCorpseTicks - frame ||
-                    gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                        kMonsterCorpseSpriteLeft ||
-                    !bonusDrops_.empty()) {
-                    throw std::runtime_error(
-                        "frame sequence monster corpse playback mismatch tick=" + std::to_string(frame) +
-                        " monsters=" + std::to_string(monsters_.size()) + " rng=" + std::to_string(randomSeed_));
-                }
-                if (monsters_.front().stateTimer ==
-                    capturedCorpseTicks / 2) {
-                    capture("040_monster_bomb_corpse_midpoint");
-                }
-            }
-            if (monsters_.front().stateTimer != 1) {
-                throw std::runtime_error(
-                    "frame sequence monster corpse last frame mismatch");
-            }
-            capture("050_monster_bomb_corpse_last");
-
-            lezac::core::TurboRandom rewardRandom(randomSeed_);
-            for (int draw = 0; draw < 6; ++draw) rewardRandom.range(0, 1);
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-                bonusDrops_.front().type != BonusType::YellowBombBox ||
-                bonusSpriteIndex(bonusDrops_.front().type) != 65 ||
-                randomSeed_ != rewardRandom.seed() || score_ != scoreBefore) {
-                throw std::runtime_error(
-                    "frame sequence monster delayed reward mismatch rng=" + std::to_string(randomSeed_) +
-                    " drops=" + std::to_string(bonusDrops_.size()));
-            }
-            capture("060_monster_bomb_reward_visible");
-
-            BonusDrop drop = bonusDrops_.front();
-            player_.x = drop.x;
-            player_.y = drop.y;
-            player_.vx = 0.0f;
-            player_.vy = 0.0f;
-            player_.grounded = true;
-            clearSoundLatch();
-            sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
-            updateWithControls(idle, 1.0f / 60.0f);
-            if (!bonusDrops_.empty() || score_ - scoreBefore != 3000 ||
-                sound_.latch().active ||
-                sound_.lastPumped().offset != kBonusPickupSoundCursor ||
-                sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-                throw std::runtime_error("frame sequence monster reward was not collected");
-            }
-            capture("070_monster_bomb_reward_collected");
+            rewardTrace = runMonsterBombReward(running, capture);
         } else if (scenario == "boss_level7_fight") {
             pushKeyDown(SDLK_1);
             processEvents(running);
@@ -4054,11 +3936,11 @@ public:
                   << " frames=" << captures.size()
                   << " size=" << kScreenW << 'x' << kScreenH;
         if (scenario == "monster_bomb_reward") {
-            std::cout << " seeded_monster=1 flame_updates=" << capturedFlameUpdates
+            std::cout << " seeded_monster=1 flame_updates=" << rewardTrace.flameUpdates
                       << " corpse_sprite=" << kMonsterCorpseSpriteLeft
-                      << " corpse_ticks=" << capturedCorpseTicks
+                      << " corpse_ticks=" << rewardTrace.corpseTicks
                       << " delayed_reward=1 reward_sprite=65 reward_type=yellow_bomb_box"
-                      << " score_delta=3000"
+                      << " score_delta=" << rewardTrace.scoreDelta
                       << " original_runtime_claim=0"
                       << " reward_motion_claim=0 visual_claim=0";
         }
@@ -4356,8 +4238,6 @@ public:
                   << " clear_hash=" << clearFrame.hash << std::dec
                   << " original_runtime_claim=0" << '\n';
     }
-
-    using CaptureFrame = std::function<void(const std::string&)>;
 
     bool startAutoplayer(SDL_Keycode key = SDLK_1) {
         load();
@@ -5212,28 +5092,29 @@ public:
                   << " frame_inspection=1\n";
     }
 
-    void debugAutoplayerMonsterBombReward(const std::string& scenario) {
-        bool running = startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("monster reward autoplayer failed to start level 1");
-        }
+    MonsterRewardTrace runMonsterBombReward(bool running, const CaptureFrame& capture = {}) {
+        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0)
+            throw std::runtime_error(capture ? "frame sequence failed to start monster bomb route"
+                                             : "monster reward autoplayer failed to start level 1");
+        if (capture) capture("010_monster_bomb_start");
+        const std::string label = capture ? "frame sequence monster" : "monster reward autoplayer";
+        const auto inspect = [&](const char* file, const char* stage) {
+            return capture ? capture(file) : inspectRenderedFrame(std::format("autoplayer-monster-reward-{}", stage));
+        };
 
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().owner != 1) {
-            throw std::runtime_error("monster reward autoplayer did not place bomb");
-        }
+        if (bombs_.empty() || bombs_.back().owner != 1)
+            throw std::runtime_error(capture ? "frame sequence monster bomb did not place bomb"
+                                             : "monster reward autoplayer did not place bomb");
         bombs_.back().timer = 1;
-        Bomb placed = bombs_.back();
-        auto tiles = explosionTilesFor(placed);
-        std::array<int, 2> monsterTile = tiles.front();
-        for (const auto& tile : tiles) {
-            if (!monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize)) {
-                monsterTile = tile;
-                break;
-            }
-        }
+        const auto placed = bombs_.back();
+        const auto tiles = explosionTilesFor(placed);
+        const auto open = std::ranges::find_if(tiles, [&](const auto& tile) {
+            return !monsterCollides(tile[0] * kTileSize, tile[1] * kTileSize - kTileSize);
+        });
+        const auto& monsterTile = open == tiles.end() ? tiles.front() : *open;
 
         ActiveMonster monster;
         monster.x = monsterTile[0] * kTileSize;
@@ -5256,27 +5137,21 @@ public:
             std::min(level_.width * kTileSize - 24, (placed.x + 5) * kTileSize));
         player_.y = static_cast<float>(placed.y * kTileSize);
         randomSeed_ = 0x28148fe7u;  // Four particle draws lead to the fixed reward seed.
-        uint32_t scoreBefore = score_;
-        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44) {
-            throw std::runtime_error(
-                "monster reward autoplayer pre-impact sprite mismatch");
-        }
-        FrameInspection preFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-pre-impact");
+        const uint32_t scoreBefore = score_;
+        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44)
+            throw std::runtime_error(label + " pre-impact sprite mismatch");
+        const auto preFrame = inspect("020_monster_bomb_armed", "pre-impact");
         monsters_.front().animFrame = 43;
         monsters_.front().animCursor = 43;
-        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43) {
-            throw std::runtime_error(
-                "monster reward autoplayer last pre-fatal sprite mismatch");
-        }
-        FrameInspection lastPreFatalFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-last-pre-fatal");
+        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 43)
+            throw std::runtime_error(label + " last pre-fatal sprite mismatch");
+        const auto lastPreFatal = inspect("025_monster_bomb_seeded_sprite", "last-pre-fatal");
 
-        FrameControls idle;
+        const FrameControls idle{};
         int flameUpdates = 0;
-        for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick) {
+        while (flameUpdates < 16 && !monsters_.empty() && monsters_.front().behavior != 2) {
             updateWithControls(idle, 1.0f / 60.0f);
-            inspectRenderedFrame("autoplayer-monster-reward-flame-" + std::to_string(tick));
+            inspectRenderedFrame(std::format("{}monster-reward-flame-{}", capture ? "" : "autoplayer-", flameUpdates));
             ++flameUpdates;
         }
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
@@ -5286,38 +5161,29 @@ public:
             monsters_.front().stateTimer != corpseTicks ||
             gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
             !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster reward autoplayer did not kill monster");
+            throw std::runtime_error(capture ? "frame sequence monster bomb did not kill monster"
+                                             : "monster reward autoplayer did not kill monster");
         }
-        FrameInspection deathFrame = inspectRenderedFrame("autoplayer-monster-reward-death");
-        if (lastPreFatalFrame.hash == preFrame.hash ||
-            deathFrame.hash == lastPreFatalFrame.hash) {
+        const auto death = inspect("030_monster_bomb_death", "death");
+        if (!capture && (lastPreFatal.hash == preFrame.hash || death.hash == lastPreFatal.hash))
             throw std::runtime_error("monster reward death frame did not change");
-        }
 
-        FrameInspection midpointFrame;
+        FrameInspection midpoint{};
         for (int frame = 1; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                    kMonsterCorpseSpriteLeft ||
+            if (monsters_.size() != 1 || monsters_.front().stateTimer != corpseTicks - frame ||
+                gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
                 !bonusDrops_.empty()) {
-                throw std::runtime_error(
-                    "monster reward autoplayer corpse playback mismatch tick=" + std::to_string(frame) +
-                    " monsters=" + std::to_string(monsters_.size()) + " rng=" + std::to_string(randomSeed_));
+                throw std::runtime_error(std::format("{} corpse playback mismatch tick={} monsters={} rng={}",
+                                                     label, frame, monsters_.size(), randomSeed_));
             }
-            if (monsters_.front().stateTimer ==
-                corpseTicks / 2) {
-                midpointFrame = inspectRenderedFrame(
-                    "autoplayer-monster-reward-corpse-midpoint");
-            }
+            if (monsters_.front().stateTimer == corpseTicks / 2)
+                midpoint = inspect("040_monster_bomb_corpse_midpoint", "corpse-midpoint");
         }
-        if (monsters_.front().stateTimer != 1 || midpointFrame.hash == 0) {
-            throw std::runtime_error(
-                "monster reward autoplayer corpse timing mismatch");
-        }
-        inspectRenderedFrame("autoplayer-monster-reward-corpse-last");
+        if (monsters_.front().stateTimer != 1 || (!capture && !midpoint.hash))
+            throw std::runtime_error(capture ? "frame sequence monster corpse last frame mismatch"
+                                             : "monster reward autoplayer corpse timing mismatch");
+        inspect("050_monster_bomb_corpse_last", "corpse-last");
 
         lezac::core::TurboRandom rewardRandom(randomSeed_);
         for (int draw = 0; draw < 6; ++draw) rewardRandom.range(0, 1);
@@ -5326,14 +5192,12 @@ public:
             bonusDrops_.front().type != BonusType::YellowBombBox ||
             bonusSpriteIndex(bonusDrops_.front().type) != 65 ||
             randomSeed_ != rewardRandom.seed() || score_ != scoreBefore) {
-            throw std::runtime_error(
-                "monster reward autoplayer delayed reward mismatch rng=" + std::to_string(randomSeed_) +
-                " drops=" + std::to_string(bonusDrops_.size()));
+            throw std::runtime_error(std::format("{} delayed reward mismatch rng={} drops={}",
+                                                 label, randomSeed_, bonusDrops_.size()));
         }
-        FrameInspection rewardFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-visible");
+        const auto reward = inspect("060_monster_bomb_reward_visible", "visible");
 
-        BonusDrop drop = bonusDrops_.front();
+        const auto drop = bonusDrops_.front();
         player_.x = drop.x;
         player_.y = drop.y;
         player_.vx = 0.0f;
@@ -5346,14 +5210,17 @@ public:
             sound_.latch().active ||
             sound_.lastPumped().offset != kBonusPickupSoundCursor ||
             sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-            throw std::runtime_error("monster reward autoplayer did not collect reward");
+            throw std::runtime_error(capture ? "frame sequence monster reward was not collected"
+                                             : "monster reward autoplayer did not collect reward");
         }
-        FrameInspection collectFrame =
-            inspectRenderedFrame("autoplayer-monster-reward-collect");
-        if (collectFrame.hash == rewardFrame.hash) {
+        const auto collected = inspect("070_monster_bomb_reward_collected", "collect");
+        if (!capture && collected.hash == reward.hash)
             throw std::runtime_error("monster reward collection frame did not change");
-        }
+        return {flameUpdates, corpseTicks, score_ - scoreBefore};
+    }
 
+    void debugAutoplayerMonsterBombReward(const std::string& scenario) {
+        const auto [flameUpdates, corpseTicks, scoreDelta] = runMonsterBombReward(startAutoplayer());
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
                   << " monster_dead=1"
@@ -5362,7 +5229,7 @@ public:
                   << " corpse_ticks=" << corpseTicks
                   << " delayed_reward=1 reward_sprite=65"
                   << " reward_collected=1"
-                  << " score_delta=" << (score_ - scoreBefore)
+                  << " score_delta=" << scoreDelta
                   << " frames_inspected=" << (7 + flameUpdates) << " frame_inspection=1"
                   << " original_runtime_claim=0"
                   << " reward_motion_claim=0 visual_claim=0\n";
@@ -12318,24 +12185,7 @@ public:
         // (0 -> 1) as the final life is lost on the 1000:7ef8..7f2a path.
         int reachability = 0;
         if (!fixturePath.empty()) {
-            std::ifstream in(fixturePath);
-            if (!in) throw std::runtime_error("cannot open " + fixturePath);
-            std::map<std::string, std::string> kv;
-            std::string line;
-            while (std::getline(in, line)) {
-                if (!line.empty() && line.back() == '\r') line.pop_back();
-                if (line.empty() || line[0] == '#') continue;
-                auto eq = line.find('=');
-                if (eq == std::string::npos) continue;
-                kv[line.substr(0, eq)] = line.substr(eq + 1);
-            }
-            auto req = [&](const char* key) -> std::string {
-                auto it = kv.find(key);
-                if (it == kv.end()) {
-                    throw std::runtime_error(std::string("missing key ") + key);
-                }
-                return it->second;
-            };
+            const lezac::diagnostics::EvidenceFields req(fixturePath);
             if (req("ds79b9_fallback_original") != "level1" ||
                 req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
                 req("counter_offset") != "0x79b9" ||
@@ -14468,36 +14318,21 @@ public:
     // withdrawn: the sampler included inactive slots and the fixture omitted
     // their live bounds. debugDebrisImpacts(..., true) replays bounded stops.
     void debugDebrisShatterPlayback(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::pair<long, std::string>> rows;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("row ", 0) == 0) {
-                std::istringstream r(line.substr(4));
-                std::string field;
-                long frame = 0; std::string raw;
-                while (r >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    if (field.substr(0, eq) == "frame") frame = std::stol(field.substr(eq + 1));
-                    else if (field.substr(0, eq) == "raw") raw = field.substr(eq + 1);
-                }
-                rows.emplace_back(frame, raw);
-                continue;
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("row ")) return false;
+            std::istringstream r(line.substr(4));
+            std::string field;
+            long frame = 0; std::string raw;
+            while (r >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                if (field.substr(0, eq) == "frame") frame = std::stol(field.substr(eq + 1));
+                else if (field.substr(0, eq) == "raw") raw = field.substr(eq + 1);
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) throw std::runtime_error(std::string("missing key ") + key);
-            return it->second;
-        };
+            rows.emplace_back(frame, raw);
+            return true;
+        });
         if (req("debris_shatter_playback_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("rest_interpretation") != "withdrawn_unbounded_slot_scan" ||
@@ -14566,16 +14401,10 @@ public:
     }
 
     void debugNaturalForwardDebrisWriteback(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         struct Row { long frame; int record; std::string raw; };
         std::vector<Row> rows;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.find("row ") != std::string::npos) {
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (line.contains("row ")) {
                 std::istringstream r(line.substr(line.find("row ") + 4));
                 std::string field;
                 Row row{0, 0, ""};
@@ -14588,20 +14417,10 @@ public:
                     else if (k == "raw") row.raw = v;
                 }
                 rows.push_back(row);
-                continue;
+                return true;
             }
-            if (line.rfind("event ", 0) == 0) continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            return line.starts_with("event ");
+        });
         if (req("natural_forward_debris_writeback_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("debris_table_offset") != "0x2093" ||
@@ -15493,24 +15312,9 @@ public:
     }
 
     void debugActorContactLevel2Evidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#' || line.rfind("tick ", 0) == 0) continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [](const std::string& line) {
+            return line.starts_with("tick ");
+        });
         if (req("actor_contact_level2_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("actor_table_offset") != "0x1bae" ||
@@ -15602,46 +15406,29 @@ public:
     }
 
     void debugBehavior4MotionEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::array<long, 4>> ticks;  // frame, vx, vy, anim
         std::vector<uint32_t> seeds;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string field;
-                long frame = 0, vx = 0, vy = 0, anim = 0;
-                unsigned long rng = 0;
-                while (row >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    const std::string k = field.substr(0, eq);
-                    const std::string v = field.substr(eq + 1);
-                    if (k == "frame") frame = std::stol(v);
-                    else if (k == "vx") vx = std::stol(v);
-                    else if (k == "vy") vy = std::stol(v);
-                    else if (k == "anim") anim = std::stol(v, nullptr, 16);
-                    else if (k == "rng") rng = std::stoul(v, nullptr, 16);
-                }
-                ticks.push_back({frame, vx, vy, anim});
-                seeds.push_back(rng);
-                continue;
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string field;
+            long frame = 0, vx = 0, vy = 0, anim = 0;
+            unsigned long rng = 0;
+            while (row >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string k = field.substr(0, eq);
+                const std::string v = field.substr(eq + 1);
+                if (k == "frame") frame = std::stol(v);
+                else if (k == "vx") vx = std::stol(v);
+                else if (k == "vy") vy = std::stol(v);
+                else if (k == "anim") anim = std::stol(v, nullptr, 16);
+                else if (k == "rng") rng = std::stoul(v, nullptr, 16);
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            ticks.push_back({frame, vx, vy, anim});
+            seeds.push_back(rng);
+            return true;
+        });
         if (req("behavior4_motion_original") != "level2" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("actor_table_offset") != "0x1bae" ||
@@ -17408,42 +17195,25 @@ public:
     void debugMonsterImpactSprites(const std::string& fixturePath) {
         // The right-facing half comes from the fixture; the left-facing half
         // is the already-committed monster_sprite_consumption capture.
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
         std::vector<std::pair<int, int>> fixtureTicks;  // frame, sprite index
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string field;
-                int frame = -1, index = -1;
-                while (row >> field) {
-                    auto eq = field.find('=');
-                    if (eq == std::string::npos) continue;
-                    const std::string key = field.substr(0, eq);
-                    const std::string value = field.substr(eq + 1);
-                    if (key == "frame") frame = std::stoi(value);
-                    if (key == "sprite_index" && value != "-") {
-                        index = std::stoi(value);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string field;
+            int frame = -1, index = -1;
+            while (row >> field) {
+                auto eq = field.find('=');
+                if (eq == std::string::npos) continue;
+                const std::string key = field.substr(0, eq);
+                const std::string value = field.substr(eq + 1);
+                if (key == "frame") frame = std::stoi(value);
+                if (key == "sprite_index" && value != "-") {
+                    index = std::stoi(value);
                 }
-                fixtureTicks.emplace_back(frame, index);
-                continue;
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            fixtureTicks.emplace_back(frame, index);
+            return true;
+        });
         if (req("monster_impact_sprites_original") != "level1" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
             req("facing") != "right") {
@@ -18461,8 +18231,6 @@ public:
     }
 
     void debugBehavior4LockstepEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct Behavior4Tick {
             int frame = 0;
             std::string phase;
@@ -18488,85 +18256,69 @@ public:
             uint32_t seed = 0;
             std::string raw;
         };
-        std::map<std::string, std::string> kv;
         std::vector<Behavior4Tick> ticks;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                Behavior4Tick tick;
-                row >> tick.frame;
-                std::set<std::string> seen;
-                std::string token;
-                while (row >> token) {
-                    const size_t equals = token.find('=');
-                    if (equals == std::string::npos) {
-                        throw std::runtime_error(
-                            "malformed behavior4 tick row: " + line);
-                    }
-                    const std::string key = token.substr(0, equals);
-                    const std::string value = token.substr(equals + 1);
-                    if (!seen.insert(key).second) {
-                        throw std::runtime_error("duplicate behavior4 tick key: " + key);
-                    }
-                    auto integer = [&]() {
-                        size_t end = 0;
-                        const int result = std::stoi(value, &end, 0);
-                        if (end != value.size()) {
-                            throw std::runtime_error("invalid behavior4 integer: " + key);
-                        }
-                        return result;
-                    };
-                    if (key == "phase") tick.phase = value;
-                    else if (key == "seeded") tick.seeded = integer();
-                    else if (key == "slot") tick.slot = integer();
-                    else if (key == "kind") tick.kind = integer();
-                    else if (key == "behavior") tick.behavior = integer();
-                    else if (key == "visual") tick.visual = integer();
-                    else if (key == "x") tick.x = integer();
-                    else if (key == "y") tick.y = integer();
-                    else if (key == "fx") tick.fx = integer();
-                    else if (key == "fy") tick.fy = integer();
-                    else if (key == "vx") tick.vx = integer();
-                    else if (key == "vy") tick.vy = integer();
-                    else if (key == "ai0") tick.ai0 = integer();
-                    else if (key == "ai1") tick.ai1 = integer();
-                    else if (key == "ai2") tick.ai2 = integer();
-                    else if (key == "hotspot_y") tick.hotspotY = integer();
-                    else if (key == "hp") tick.hp = integer();
-                    else if (key == "source") tick.source = integer();
-                    else if (key == "p1x") tick.p1x = integer();
-                    else if (key == "p1y") tick.p1y = integer();
-                    else if (key == "seed") {
-                        tick.seed = static_cast<uint32_t>(
-                            std::stoul(value, nullptr, 0));
-                    } else if (key == "raw") {
-                        tick.raw = value;
-                    } else {
-                        throw std::runtime_error(
-                            "unknown behavior4 tick key: " + key);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            Behavior4Tick tick;
+            row >> tick.frame;
+            std::set<std::string> seen;
+            std::string token;
+            while (row >> token) {
+                const size_t equals = token.find('=');
+                if (equals == std::string::npos) {
+                    throw std::runtime_error(
+                        "malformed behavior4 tick row: " + line);
                 }
-                if (seen.size() != 22) {
-                    throw std::runtime_error("missing behavior4 tick field");
+                const std::string key = token.substr(0, equals);
+                const std::string value = token.substr(equals + 1);
+                if (!seen.insert(key).second) {
+                    throw std::runtime_error("duplicate behavior4 tick key: " + key);
                 }
-                ticks.push_back(std::move(tick));
-                continue;
+                auto integer = [&]() {
+                    size_t end = 0;
+                    const int result = std::stoi(value, &end, 0);
+                    if (end != value.size()) {
+                        throw std::runtime_error("invalid behavior4 integer: " + key);
+                    }
+                    return result;
+                };
+                if (key == "phase") tick.phase = value;
+                else if (key == "seeded") tick.seeded = integer();
+                else if (key == "slot") tick.slot = integer();
+                else if (key == "kind") tick.kind = integer();
+                else if (key == "behavior") tick.behavior = integer();
+                else if (key == "visual") tick.visual = integer();
+                else if (key == "x") tick.x = integer();
+                else if (key == "y") tick.y = integer();
+                else if (key == "fx") tick.fx = integer();
+                else if (key == "fy") tick.fy = integer();
+                else if (key == "vx") tick.vx = integer();
+                else if (key == "vy") tick.vy = integer();
+                else if (key == "ai0") tick.ai0 = integer();
+                else if (key == "ai1") tick.ai1 = integer();
+                else if (key == "ai2") tick.ai2 = integer();
+                else if (key == "hotspot_y") tick.hotspotY = integer();
+                else if (key == "hp") tick.hp = integer();
+                else if (key == "source") tick.source = integer();
+                else if (key == "p1x") tick.p1x = integer();
+                else if (key == "p1y") tick.p1y = integer();
+                else if (key == "seed") {
+                    tick.seed = static_cast<uint32_t>(
+                        std::stoul(value, nullptr, 0));
+                } else if (key == "raw") {
+                    tick.raw = value;
+                } else {
+                    throw std::runtime_error(
+                        "unknown behavior4 tick key: " + key);
+                }
             }
-            const size_t equals = line.find('=');
-            if (equals != std::string::npos) {
-                kv[line.substr(0, equals)] = line.substr(equals + 1);
+            if (seen.size() != 22) {
+                throw std::runtime_error("missing behavior4 tick field");
             }
-        }
-        auto req = [&](const char* key) -> const std::string& {
-            auto found = kv.find(key);
-            if (found == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return found->second;
-        };
+            ticks.push_back(std::move(tick));
+            return true;
+        });
         if (req("behavior4_lockstep_original") != "level3" ||
             req("schema") != "lezac_original_behavior4_lockstep_v1" ||
             req("runtime_ds") != "0c8f" || req("temp_copy") != "1" ||
@@ -18807,8 +18559,6 @@ public:
     // regression on their own; stages 5-6 are what make this a real lockstep,
     // and each recovered rule was checked to actually fail them when undone.
     void debugBossLockstepEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct BossTick {
             int frame = 0;
             int x = 0;
@@ -18828,14 +18578,10 @@ public:
             int offX = 0;
             std::vector<int> phaseDy;
         };
-        std::map<std::string, std::string> kv;
         std::vector<BossTick> ticks;
         std::map<int, OrbitLink> orbits;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("orbit_link ", 0) == 0) {
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (line.starts_with("orbit_link ")) {
                 std::istringstream row(line.substr(11));
                 int index = 0;
                 row >> index;
@@ -18858,9 +18604,9 @@ public:
                         throw std::runtime_error("boss lockstep orbit rule is not exact: " + line);
                     }
                 }
-                continue;
+                return true;
             }
-            if (line.rfind("orbit_phase_dy ", 0) == 0) {
+            if (line.starts_with("orbit_phase_dy ")) {
                 std::istringstream row(line.substr(15));
                 int index = 0;
                 std::string series;
@@ -18872,9 +18618,9 @@ public:
                 while (std::getline(values, value, ',')) {
                     orbit.phaseDy.push_back(std::stoi(value));
                 }
-                continue;
+                return true;
             }
-            if (line.rfind("tick ", 0) == 0) {
+            if (line.starts_with("tick ")) {
                 std::istringstream row(line.substr(5));
                 std::string token;
                 BossTick tick;
@@ -18897,19 +18643,10 @@ public:
                     else throw std::runtime_error("unknown boss tick key: " + key);
                 }
                 ticks.push_back(tick);
-                continue;
+                return true;
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            return false;
+        });
         if (req("boss_lockstep_original") != "level7" || req("runtime_ds") != "0c8f" ||
             req("visual_claim") != "0" || req("head_behavior") != "6" ||
             req("gravity_clamp") != "none" ||
@@ -19210,8 +18947,6 @@ public:
     // fixture's energy_lag_ticks=1 sampler note, applied here to the FIXTURE
     // alignment, never to the port.
     void debugActorContactEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
         struct MonSample {
             int slot = 0;
             int x = 0;
@@ -19231,65 +18966,50 @@ public:
             int hole = 0;
             std::vector<MonSample> mons;
         };
-        std::map<std::string, std::string> kv;
         std::vector<ContactTick> ticks;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
-                std::istringstream row(line.substr(5));
-                std::string token;
-                ContactTick tick;
-                while (row >> token) {
-                    auto eq = token.find('=');
-                    if (eq == std::string::npos) {
-                        throw std::runtime_error("malformed contact tick row: " + line);
-                    }
-                    std::string key = token.substr(0, eq);
-                    std::string value = token.substr(eq + 1);
-                    if (key == "frame") tick.frame = std::stoi(value);
-                    else if (key == "seed")
-                        tick.seed = static_cast<uint32_t>(std::stoul(value, nullptr, 16));
-                    else if (key == "px") tick.px = std::stoi(value);
-                    else if (key == "py") tick.py = std::stoi(value);
-                    else if (key == "energy") tick.energy = std::stoi(value);
-                    else if (key == "lives") tick.lives = std::stoi(value);
-                    else if (key == "cd")
-                        tick.cd = static_cast<int>(std::stoul(value, nullptr, 16));
-                    else if (key == "bud") tick.bud = std::stoi(value);
-                    else if (key == "liv") tick.liv = std::stoi(value);
-                    else if (key == "hole") tick.hole = std::stoi(value);
-                    else if (key == "mons") {
-                        std::stringstream entries(value);
-                        std::string entry;
-                        while (std::getline(entries, entry, ',')) {
-                            MonSample sample;
-                            if (std::sscanf(entry.c_str(), "%d@%d:%d:%d", &sample.slot,
-                                            &sample.x, &sample.visualY,
-                                            &sample.frame) != 4) {
-                                throw std::runtime_error("malformed mons entry: " + entry);
-                            }
-                            tick.mons.push_back(sample);
-                        }
-                    } else {
-                        throw std::runtime_error("unknown contact tick key: " + key);
-                    }
+        const lezac::diagnostics::EvidenceFields req(fixturePath, [&](const std::string& line) {
+            if (!line.starts_with("tick ")) return false;
+            std::istringstream row(line.substr(5));
+            std::string token;
+            ContactTick tick;
+            while (row >> token) {
+                auto eq = token.find('=');
+                if (eq == std::string::npos) {
+                    throw std::runtime_error("malformed contact tick row: " + line);
                 }
-                ticks.push_back(tick);
-                continue;
+                std::string key = token.substr(0, eq);
+                std::string value = token.substr(eq + 1);
+                if (key == "frame") tick.frame = std::stoi(value);
+                else if (key == "seed")
+                    tick.seed = static_cast<uint32_t>(std::stoul(value, nullptr, 16));
+                else if (key == "px") tick.px = std::stoi(value);
+                else if (key == "py") tick.py = std::stoi(value);
+                else if (key == "energy") tick.energy = std::stoi(value);
+                else if (key == "lives") tick.lives = std::stoi(value);
+                else if (key == "cd")
+                    tick.cd = static_cast<int>(std::stoul(value, nullptr, 16));
+                else if (key == "bud") tick.bud = std::stoi(value);
+                else if (key == "liv") tick.liv = std::stoi(value);
+                else if (key == "hole") tick.hole = std::stoi(value);
+                else if (key == "mons") {
+                    std::stringstream entries(value);
+                    std::string entry;
+                    while (std::getline(entries, entry, ',')) {
+                        MonSample sample;
+                        if (std::sscanf(entry.c_str(), "%d@%d:%d:%d", &sample.slot,
+                                        &sample.x, &sample.visualY,
+                                        &sample.frame) != 4) {
+                            throw std::runtime_error("malformed mons entry: " + entry);
+                        }
+                        tick.mons.push_back(sample);
+                    }
+                } else {
+                    throw std::runtime_error("unknown contact tick key: " + key);
+                }
             }
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+            ticks.push_back(tick);
+            return true;
+        });
         if (req("actor_contact_original") != "level1" || req("runtime_ds") != "0c8f" ||
             req("visual_claim") != "0" || req("temp_copy") != "1" ||
             req("energy_lag_ticks") != "1" ||
@@ -20553,24 +20273,7 @@ public:
     // that DGROUP sprite-frame values are one-based over the SPR bank --
     // the -1 the port applies to every table-derived sprite range.
     void debugSpriteDescriptorEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath);
         if (req("sprite_descriptor_original") != "level1" ||
             req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
             req("descriptor_stride") != "4" || req("index_base") != "1" ||
@@ -24203,24 +23906,7 @@ public:
     }
 
     void debugRouteTimingEvidence(const std::string& fixturePath) {
-        std::ifstream in(fixturePath);
-        if (!in) throw std::runtime_error("cannot open " + fixturePath);
-        std::map<std::string, std::string> kv;
-        std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            auto eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            kv[line.substr(0, eq)] = line.substr(eq + 1);
-        }
-        auto req = [&](const char* key) -> std::string {
-            auto it = kv.find(key);
-            if (it == kv.end()) {
-                throw std::runtime_error(std::string("missing key ") + key);
-            }
-            return it->second;
-        };
+        const lezac::diagnostics::EvidenceFields req(fixturePath);
         if (req("route_timing_original") != "level1" ||
             req("visual_claim") != "0" || req("runtime_ds") != "0c8f") {
             throw std::runtime_error("route timing fixture header mismatch");

@@ -280,6 +280,8 @@ void GameplayOperations::finishLevelIntro() {
         const uint8_t fallback = sharedWait_.ticks;
         const auto counts1 = bombInventory_.counts, counts2 = bombInventory2_.counts;
         const int carriedEnergy1 = energy_, carriedEnergy2 = energy2_;
+        // 2C6F -> 146A -> 1440: the last non-space glyph leaves its ink in DS:661E.
+        damageLaneData_[kLaneHelperNeighborLaneScratch] = levelFlow_.intro().caption.glyphColor;
         Level decodedLevel = std::move(level_);
         resetLevel(index, false);
         level_ = std::move(decodedLevel);

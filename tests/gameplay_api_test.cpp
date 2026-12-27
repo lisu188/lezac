@@ -1060,6 +1060,8 @@ void checkLevelLoading(const resources::AssetCatalog& original, const resources:
         require(*raw.snapshotOwned() == *converted.snapshotOwned(), "JSON intro gameplay state differs");
         raw.finishLevelIntro();
         converted.finishLevelIntro();
+        require(raw.view().damageLaneData_[0x661e] == 31 && converted.view().damageLaneData_[0x661e] == 31,
+                "level setup lost the caption's final foreground ink");
         const auto before = rawHost.phases.size();
         for (int tick = 0; tick < 8; ++tick) {
             FrameControls controls{};

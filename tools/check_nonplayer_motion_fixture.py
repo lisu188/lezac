@@ -8,12 +8,12 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 FIXTURE=ROOT/'tests/fixtures/nonplayer_motion'
-MANIFEST_SHA='f65a6adad669a4e301ba40c05c5ff14468c161e682e114c24f120036e9296acc'
+MANIFEST_SHA='18fb95a966c604317f347f9b0dbccab83d9534662b8e6b9a96a6b2a38c369590'
 INPUTS=('LEZAC.EXE','tools/actor_contact_oracle.py','tools/actor_motion_oracle.py',
     'tools/actor_precontact_oracle.py','tools/actor_steering_oracle.py','tools/ammo_hud_oracle.py',
     'tools/boss_links_oracle.py','tools/check_actor_motion_fixture.py','tools/frame_actor_entry_oracle.py',
     'tools/frame_camera_oracle.py','tools/frame_spawner_oracle.py','tools/frame_waiting_oracle.py',
-    'tools/nonplayer_motion_oracle.py')
+    'tools/frozen_projection.py','tools/nonplayer_motion_oracle.py')
 sha=lambda raw:hashlib.sha256(raw).hexdigest()
 
 

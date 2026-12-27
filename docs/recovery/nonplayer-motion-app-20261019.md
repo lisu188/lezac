@@ -32,9 +32,14 @@ compact projections:
 - Projection: 6,569 rows, 4,296,170 bytes, SHA-256
   bde513f8fcd3ea59200697887afa9630ac90e099d93a6b91e633c8a3d63150e6.
 - Frozen manifest SHA-256:
-  f65a6adad669a4e301ba40c05c5ff14468c161e682e114c24f120036e9296acc.
+  18fb95a966c604317f347f9b0dbccab83d9534662b8e6b9a96a6b2a38c369590.
 - Gzip: 192,433 bytes, SHA-256
   8e0c439726fbc436c2d6a6967b255a97b1a4d6260799970d9113ff3af9a84a05.
+
+After the parent checkout switched to XZ, regenerating the prefix from
+that checkout reproduced the entire original gzip and decoded projection.
+The source catalog now binds both the actor motion checker and its shared
+projection reader. Neither compression format changes the motion cases.
 
 The producer authenticates the full parent corpus and entry/exit registers,
 then independently observes the original prefix. Direct cases use controlled

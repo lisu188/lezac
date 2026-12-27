@@ -48,12 +48,13 @@
     "tools/actor_steering_oracle.py": "c7db982d16f62e83743cf87a606e8585ce9d5a0fc547807bdc1e9e5c0ee637fc",
     "tools/ammo_hud_oracle.py": "40d3698b61cf7703e16a7277a9fa33fb15ea973a2f299d3458df99fe0026153e",
     "tools/boss_links_oracle.py": "b7d2264e4b5548aac4eb7af2db95c849c8ef34902ff2ab97feb179c7e020c7b4",
-    "tools/check_actor_motion_fixture.py": "2d8ad3e09872e220573a08196abae3e75948f187c9a5fbb6c75c5a2b088a4459",
+    "tools/check_actor_motion_fixture.py": "70150474d0b2b665a2f901a1b67fb49dbef42dde6869d64f72fbc3bfe55c3968",
     "tools/frame_actor_entry_oracle.py": "cccc50c4c7304796ba7203c026d2a494a057e454e9ce9928563af195c165349e",
     "tools/frame_camera_oracle.py": "7f277672f407c3d8054ef954e2b16958a139d827d9f3b2da0c7a36ed717d90b9",
     "tools/frame_spawner_oracle.py": "dbf1661df4c07ed0d422a764c6d2c31a8ca623e5b23d4ae6c8317783ffcc049f",
     "tools/frame_waiting_oracle.py": "b2183e5c47d80f9c57a6c9292eb84566c912eeab905628aa2b01330258306db3",
-    "tools/nonplayer_motion_oracle.py": "6eb5708bafa6c8f19259baa8876e1b321e794daf2b9483a5af97d0a99dfaeef7"
+    "tools/frozen_projection.py": "769b0dcbdb7c34c9b8fd45d9ee21891ea0424f0b1e0e40f70f9d54e6334f95a5",
+    "tools/nonplayer_motion_oracle.py": "7b6e4f52c3854ace847374ace9366564c7c56e6f24b84d9778a466fa0e01ece2"
   },
   "unicorn_library_sha256": "ddb196ec82b52e502c18e4a34478bf7b9f61c83c2ebaa95c74d8ded45a95da9c",
   "unicorn_version": "2.1.4",

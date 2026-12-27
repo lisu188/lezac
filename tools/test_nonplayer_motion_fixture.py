@@ -15,6 +15,13 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(set(checker.INPUTS),expected)
         self.assertEqual(len(checker.INPUTS),len(expected))
 
+    def test_parent_readers_are_authenticated(self):
+        manifest=json.loads((checker.FIXTURE/'manifest.json').read_text())
+        for name in ('tools/check_actor_motion_fixture.py','tools/frozen_projection.py'):
+            with self.subTest(name=name):
+                self.assertIn(name,checker.INPUTS)
+                self.assertEqual(manifest['source_sha256'][name],checker.sha((checker.ROOT/name).read_bytes()))
+
     def test_rejections_and_retention(self):
         paths=[*checker.INPUTS,'tests/fixtures/nonplayer_motion/manifest.json',
             'tests/fixtures/nonplayer_motion/oracle.bin.gz']

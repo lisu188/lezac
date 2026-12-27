@@ -7,6 +7,7 @@ from level1_fidelity import first_difference, require
 from level4_flyer_motion import prefix, spawn_parameters
 from level5_actor_contacts import terrain
 from level5_timed_motion import burst, record, transient_step, visual
+from level6_campaign_pickups import CELLS, check_pickups, red_positions
 from level6_campaign_walkers import Walkers
 from level6_flyer_motion import homing, resolve
 from natural_explosion_playback import sprite_indices
@@ -104,6 +105,7 @@ class Motion:
     def __init__(self, sprites):
         self.desc = list(sprite_indices(sprites))
         self.walkers = Walkers(self.desc)
+        self.pickups = Counter()
         self.sources = [raw for level, _, _, raw in profiles() if level == 6]
         require([(row[11], row[26]) for row in self.sources] == [(1, 3), (4, 4), (4, 3), (1, 3)],
                 'Level 6 spawner profiles differ')
@@ -112,20 +114,23 @@ class Motion:
         self.stats = Counter()
         self.cache = {}
 
-    def observe(self, tick, phase, raw, plane, seed, sources):
-        require(tick == self.tick and len(raw) == 1612 and len(plane) == 11520 and
+    def observe(self, tick, phase, raw, planes, seed, sources, *, handoff=None):
+        require(tick == self.tick and len(raw) == 1612 and len(planes) == 3 * CELLS and
                 raw[-4] <= 30 and raw[-3] == raw[-4] + 2 and
                 all(record(raw, i)[1] == i + 2 for i in range(raw[-4])),
                 f'{tick}: invalid Level 6 actor boundary')
         if phase == 'present':
             require(self.before is None, 'duplicate Level 6 presentation')
             self.walkers.match(tick, raw)
-            self.before = raw, plane, seed, sources
+            self.before = raw, planes, seed, sources
         else:
             require(phase == 'post_update' and self.before is not None, 'unpaired Level 6 update')
-            pre, tiles, start, previous = self.before
+            pre, before, start, previous = self.before
+            tiles = before[:CELLS]
             born, words = self.advance_flyers(pre, tiles, start, previous, raw, seed, sources)
             self.walkers.update(tick, pre, tiles, raw, self.sources, born, words)
+            positions = red_positions(pre, self.sources, born)
+            check_pickups(tick, positions, before, planes, handoff, self.pickups)
             self.before = None
             self.tick += 1
 
@@ -219,4 +224,6 @@ class Motion:
                 self.stats == dict(steps=12676, births=9, shifted=31, far=859, near=17, bursts=1,
                                    platforms=318, bounces=36, hits=25, conversions=6),
                 f'incomplete Level 6 flight: {self.stats}')
-        return dict(flight=dict(self.stats), walkers=self.walkers.report())
+        require(self.pickups == dict(probes=42254, repeated=305, first=5, second=5, flyer=10, second_above=1),
+                f'incomplete Level 6 pickup contacts: {self.pickups}')
+        return dict(flight=dict(self.stats), walkers=self.walkers.report(), pickups=dict(self.pickups))

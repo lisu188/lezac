@@ -152,6 +152,36 @@ pixel. The typed App retains the last AI flags during this motion. It
 checks 1,077 walker corpse observations across both phases. The expiry
 count does not establish reward draws or their subsequent lifetime.
 
+## Enemy pickups
+
+For each kind-4 walker and flyer, [the pickup check](../../tools/level6_campaign_pickups.py)
+starts with the pre-motion coordinates, including the first visit by a
+new spawn. The scan origin at 1000:655B is one row and one column above
+the interior cell `(y // 8) * 180 + (x + 4) // 8`. At 1000:732C..737F
+the two calls to 5AFD therefore probe **interior - 1**, then **interior
++ 180**. Each sees writes by earlier visits. Glyphs 67h..72h are consumed;
+5B68..5B7F clears the word and glyph for unflagged words. The flagged-word
+case (keep the word, write FFh) has a synthetic control but does not occur
+among these ten pickups.
+
+The original presentation and post-update snapshots give 42,254 probes,
+including 305 repeat visits within an update. All ten pickups are by
+flyers. The first call removes five items (17265, 17328, 17724, 17734,
+17735), the second five (17469, 17643, 17758, 19786, 20920). Both map
+entries are zero at each affected cell after the update. Only the first
+call can seed the cell above. No first-call removal requires that branch
+on this route; the checker rejects such an input. On the second call at
+20920, the word above cell 10145 remains 86.
+
+The original recording has **no intermediate map snapshot**. The App
+additionally compares both planes at `after_nonplayers` against the
+prediction from presentation, before player and effect updates. This is
+34,560 bytes per tick, including all untouched cells. At 17265 restoring
+glyph 109 and word 16505 at cell 9067 at this checkpoint alone leaves the
+final hashes unchanged but must fail the comparison. Conversely, 42
+non-pickup probes see a change by the end of the tick: the final map is
+not an interchangeable input to the actor pass.
+
 ## Limits
 
 Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots

@@ -1,4 +1,5 @@
-"""Exercise both overlaps in the Level 6 campaign comparison."""
+"""Exercise continuous Level 6 joins, ordered enemies and map contacts."""
+from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 import struct
@@ -6,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from level1_fidelity import EvidenceError
+from level6_campaign_pickups import CELLS, check_pickups
 from level6_campaign_walkers import Walker
 import natural_level6_storage as storage
 
@@ -61,6 +63,69 @@ class Joins(unittest.TestCase):
                         self.replay((tick, phase, target))
 
 
+class Pickups(unittest.TestCase):
+    @staticmethod
+    def map_with(*items):
+        planes = bytearray(3 * CELLS)
+        for cell, glyph, word in items:
+            planes[cell] = glyph
+            struct.pack_into('<H', planes, CELLS + 2 * cell, word)
+        return planes
+
+    def test_consumed_at_actor_pass_not_later(self):
+        # Tick 17265: the biased x column is 68, not 67.
+        before = self.map_with((9067, 109, 16505))
+        positions = [(4, (540, 405))]
+        empty = self.map_with()
+        later = self.map_with((8339, 71, 49399))
+        counts = Counter()
+        check_pickups(17265, positions, before, later, empty, counts)
+        self.assertEqual(counts, dict(probes=2, repeated=0, first=1, flyer=1))
+        for cell, glyph, word in ((9067, 109, 16505), (9067, 109, 0), (9067, 0, 16505),
+                                  (9067, 0, 1), (9067, 0, 256), (8339, 71, 49399)):
+            changed = self.map_with((cell, glyph, word))
+            with self.subTest(cell=cell, glyph=glyph, word=word), self.assertRaisesRegex(EvidenceError, 'actor-pass'):
+                check_pickups(17265, positions, before, empty, changed, Counter())
+            if cell == 9067:
+                with self.assertRaisesRegex(EvidenceError, 'pickup result'):
+                    check_pickups(17265, positions, before, changed, empty, Counter())
+
+    def test_second_cell_never_seeds_above(self):
+        # Tick 20920: the above word stays 86 even though it is unflagged.
+        above = (9965, 78, 86)
+        old = self.map_with(above, (10145, 105, 16522))
+        expected = self.map_with(above)
+        counts = Counter()
+        check_pickups(20920, [(4, (523, 441))], old, expected, expected, counts)
+        self.assertEqual(counts, dict(probes=2, repeated=0, second=1, second_above=1, flyer=1))
+        with self.assertRaisesRegex(EvidenceError, 'actor-pass'):
+            check_pickups(20920, [(4, (523, 441))], old, expected, self.map_with(), Counter())
+        with self.assertRaisesRegex(EvidenceError, 'seed above'):
+            check_pickups(20920, [(4, (528, 448))], old, expected, expected, Counter())
+
+    def test_repeated_hits_and_flagged_word(self):
+        # Synthetic boundary cases; the recorded pickups all have clear high bits.
+        positions = [(3, (540, 405)), (4, (540, 405))]
+        before = self.map_with((9067, 0x67, 0x7fff), (9248, 0x72, 0x8000))
+        after = self.map_with((9248, 0xff, 0x8000))
+        counts = Counter()
+        check_pickups(1, positions, before, after, after, counts)
+        self.assertEqual(counts, dict(probes=4, repeated=2, first=1, second=1, flagged=1, walker=2))
+        for low, high in ((0x66, 0x73), (0, 0xff)):
+            untouched = self.map_with((9067, low, 1), (9248, high, 1))
+            check_pickups(1, positions, untouched, untouched, untouched, Counter())
+
+    def test_extent_and_bad_coordinates(self):
+        empty = self.map_with()
+        for x, y in ((-8, 8), (0, 0), (12, -1), (1440, 100), (100, 512)):
+            with self.subTest(x=x, y=y), self.assertRaises(EvidenceError):
+                check_pickups(1, [(4, (x, y))], empty, empty, empty, Counter())
+        with self.assertRaises(EvidenceError):
+            check_pickups(1, [], empty, empty[:-1], empty, Counter())
+        with self.assertRaises(EvidenceError):
+            check_pickups(1, [], empty, empty, empty[:-1], Counter())
+
+
 class FlightTest(unittest.TestCase):
     def setUp(self):
         self.flight = storage.Motion((storage.entry.ROOT / 'BOMOMIMK.SPR').read_bytes())
@@ -105,8 +170,10 @@ class FlightTest(unittest.TestCase):
             rows.append((actor, (x, y, self.flight.desc[actor[22]-1])))
         raw = self.actors(*rows)
         args = self.actors(player=(610, 377)), plane, 1902809706, before
-        self.flight.observe(16756, 'present', *args)
-        self.flight.observe(16756, 'post_update', raw, plane, 2496025562, after)
+        planes = plane + bytes(2 * CELLS)
+        self.flight.observe(16756, 'present', args[0], planes, args[2], before)
+        self.flight.observe(16756, 'post_update', raw, planes, 2496025562, after, handoff=planes)
+        self.assertEqual(self.flight.pickups, dict(probes=4, repeated=0))
         walkers = self.flight.walkers
         self.assertEqual(walkers.stats['births'], 3)
         for slot in (0, 2, 3):
@@ -153,8 +220,8 @@ class FlightTest(unittest.TestCase):
         raw = self.actors((actor, shown))
         before = [[1, 3, 1], [5, 3, 147], [0, 2, 27], [2, 2, 27]]
         after = [[0, 3, 70], [5, 3, 146], [0, 2, 26], [2, 2, 26]]
-        self.flight.observe(19410, 'present', self.actors(), plane, 2113531414, before)
-        self.flight.observe(19410, 'post_update', raw, plane, 1318222930, after)
+        self.flight.observe(19410, 'present', self.actors(), plane + bytes(2 * CELLS), 2113531414, before)
+        self.flight.observe(19410, 'post_update', raw, plane + bytes(2 * CELLS), 1318222930, after)
         self.assertEqual(self.flight.walkers.stats['fatal_births'], 1)
         for offset in (2, 22, 25, 27, 36):
             changed = raw.copy()
@@ -188,12 +255,12 @@ class FlightTest(unittest.TestCase):
         scan = [0, 1, 1, 0]
         self.flight.walkers.rows = [Walker(body.copy(), bytearray(struct.pack('<hh4s', *shown)), scan, 48)]
         before = [[0, 3, 23], [3, 3, 219], [0, 2, 235], [2, 2, 235]]
-        self.flight.observe(20994, 'present', pre, plane, 7, before)
+        self.flight.observe(20994, 'present', pre, plane + bytes(2 * CELLS), 7, before)
         body[2] = 24
         struct.pack_into('<hhHH', body, 6, 87, 0, 216, 128)
         raw = self.actors((body, shown))
         after = [[remaining, free, timer-1] for remaining, free, timer in before]
-        self.flight.observe(20994, 'post_update', raw, self.plane, 7, after)
+        self.flight.observe(20994, 'post_update', raw, self.plane + bytes(2 * CELLS), 7, after)
         self.assertEqual(self.flight.walkers.timers['braking'], 1)
         self.assertEqual(self.flight.walkers.rows[0].edges, [0, 1, 1, 0])
         for offset in (1, 2, 6, 10, 12):

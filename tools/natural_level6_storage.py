@@ -77,14 +77,27 @@ def joined_rows(case):
     require(not overlap and next_tick == LAST, 'incomplete Level 6 joins')
 
 
+def map_planes(state):
+    tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
+    require(state['dimensions'] == [180, 64] and len(tiles) == 11520 and len(words) == 23040,
+            'Level 6 terrain dimensions differ')
+    return tiles + words
+
+
 def compare(case):
     sprites = (entry.ROOT / 'BOMOMIMK.SPR').read_bytes()
     effects = CampaignEffects(sprites, FIRST, FIRST - 3153)
     motion = Motion(sprites)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     inactive = 0
+    handoff = None
     for row, raw, orders, pixels in joined_rows(case):
         tick, phase, state = row['tick'], row['phase'], row['state']
+        if phase == 'after_nonplayers':
+            require(handoff is None and tick == motion.tick and motion.before is not None,
+                    f'{tick}: unexpected Level 6 actor-pass map')
+            handoff = map_planes(state)
+            continue
         if phase not in backing.PHASES:
             continue
         if phase == 'present':
@@ -97,11 +110,11 @@ def compare(case):
         hashes['actors'].update(raw)
         hashes['typed'].update(bytes.fromhex(backing.cpp_typed_digest(state, orders)))
         hashes['player'].update(player_bytes(state, row['hud_completion']))
-        tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
-        require(state['dimensions'] == [180, 64] and len(tiles) == 11520 and len(words) == 23040,
-                'Level 6 terrain dimensions differ')
-        hashes['planes'].update(tiles + words)
-        motion.observe(tick, phase, raw, tiles, state['random_seed'], state['spawners'])
+        planes = map_planes(state)
+        hashes['planes'].update(planes)
+        require((handoff is not None) == (phase == 'post_update'), f'{tick}: missing Level 6 actor-pass map')
+        motion.observe(tick, phase, raw, planes, state['random_seed'], state['spawners'], handoff=handoff)
+        handoff = None
         motion.check_typed(state, tick, phase, raw, orders)
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 6 {name} differs from DOS')

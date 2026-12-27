@@ -39,6 +39,7 @@ def run(cxx,out,corpus=fixture,faults=FAULTS,family='transient_update',
         test_source='tests/core/transient_update_test.cpp',unit=False,error_marker=b'transient_update_error='):
     out.mkdir(parents=True,exist_ok=True);work=Path(tempfile.mkdtemp(prefix='run-',dir=out))
     protected=[*sorted((ROOT/'src/core').glob('*.*')),ROOT/test_source,
+        ROOT/'tests/core/actor_replay.hpp',ROOT/'tests/core/updater_replay.hpp',
         *[ROOT/name for name in corpus.INPUTS],corpus.FIXTURE/'manifest.json',corpus.FIXTURE/'oracle.bin.gz']
     before={str(p):fixture.sha(p.read_bytes()) for p in protected}
     headers={'transient_update.hpp','transient_queue_instructions.hpp'}|{row[1] for row in faults}

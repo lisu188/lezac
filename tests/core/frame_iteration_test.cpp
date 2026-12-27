@@ -1,43 +1,42 @@
 #include "core/frame_iteration.hpp"
+#include "updater_replay.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) {if (!yes) throw std::runtime_error(message);}
-struct Write {uint32_t address;uint8_t size;uint16_t value;bool operator==(const Write&) const = default;};
-struct Port {uint16_t port;uint8_t size,value;bool operator==(const Port&) const = default;};
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);std::vector<Write> writes;std::vector<Port> ports;
-    static uint32_t address(uint16_t s,uint16_t o) {return (uint32_t{s}*16+o)&0xfffffu;}
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t v,uint8_t size=2) {
-        bytes[a]=static_cast<uint8_t>(v);if (size==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(v>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) {return bytes[address(s,o)];},
-            [this](uint16_t s,uint16_t o) {return word(s,o);},
-            [this](uint16_t s,uint16_t o) {return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16);},
-            [this](uint16_t s,uint16_t o,uint8_t v) {const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v});},
-            [this](uint16_t s,uint16_t o,uint16_t v) {const auto a=address(s,o);store(a,v);writes.push_back({a,2,v});},
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t p)->uint8_t {require(p==0x61,"Unexpected updater IRQ input");return 0;},
-            [this](uint16_t p,uint8_t v) {require(p==0x20 || p==0x61 || p==0x42 || p==0x43 || p==0x3c8 || p==0x3c9,"Unexpected iteration output");ports.push_back({p,1,v});}
+namespace updater = lezac::test::updater;
+using lezac::test::replay::require;
+using lezac::test::replay::Write;
+using lezac::test::replay::fingerprint;
+
+struct Port {
+    uint16_t port;
+    uint8_t size, value;
+    bool operator==(const Port&) const = default;
+};
+
+struct Memory : updater::Memory {
+    std::vector<Port> ports;
+
+    TimerIrqBus bus() & {
+        auto result = updater::Memory::bus();
+        result.outByte = [this](uint16_t port, uint8_t value) {
+            require(port == 0x20 || port == 0x61 || port == 0x42 || port == 0x43 ||
+                    port == 0x3c8 || port == 0x3c9, "Unexpected iteration output");
+            ports.push_back({port, 1, value});
         };
+        return result;
     }
 };
+
 std::vector<uint8_t> read(const std::filesystem::path& path) {
     const auto size=std::filesystem::file_size(path);require(size<=48*1024*1024,"Iteration input reserve differs");
     std::ifstream input(path,std::ios::binary);require(input.good(),"Missing iteration input");
@@ -46,46 +45,7 @@ std::vector<uint8_t> read(const std::filesystem::path& path) {
     require(input.gcount()==static_cast<std::streamsize>(size) && input.peek()==std::char_traits<char>::eof(),"Iteration input extent changed");
     return raw;
 }
-uint64_t fingerprint(const std::vector<uint8_t>& raw) {
-    uint64_t value=14695981039346656037ull;
-    for (const auto byte:raw) value=(value^byte)*1099511628211ull;
-    return value;
-}
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    uint32_t number(unsigned n) {
-        require(n<=4 && at+n<=bytes.size(),"Truncated updater fixture");
-        uint32_t v=0;for (unsigned i=0;i<n;++i) v|=uint32_t{bytes[at++]}<<(i*8);return v;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;
-        for (auto* v : {&r.ax,&r.bx,&r.cx,&r.dx,&r.si,&r.di,&r.bp,&r.cs,&r.ds,&r.es,&r.ss,&r.sp,&r.ip})
-            *v=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace(uint32_t n) {
-        std::vector<DosGetTimeRegisters> rows(n);
-        for (auto member : {&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-                &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-                &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-                &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip})
-            for (auto& r : rows) r.*member=static_cast<uint16_t>(number(2));
-        for (auto& r : rows) r.flags=number(4);
-        return rows;
-    }
-};
-Memory image(const std::vector<uint8_t>& raw) {
-    Reader exe{raw};require(exe.number(2)==0x5a4d,"Updater MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;exe.at=24;const auto table=exe.number(2);
-    require(header<raw.size() && table+relocations*4<=header && raw.size()-header+0x10000<=1048576,"Updater MZ layout differs");
-    Memory result;std::copy(raw.begin()+header,raw.end(),result.bytes.begin()+0x10000);exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto value=exe.number(4),at=0x10000+(value>>16)*16+(value&65535);
-        require(at+1<result.bytes.size(),"Updater relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
-}
+
 void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned index,size_t row,bool exact) {
     const auto flags=actual.flags;const bool defined=((actual.flags^expected.flags)&~uint32_t{0x8d5})==0;
     if (!exact) actual.flags=expected.flags;
@@ -96,7 +56,7 @@ void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned in
     }
 }
 void replay(const char* path,const char* root) {
-    Reader input{read(path)};
+    lezac::test::replay::Reader input{read(path), updater::files.truncated};
     const bool postRender=input.bytes.size()>=8 && std::equal(input.bytes.begin(),input.bytes.begin()+8,"LZPOST01");
     require(input.bytes.size()==(postRender ? 28447607u : 20887011u) &&
         fingerprint(input.bytes)==(postRender ? 0x04e3b488a1b15087ull : 0x58af9ccfb5e68f3cull),"Iteration projection fingerprint differs");
@@ -106,7 +66,8 @@ void replay(const char* path,const char* root) {
     require(count==(postRender ? 1348u : 1102u) && exe.size()==52384 && fingerprint(exe)==0x2ae32f89b95e200bull,"Iteration proof domain differs");
     require(size==exe.size() && input.at+size<=input.bytes.size() &&
         std::equal(exe.begin(),exe.end(),input.bytes.begin()+input.at),"Iteration canonical MZ bytes differ");
-    input.at+=size;const auto base=image(exe);
+    input.at += size;
+    const Memory base{updater::image(exe), {}};
     uint64_t replays=0,comparisons=0,dispatches=0,writeCount=0,portCount=0,callerFlags=0;unsigned denseCases=0;
     std::array<unsigned,11> outcomes{};std::array<unsigned,16> phaseMasks{};
     constexpr std::array<uint16_t,6> exactCaller{{0x8053,0x8055,0x805b,0x805d,0x8065,0x8067}};
@@ -121,7 +82,7 @@ void replay(const char* path,const char* root) {
             require(address<=1048576 && length<=1048576-address && input.at+length<=input.bytes.size(),"Iteration patch exceeds memory");
             std::copy_n(input.bytes.begin()+input.at,length,initial.bytes.begin()+address);input.at+=length;
         }
-        const auto trace=input.trace(input.number(4));require(trace.size()>1 && trace.size()<=10002 && trace.front()==entry && trace.back()==endpoint,"Iteration trace shape differs");
+        const auto trace=input.columns(input.number(4));require(trace.size()>1 && trace.size()<=10002 && trace.front()==entry && trace.back()==endpoint,"Iteration trace shape differs");
         const bool dense=trace.size()>2;if (dense) ++denseCases;
         std::vector<Write> writes(input.number(4));auto expected=initial;
         for (auto& event:writes) {

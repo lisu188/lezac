@@ -92,6 +92,37 @@ only five pixels apart, at (561,88) and (556,88). A separate red flyer at
 (406,312) removes the item from cell (51,40). The player is at (707,112).
 Count physical rows, not apparent silhouettes or visible pickups.
 
+## Ordered flight
+
+The [flight check](../../tools/level6_campaign_flight.py) runs separately on
+the original bytes and the App's physical actor records. It predicts 12,676
+updates including nine births, 31 moves to earlier slots after removals,
+25 damaging contacts and six conversions. For each update it compares the
+entire 38-byte actor and eight-byte visual. The App also checks the typed
+order, AI, movement, animation, contact flags and remaining timers, including
+corpses until reward conversion. These are the same 4,889 frames as above.
+
+The original decrements the byte timer before testing it (1000:7A9B).
+Each successful source draws four words (7B5C, 7B76, 7B90, 7BAD) before
+any monster steers. At 708E..70B6 a solid floor can reflect downward
+movement before 70D7 checks the shared clock. There are 36 reflections
+and 318 contacts with a platform but no solid floor. The flag is set in
+both cases. At 749A..74FD a lethal hit disables animation and installs
+kind 12, behavior 2 and countdown 25 without updating the HP byte.
+
+There are 17 near and 859 far decisions. Unlike the [earlier endpoint
+check](native_flyer_motion.md#level-6-observation), no search for a matching
+velocity is permitted. On tick 20346 the small bomb at zero-based slot 8
+expires before the flyer at slot 11. From seed 972940174 the first four
+high words produce fragment velocities (142,-69) and (145,234). The next
+two words, 62541 and 37618, produce (-377,176) at speed 386. The flyer
+ends at (479,349) with fractions (24,29). Using the first pair instead
+would give (-144,-19). The final draw of this tick is not attributed here.
+This is a prediction from observed boundaries, not instruction tracing.
+The integer pursuit check covers only these vectors, not arbitrary Real48
+inputs. Other bombs, concurrent bursts and alternate routes are outside
+the scope of this particular draw-order check.
+
 ## Limits
 
 Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots

@@ -38,11 +38,16 @@ def typed_digest(kinds,spawners,bomb_rows,live):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode('ascii')).hexdigest()
 
 
+def original_sources(ds):
+    require(len(ds) == 65536 and ds[0x79a6] == 4, 'unexpected Level 6 spawner extent')
+    return [[ds[0x74c6+30*i+j] for j in (9,10,27)] for i in range(4)]
+
+
 def original_pair(ds):
     raw = original_backing(ds)
-    require(ds[0x208d] <= 30 and ds[0x79a6] == 4, 'unexpected Level 6 actor or spawner extent')
+    require(ds[0x208d] <= 30, 'unexpected Level 6 actor extent')
     kinds = [ds[0x1bd4+38*i] for i in range(ds[0x208d])]
-    spawners = [[ds[0x74c6+30*i+j] for j in (9,10,27)] for i in range(4)]
+    spawners = original_sources(ds)
     return [hashlib.sha256(raw).hexdigest(),
             typed_digest(kinds,spawners,bombs.native_bombs(ds),monsters.original_rows(ds))]
 

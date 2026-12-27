@@ -7,20 +7,21 @@ from level4_flyer_motion import spawn_parameters
 from level6_flyer_motion import resolve
 
 
-def terrain(plane, x, y):
+def terrain(plane, x, y, *, width=110, height=62):
     col, row = (x + 4) // 8, y // 8
-    require(len(plane) == 110 * 62 and 1 <= col < 108 and 1 <= row < 60,
-            'Level 5 actor outside recorded map')
-    center = row * 110 + col
+    require(len(plane) == width * height and 1 <= col < width - 2 and 1 <= row < height - 2,
+            'actor outside recorded map')
+    center = row * width + col
 
     def edge(a, b, limit=0x4c):
         return int(any(1 <= plane[center + d] <= limit for d in (a, b)))
 
     # 6643 and 7062 examine the same pair with different upper limits.
-    flags = [edge(-110, -109), edge(220, 221, 0x52), edge(-1, 109), edge(2, 112)]
-    cells = (plane[center + d] for d in (0, 1, 111, 110))
+    flags = [edge(-width, 1 - width), edge(2 * width, 2 * width + 1, 0x52),
+             edge(-1, width - 1), edge(2, width + 2)]
+    cells = (plane[center + d] for d in (0, 1, width + 1, width))
     damage = sum(2 if cell == 0x75 else int(1 <= cell <= 0x4c) for cell in cells)
-    return flags, edge(220, 221), damage
+    return flags, edge(2 * width, 2 * width + 1), damage
 
 
 def predict_walker(old, shown, plane):

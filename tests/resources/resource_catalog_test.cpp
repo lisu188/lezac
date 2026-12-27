@@ -12,6 +12,11 @@ static_assert(std::is_same_v<decltype(std::declval<AssetCatalog&>().levels()),
                              const std::vector<Level>&>);
 static_assert(std::is_same_v<decltype(std::declval<AssetCatalog&>().sounds()),
                              const SoundBank&>);
+static_assert(std::is_same_v<decltype(std::declval<AssetCatalog&>().gran()),
+                             const GranBank&>);
+template <typename T>
+concept BorrowsGran = requires { std::declval<T>().gran(); };
+static_assert(BorrowsGran<const AssetCatalog&> && !BorrowsGran<AssetCatalog&&>);
 static_assert(std::is_same_v<decltype(std::declval<AssetCatalog&>().palette()),
                              const Palette&>);
 
@@ -61,9 +66,9 @@ int main() {
         checkAtlas(catalog->altSprites(), catalog->altSpriteAtlas(), 21067);
     }
     require(raw.sounds().stepCount == 130 && raw.sounds().payload == json.sounds().payload);
-    require(raw.gran().records.size() == 7 && json.gran().records.size() == 7);
+    require(raw.gran().recordCount() == 7 && raw.gran() == json.gran());
     for (size_t i = 0; i < 7; ++i) {
-        require(raw.gran().records[i].bytes == json.gran().records[i].bytes);
+        require(std::ranges::equal(raw.gran().chunk(i), json.gran().chunk(i)));
         const auto& a = raw.levels()[i];
         const auto& b = json.levels()[i];
         require(a.width == b.width && a.height == b.height && a.tiles == b.tiles &&

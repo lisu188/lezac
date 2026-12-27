@@ -29,7 +29,8 @@ public:
     const SpriteAtlas& spriteAtlas() const && = delete;
     const SpriteAtlas& altSpriteAtlas() const && = delete;
     const SoundBank& sounds() const { return sounds_; }
-    const GranBank& gran() const { return gran_; }
+    const GranBank& gran() const & noexcept { return gran_; }
+    const GranBank& gran() const && = delete;
     const std::vector<Record>& initialRecords() const { return records_; }
     const std::vector<Level>& levels() const { return levels_; }
 

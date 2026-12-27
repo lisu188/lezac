@@ -180,7 +180,8 @@ class SourceGuardrailTests(unittest.TestCase):
     def test_gran_catalog_access_without_alias_rejected(self):
         self.split_gran()
         path = self.root / "src/gameplay/boss.cpp"
-        for access in ("assets_.gran().records", "assets->gran().records", "&AssetCatalog::gran"):
+        for access in ("assets_.gran().records", "assets->gran().records", "&AssetCatalog::gran",
+                       "assets_.gran().payload()", "assets->gran().chunk(0)"):
             with self.subTest(access=access):
                 original = path.read_text()
                 path.write_text(original + "\nvoid Boss::unexpected() { use(" + access + "); }\n")
@@ -192,7 +193,7 @@ class SourceGuardrailTests(unittest.TestCase):
         self.split_gran()
         path = self.root / "src/resources/asset_catalog.hpp"
         source = path.read_text()
-        getter = "    const GranBank& gran() const { return gran_; }\n"
+        getter = "    const GranBank& gran() const & noexcept { return gran_; }\n"
         for replacement in ("", getter + getter):
             with self.subTest(getters=replacement.count("gran()")):
                 path.write_text(source.replace(getter, replacement))

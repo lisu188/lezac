@@ -6273,7 +6273,7 @@ public:
         std::cout << "sound_record_size=" << sounds_.recordSize
                   << " sound_records=" << sounds_.records.size() << '\n';
         std::cout << "gran_record_size=" << gran_.recordSize
-                  << " gran_records=" << gran_.records.size() << '\n';
+                  << " gran_records=" << gran_.recordCount() << '\n';
         std::cout << "records=" << recordStore_.records().size() << '\n';
         for (size_t i = 0; i < recordStore_.records().size(); ++i) {
             std::cout << "record_" << (i + 1) << "=score:" << recordStore_.records()[i].score
@@ -6704,15 +6704,6 @@ public:
             }
             return true;
         };
-        auto sameGran = [](const GranBank& a, const GranBank& b) {
-            if (a.recordSize != b.recordSize || a.records.size() != b.records.size()) {
-                return false;
-            }
-            for (size_t i = 0; i < a.records.size(); ++i) {
-                if (a.records[i].bytes != b.records[i].bytes) return false;
-            }
-            return true;
-        };
         loadJsonAssets();
         Palette jsonPalette = palette_;
         Palette jsonBackgroundPalette = backgroundPalette_;
@@ -6744,7 +6735,7 @@ public:
         if (!sameSprites(fontSprites_, jsonFontSprites)) fail("FONTS.SPR sprites");
         if (!sameRecords(recordStore_.records(), jsonRecords)) fail("RECS.DAT records");
         if (!sameSound(sounds_, jsonSounds)) fail("PROEFS.SON sound bank");
-        if (!sameGran(gran_, jsonGran)) fail("GRAN.MST records");
+        if (gran_ != jsonGran) fail("GRAN.MST records");
         if (levels_ != jsonLevels) fail("LIVELS.SCH levels");
 
         size_t totalSprites = sprites_.sprites.size() + altSprites_.sprites.size() +
@@ -6768,7 +6759,7 @@ public:
                   << " records=" << recordStore_.records().size()
                   << " sound_steps=" << sounds_.stepCount
                   << " sound_chunks=" << sounds_.records.size()
-                  << " gran_records=" << gran_.records.size()
+                  << " gran_records=" << gran_.recordCount()
                   << " levels=" << levels_.size()
                   << " cells=" << cells
                   << " spawners=" << spawners
@@ -8125,27 +8116,12 @@ public:
             throw std::runtime_error("GRAN.MST raw size mismatch");
         }
 
-        auto flattenPayload = [](const GranBank& bank, const char* label) {
-            if (bank.recordSize != kGranRecordSize || bank.records.size() != 7) {
-                throw std::runtime_error(std::string(label) + " GRAN shape mismatch");
-            }
-            std::vector<uint8_t> payload;
-            payload.reserve(bank.recordSize * bank.records.size());
-            for (const GranRecord& record : bank.records) {
-                if (record.bytes.size() != kGranRecordSize) {
-                    throw std::runtime_error(std::string(label) +
-                                             " GRAN record length mismatch");
-                }
-                payload.insert(payload.end(), record.bytes.begin(), record.bytes.end());
-            }
-            return payload;
-        };
-        std::vector<uint8_t> rawPayload = flattenPayload(rawBank, "raw");
-        std::vector<uint8_t> jsonPayload = flattenPayload(jsonBank, "JSON");
+        const auto& rawPayload = rawBank.payload();
+        const auto& jsonPayload = jsonBank.payload();
         if (rawPayload != rawBytes) {
             throw std::runtime_error("GRAN.MST raw loader payload mismatch");
         }
-        if (jsonPayload.size() != rawPayload.size() || jsonPayload != rawPayload) {
+        if (jsonPayload != rawPayload) {
             throw std::runtime_error("GRAN.MST raw/json payload mismatch");
         }
         auto joinedInts = [](const auto& values) {
@@ -8199,9 +8175,9 @@ public:
         }
         std::cout << "gran_raw_roundtrip=ok raw_size=" << rawBytes.size()
                   << " record_size=" << rawBank.recordSize
-                  << " raw_records=" << rawBank.records.size()
+                  << " raw_records=" << rawBank.recordCount()
                   << " payload_size=" << jsonPayload.size()
-                  << " json_records=" << jsonBank.records.size()
+                  << " json_records=" << jsonBank.recordCount()
                   << " raw_json_match=1"
                   << " byte_sum=" << totalSum
                   << " weighted_sum=" << totalWeightedSum
@@ -12049,7 +12025,7 @@ public:
                 << std::setfill('0') << static_cast<int>(value);
             return oss.str();
         };
-        auto printStrideGroup = [&](const std::vector<uint8_t>& bytes, size_t groupIndex) {
+        auto printStrideGroup = [&](GranBank::Chunk bytes, size_t groupIndex) {
             const size_t off = groupIndex * kGranProfileStride;
             std::cout << hexByte(bytes[off]) << hexByte(bytes[off + 1])
                       << hexByte(bytes[off + 2]);
@@ -12059,14 +12035,11 @@ public:
         size_t totalNonzeroGroups = 0;
         std::cout << "gran_record_profile=summary"
                   << " record_size=" << gran_.recordSize
-                  << " records=" << gran_.records.size()
+                  << " records=" << gran_.recordCount()
                   << " stride=" << kGranProfileStride
                   << " groups_per_record=" << kGranProfileGroupsPerRecord << '\n';
-        for (size_t i = 0; i < gran_.records.size(); ++i) {
-            const std::vector<uint8_t>& bytes = gran_.records[i].bytes;
-            if (bytes.size() != kGranRecordSize) {
-                throw std::runtime_error("GRAN.MST profile record length mismatch");
-            }
+        for (size_t i = 0; i < gran_.recordCount(); ++i) {
+            const auto bytes = gran_.chunk(i);
             int byteSum = 0;
             int weightedSum = 0;
             int nonzero = 0;
@@ -12110,12 +12083,12 @@ public:
             std::cout << '\n';
         }
         std::cout << "gran_record_profile=ok"
-                  << " records=" << gran_.records.size()
+                  << " records=" << gran_.recordCount()
                   << " record_size=" << gran_.recordSize
                   << " groups_per_record=" << kGranProfileGroupsPerRecord
                   << " total_nonzero_groups=" << totalNonzeroGroups
                   << " total_zero_groups="
-                  << (gran_.records.size() * kGranProfileGroupsPerRecord - totalNonzeroGroups)
+                  << (gran_.recordCount() * kGranProfileGroupsPerRecord - totalNonzeroGroups)
                   << " total_zero_bytes=" << totalZeroBytes << '\n';
     }
 
@@ -21404,8 +21377,7 @@ public:
     void debugMonsterAnimationOriginal(const std::string& fixturePath) {
         replayMonsterAnimationInApp(fixturePath, false, false);
         const auto shipped = loadRawGran("GRAN.MST");
-        std::vector<uint8_t> granBytes;
-        for (const auto& record : shipped.records) granBytes.insert(granBytes.end(), record.bytes.begin(), record.bytes.end());
+        const auto& granBytes = shipped.payload();
         if (granBytes.size() != 399 || granBytes[0] != 7) throw std::runtime_error("unexpected boss copy fixture");
         for (int seeded = 0; seeded < 2; ++seeded) {
             auto bytes = granBytes;
@@ -21414,8 +21386,7 @@ public:
                     bytes[1 + actor * 38 + 29 + byte] = static_cast<uint8_t>(17 + actor * 31 + byte * 7);
                 }
             }
-            GranBank bank;
-            bank.records.assign(1, GranRecord{bytes});
+            const GranBank bank{bytes};
             monsters_.clear();
             nextActorOrder_ = 1;
             actorSlots_.resetForLevel(actorSpriteDescriptor(1));

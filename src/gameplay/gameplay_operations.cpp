@@ -1667,10 +1667,7 @@ void GameplayOperations::spawnLevel7Boss() {
     }
 
 void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
-        std::vector<uint8_t> granBytes;
-        for (const GranRecord& record : bank.records) {
-            granBytes.insert(granBytes.end(), record.bytes.begin(), record.bytes.end());
-        }
+        const auto& granBytes = bank.payload();
         if (!lezac::resources::GranLayout::hasLevel7Shape(granBytes)) return;
 
         const lezac::gameplay::GranGroup group(granBytes);

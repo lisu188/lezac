@@ -124,7 +124,7 @@ def check_source(root: Path) -> tuple[int, int, int, int, int, int, int]:
                 original_load_refs += 1
             elif catalog_header and line_number in members and declaration == "GranBank gran_;":
                 member_refs += 1
-            elif catalog_header and line_number in members and declaration == "const GranBank& gran() const { return gran_; }":
+            elif catalog_header and line_number in members and declaration == "const GranBank& gran() const & noexcept { return gran_; }":
                 accessor_refs += 1
             elif app_source and line_number in members and declaration == "const GranBank& gran_ = assets_.gran();":
                 alias_refs += 1
@@ -323,7 +323,7 @@ def write_source(root: Path, live_line: str = "", include_debug: bool = True) ->
     )
     write_text(root / "src/resources/asset_catalog.hpp", "\n".join((
         "class AssetCatalog {", "public:",
-        "    const GranBank& gran() const { return gran_; }", "private:",
+        "    const GranBank& gran() const & noexcept { return gran_; }", "private:",
         "    GranBank gran_;", "};", "",
     )))
     write_text(root / "src/resources/asset_catalog.cpp", "\n".join((

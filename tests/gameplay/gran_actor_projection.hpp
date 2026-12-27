@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace lezac::gameplay::test {
@@ -13,9 +14,9 @@ namespace lezac::gameplay::test {
 // Same three resources as audit_gran_actors.py. Only the two controls change
 // bytes, in memory, across the preservation chunks rather than within a row.
 inline resources::GranBank granControl(const resources::AssetCatalog& assets, int mode) {
-    auto bank = assets.gran();
+    auto bytes = assets.gran().payload();
     const auto put = [&](size_t offset, int value) {
-        bank.records.at(offset / bank.recordSize).bytes.at(offset % bank.recordSize) = static_cast<uint8_t>(value);
+        bytes.at(offset) = static_cast<uint8_t>(value);
     };
     const auto word = [&](size_t offset, int value) {
         put(offset, value);
@@ -40,7 +41,7 @@ inline resources::GranBank granControl(const resources::AssetCatalog& assets, in
             word(276 + 4 * i, 32667 - i);
         }
     }
-    return bank;
+    return resources::GranBank{std::move(bytes)};
 }
 
 inline void projectGranActors(std::vector<uint8_t>& result, const resources::AssetCatalog& assets,

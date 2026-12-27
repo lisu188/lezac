@@ -2,12 +2,13 @@
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 from campaign_effect_playback import CampaignEffects
 import campaign_actor_backing as backing
 import natural_level5_entry as campaign
-from level1_fidelity import (ASSETS, fnv1a64, read_ppm, read_route, require, safe_file,
+from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
@@ -19,6 +20,11 @@ DOS_BACKING_SHA = '27666ba461ac22083a6a8ec66e87fb5ea3d608a0c6a173b5b900df81c5dbe
 DOS_DAMAGE_SHA = 'b6b5817838d11db9bebd0c657fb7a4a4c84e291f7848dca10a09dec5469992fa'
 # Derived from original pre-update object planes, not a sampled mid-frame DS word.
 DOS_HIT_CELLS_SHA = 'a23b1b5b62b80e8055a41d05b28a74c262714b1d39d0a8f585db199ba00aff4c'
+DOS_HEAD_DEBITS_SHA = '2fec9a3294287e119ba8e352088f687ebdb8c6a046755515fe562e1c03406ffc'
+DOS_SCRATCH_SHA = '97929d692046a8ab7c371d6882ba9d6a2b059c7f5d7cad1558ebaebebc4e0fa9'
+# Elapsed hundredths have different inputs: observed DOS clock vs. the pinned step.
+DOS_ELAPSED_SHA = 'bb49e1c4003af4bc03b465e7a24ac3f530a6d34d1aba2067f56160ef9a242e7d'
+CPP_ELAPSED_SHA = 'c9ffa6ebda837f5c8cf8597ac37142402c52e50161ca73184934117b2d9ac409'
 DOS_CLOCK = 18237
 # C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
@@ -69,6 +75,71 @@ def check_update(tick, state, flags):
                 'final settlement differs')
     if tick == LAST:
         require(state['flow'][5] == 1 and player['score'] == RESULTS[-1][1], 'final score not settled')
+
+
+def boss_scratch(row):
+    pair = row.get('boss_scratch')
+    require(isinstance(pair, list) and len(pair) == 2 and
+            integer(pair[0], 0, 65535) and integer(pair[1], 0, 255),
+            f"{row['tick']} {row['phase']}: invalid boss scratch")
+    return pair
+
+
+def observe_scratch(shared, elapsed, tick, present, post):
+    cursor, ink = present
+    # 7903 samples elapsed centiseconds every 30 updates. Dirty HUD digits
+    # can replace that word before presentation. Keep both streams exact.
+    timed = (DOS_CLOCK + tick - FIRST) % 30 == 0 and cursor != 0x9db4
+    (elapsed if timed else shared).update(struct.pack('<HH', tick, cursor))
+    shared.update(struct.pack('<HBHB', tick, ink, *post))
+
+
+def head_contact(state, raw):
+    """The typed y is the collision origin, not the sprite's physical y."""
+    head = 2 * 38
+    pos = state['monsters'][0]['position']
+    require(raw[head + 1] == 6 and raw[head + 14:head + 16] == bytes((5, 4))
+            and isinstance(pos, list) and len(pos) == 3 and all(type(n) is int for n in pos),
+            'invalid head geometry')
+    x, y, hotspot = pos
+    visual = struct.unpack_from('<HH', raw, 32 * 38 + 6 * 8)
+    require(visual == (x, y + hotspot) and struct.unpack_from('<b', raw, head + 20)[0] == hotspot,
+            'head position differs from physical visual')
+    tiles = bytes.fromhex(state['tiles_hex'])
+    width, height = state['dimensions']
+    require((width, height) == (140, 52) and len(tiles) == width * height
+            and 0 <= x // 8 <= width - 5 and 0 <= y // 8 <= height - 4,
+            'head box outside Level 7')
+    base = y // 8 * width + x // 8
+    cells = [at for row in range(base, base + width * 4, width)
+             for at in (row, row + 2, row + 4) if tiles[at] == 117]
+    if not cells:
+        return 0, 0, 0, 0
+    cell = cells[-1]
+    matches = [(slot, f[8]) for slot, f in enumerate(state['flames'], 1) if f[0] == cell]
+    require(matches, 'sampled head cell has no flame')
+    owner, mass = matches[-1]
+    return cell, owner, mass, len(cells) * (2 if mass > 1 else 1)
+
+
+def head_debit(tick, contact, before, raw, scratch):
+    """Bind the physical handoff before the player pass can reuse the scratch."""
+    cell, owner, mass, amount = contact
+    cursor, debit = scratch
+    hp, reserve = before
+    left = reserve - int(amount > hp)
+    fatal = left < 0
+    head = 2 * 38
+    after = raw[head + 36], raw[head + 2]
+    # The fatal path replaces the winning slot with the defeat sound request.
+    require(debit == amount, f'{tick}: head debit differs')
+    if amount:
+        require(int.from_bytes(raw[-2:], 'little') == cell and cursor == (61 if fatal else owner),
+                f'{tick}: final cell or winning slot differs')
+    require(fatal == (tick == DEFEAT) and raw[head] == (14 if fatal else 30)
+            and after == ((hp - amount) & 255, 60 if fatal else left),
+            f'{tick}: head health or conversion differs')
+    return struct.pack('<HH7B', tick, cell, owner, mass, debit, hp, reserve, *after)
 
 
 def check_live_segments(row, raw):
@@ -159,21 +230,32 @@ def check_case(case):
     gameplay = hashlib.sha256()
     storage = hashlib.sha256()
     hit_cells = hashlib.sha256()
-    hp_before = last_cell = None
+    debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    hp_before = contact = last_cell = present = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
         check_live_segments(row, raw)
+        if phase == 'input':
+            require('boss_scratch' not in row, f'{tick}: unexpected input scratch')
+        else:
+            scratch = boss_scratch(row)
+            if phase == 'present':
+                present = scratch
+            elif phase == 'post_update' and tick <= CLEAR:
+                observe_scratch(shared, elapsed, tick, present, scratch)
         if tick <= DEFEAT:
             # Final DS:2072 is reused by later calls. Observe the App at
             # the nonplayer handoff, selecting hits by the two DOS-backed
             # HP samples (actor slot two, byte 36), including the fatal hit.
             if phase == 'present':
-                hp_before = raw[2 * 38 + 36]
+                contact = head_contact(state, raw)
+                hp_before = raw[2 * 38 + 36], raw[2 * 38 + 2]
             elif phase == 'after_nonplayers':
                 last_cell = raw[-2:]
-            elif phase == 'post_update' and raw[2 * 38 + 36] != hp_before:
+                debits.update(head_debit(tick, contact, hp_before, raw, scratch))
+            elif phase == 'post_update' and raw[2 * 38 + 36] != hp_before[0]:
                 hit_cells.update(tick.to_bytes(2, 'little') + last_cell)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
@@ -196,6 +278,9 @@ def check_case(case):
     require(gameplay.hexdigest() == DOS_STATE_SHA, 'Level 7 gameplay or map differs from DOS')
     require(storage.hexdigest() == DOS_BACKING_SHA, 'Level 7 physical actor records differ from DOS')
     require(hit_cells.hexdigest() == DOS_HIT_CELLS_SHA, 'Level 7 boss hit cells differ from DOS planes')
+    require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'Level 7 head debits differ from DOS')
+    require(shared.hexdigest() == DOS_SCRATCH_SHA, 'Level 7 shared scratch differs from DOS')
+    require(elapsed.hexdigest() == CPP_ELAPSED_SHA, 'Level 7 fixed-step elapsed words changed')
     require(result_pixels.hexdigest() == CPP_RESULTS_SHA, 'C++ final score frames changed')
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)

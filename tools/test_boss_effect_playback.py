@@ -62,6 +62,81 @@ class BossEffectTests(unittest.TestCase):
                 head['health'][0], head['health'][2] = hp, reserve
                 campaign.check_live_segments(row, raw)
 
+    def test_head_sample_order(self):
+        # Cell 0 is a valid match; odd columns are not sampled. The owner
+        # of the last cell, not a sum of the masses, doubles all samples.
+        raw = bytearray(1612)
+        raw[77], raw[90], raw[91], raw[96] = 6, 5, 4, 252
+        struct.pack_into('<HH', raw, 32 * 38 + 6 * 8, 0, 0)
+        tiles = bytearray(140 * 52)
+        tiles[0] = tiles[1] = 117
+        pos = [0, 4, -4]
+        flames = [[0] * 8 + [1]]
+        state = dict(monsters=[dict(position=pos)], dimensions=[140, 52],
+                     tiles_hex=tiles.hex(), flames=flames)
+        self.assertEqual(campaign.head_contact(state, raw), (0, 1, 1, 1))
+        tiles[424] = 117
+        state['tiles_hex'] = tiles.hex()
+        with self.assertRaisesRegex(EvidenceError, 'no flame'):
+            campaign.head_contact(state, raw)
+        flames.extend([[424] + [0] * 7 + [mass] for mass in (1, 9)])
+        flames.append([0] * 8 + [1])
+        self.assertEqual(campaign.head_contact(state, raw), (424, 3, 9, 4))
+        flames[1], flames[2] = flames[2], flames[1]
+        self.assertEqual(campaign.head_contact(state, raw), (424, 3, 1, 2))
+        for bad in ([0, 0, -4], [0, 4, 4], [False, 4, -4]):
+            with self.subTest(pos=bad), self.assertRaises(EvidenceError):
+                campaign.head_contact(dict(state, monsters=[dict(position=bad)]), raw)
+
+    def test_head_handoff(self):
+        raw = bytearray(1612)
+        raw[76], raw[112], raw[78] = 30, 8, 1
+        raw[-2:] = struct.pack('<H', 5788)
+        impact = (5788, 12, 1, 2)
+
+        def debit(scratch):
+            return campaign.head_debit(22264, impact, (10, 1), raw, scratch)
+
+        self.assertEqual(debit([12, 2]), struct.pack('<HH7B', 22264, 5788, 12, 1, 2, 10, 1, 8, 1))
+        for bad in ([1, 2], [11, 2], [12, 1], [61, 2]):
+            with self.subTest(scratch=bad), self.assertRaisesRegex(EvidenceError, 'debit|winning slot'):
+                debit(bad)
+        for offset in (-2, -1, 76, 78, 112):
+            raw[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                debit([12, 2])
+            raw[offset] ^= 1
+
+    def test_head_borrow_and_conversion(self):
+        raw = bytearray(1612)
+        raw[76] = 30
+        contact = (0, 1, 1, 2)
+        campaign.head_debit(22266, contact, (2, 0), raw, [1, 2])
+        raw[112] = 255
+        campaign.head_debit(22266, contact, (1, 1), raw, [1, 2])
+        raw[76], raw[78] = 14, 60
+        campaign.head_debit(campaign.DEFEAT, contact, (1, 0), raw, [61, 2])
+        with self.assertRaisesRegex(EvidenceError, 'winning slot'):
+            campaign.head_debit(campaign.DEFEAT, contact, (1, 0), raw, [1, 2])
+        raw[78] = 255
+        with self.assertRaisesRegex(EvidenceError, 'conversion'):
+            campaign.head_debit(campaign.DEFEAT, contact, (1, 0), raw, [61, 2])
+
+    def test_scratch_boundaries(self):
+        row = dict(tick=campaign.FIRST, phase='present')
+        for bad in (None, [], [0], [1, 2, 3], [0.0, 0], [False, 1], [1, True], [0, -1], [65536, 0], [0, 256]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(EvidenceError, 'boss scratch'):
+                campaign.boss_scratch(dict(row, boss_scratch=bad))
+        shared, elapsed = hashlib.sha256(), hashlib.sha256()
+        campaign.observe_scratch(shared, elapsed, 22120, [1, 31], [2, 0])
+        campaign.observe_scratch(shared, elapsed, 22123, [9225, 0], [3, 0])
+        campaign.observe_scratch(shared, elapsed, 22513, [0x9db4, 1], [4, 1])
+        direct = (struct.pack('<HHHBHB', 22120, 1, 22120, 31, 2, 0)
+                  + struct.pack('<HBHB', 22123, 0, 3, 0)
+                  + struct.pack('<HHHBHB', 22513, 0x9db4, 22513, 1, 4, 1))
+        self.assertEqual(shared.digest(), hashlib.sha256(direct).digest())
+        self.assertEqual(elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
+
     def test_converted_segment(self):
         ds = bytearray(65536)
         ds[0x1bd4 + 20] = 252

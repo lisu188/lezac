@@ -112,6 +112,45 @@ records and gameplay frames matched DOS. Only the diagnostic projection
 changes. On the fatal update the head becomes kind 14, so offset 2 and
 `health[2]` are again the ordinary timer (60), not the reserve.
 
+### Which flame wins
+
+The optional Level 7 damage trace adds `boss_scratch`: the physical
+DS:2074 word and DS:661E byte. Neither location belongs to the boss
+exclusively. At the nonplayer handoff check the debit on **every** live
+update. Only check the owner if there was a hit. Scan columns 0, 2 and
+4 of the four rows in order. Search the live flame array **backwards**
+for the final sampled cell. If that slot's mass exceeds one, double the
+number of samples, not just the contribution from that slot.
+
+- 1,428 updates, 236 samples on 123 hits, 14 doubled, 267 total damage.
+- At 22,264 slots 1, 2 and 12 share cell 5788. At 22,472 slots 1, 2,
+  16 and 17 share cell 5841. The winning slots are 12 and 17.
+- A debit strictly greater than the low byte borrows from the reserve.
+  At 23,547 defeat overwrites the cursor with the sound request 61 before
+  the handoff. The low byte wraps from 1 to 255 and the timer is 60.
+
+For each live tick the independent DOS audit packs `<HH7B`: tick, final
+cell, one-based slot, mass, debit, and the low byte and reserve/timer at
+each boundary. No hits use zeros for the four contact fields. The original
+positions and flames come from the presentation, the resulting counters
+from post-update. On the C++ side check the collision origin against the
+physical visual and signed hotspot, derive the contact from the typed map
+and flames, and check the actual handoff. This tests an intermediate
+result **derived** from DOS, not an original mid-frame capture.
+
+### Shared scratch
+
+Compare the ink at all 3,386 gameplay boundaries (including 31 at the
+first presentation) and both cursor samples except for 52 elapsed times.
+Each tick contributes the presentation tick and cursor as `<HH` followed
+by `<HBHB` for tick, presentation ink, post-update cursor and ink.
+On 52 of the 57 clock polls the first pair goes to its own digest:
+the fixed replay step and the observed DOS clock differ.
+The DOS audit identifies elapsed hundredths from the two clock samples.
+The other five polls retain the HUD digit source 0x9DB4 and are compared
+directly. The C++ elapsed digest is a regression, not clock equivalence.
+The comparison ends at 23,812; no result-screen DOS scratch is inferred.
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

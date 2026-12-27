@@ -1,100 +1,41 @@
 #include "core/frame_actor_pass.hpp"
+#include "actor_replay.hpp"
 
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) { if (!yes) throw std::runtime_error(message); }
+namespace traceio = lezac::test::replay;
+using traceio::require;
+using traceio::Write;
+using traceio::fingerprint;
+using traceio::members;
+
 constexpr uint16_t kGame=0x1000;
 constexpr uint32_t kIdToggle=0x200000;
 constexpr size_t kProjectionBytes=35707847;
 constexpr uint64_t kProjectionFingerprint=0x4310d227f97d1b8aull;
-constexpr std::array members{&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-    &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-    &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-    &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip};
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    explicit Reader(const std::filesystem::path& path,size_t expected) {
-        require(std::filesystem::file_size(path)==expected,"Frame actor pass input size differs");
-        std::ifstream input(path,std::ios::binary);require(input.good(),"Missing frame actor pass input");
-        bytes={std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
-        require(bytes.size()==expected,"Frame actor pass input extent differs");
-    }
-    uint32_t number(unsigned n) {
-        require(n<=4 && at+n<=bytes.size(),"Truncated frame actor pass fixture");
-        uint32_t value=0;for (unsigned i=0;i<n;++i) value|=uint32_t{bytes[at++]}<<(i*8);return value;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;for (auto member : members) r.*member=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace() {
-        const auto count=number(4);require(count>1 && count<=3000000,"Frame actor pass trace reserve differs");
-        std::vector<DosGetTimeRegisters> rows;rows.reserve(count);DosGetTimeRegisters previous{};
-        for (unsigned i=0;i<count;++i) {
-            const auto mask=number(2);require(mask<0x4000 && (i || mask==0x3fff),"Frame actor pass delta mask differs");
-            for (unsigned c=0;c<members.size();++c)
-                if (mask&(1u<<c)) previous.*members[c]=static_cast<uint16_t>(number(2));
-            if (mask&0x2000u) previous.flags=number(4);
-            rows.push_back(previous);
-        }
-        return rows;
-    }
-};
-uint64_t fingerprint(const std::vector<uint8_t>& raw) {
-    uint64_t value=14695981039346656037ull;
-    for (uint8_t byte : raw) { value^=byte;value*=1099511628211ull; }return value;
+constexpr traceio::Input files{"Missing frame actor pass input", "Truncated frame actor pass fixture"};
+constexpr traceio::IrqPolicy irqPolicy{traceio::Ports::WithTimer,
+    "Unexpected frame actor pass IRQ input", "Unexpected frame actor pass IRQ output"};
+using Memory = traceio::Memory<irqPolicy>;
+
+traceio::Reader openChecked(const std::filesystem::path& path, size_t expected) {
+    return files.checked(path, expected, "Frame actor pass input size differs", "Frame actor pass input extent differs");
 }
-struct Write { uint32_t address;uint8_t size;uint16_t value;bool operator==(const Write&) const = default; };
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);std::vector<Write> writes;
-    static uint32_t address(uint16_t s,uint16_t o) { return (uint32_t{s}*16+o)&0xfffffu; }
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t v,uint8_t n=2) {
-        bytes[a]=static_cast<uint8_t>(v);if (n==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(v>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) { return bytes[address(s,o)]; },
-            [this](uint16_t s,uint16_t o) { return word(s,o); },
-            [this](uint16_t s,uint16_t o) { return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16); },
-            [this](uint16_t s,uint16_t o,uint8_t v) { const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v}); },
-            [this](uint16_t s,uint16_t o,uint16_t v) { const auto a=address(s,o);store(a,v);writes.push_back({a,2,v}); },
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t p) -> uint8_t { require(p==0x61,"Unexpected frame actor pass IRQ input");return 0; },
-            [](uint16_t p,uint8_t) { require(p==0x20 || p==0x61 || p==0x42 || p==0x43,"Unexpected frame actor pass IRQ output"); }
-        };
-    }
-};
+
 Memory image(const std::filesystem::path& root) {
-    Reader exe(root/"LEZAC.EXE",52384);
-    require(fingerprint(exe.bytes)==0x2ae32f89b95e200bull,"Frame actor pass MZ fingerprint differs");
-    require(exe.number(2)==0x5a4d,"Frame actor pass MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;exe.at=24;const auto table=exe.number(2);
-    require(header<exe.bytes.size() && table+relocations*4<=header &&
-        exe.bytes.size()-header+0x10000<=1048576,"Frame actor pass MZ layout differs");
-    Memory result;std::copy(exe.bytes.begin()+header,exe.bytes.end(),result.bytes.begin()+0x10000);exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto offset=exe.number(4),at=0x10000+(offset>>16)*16+(offset&65535);
-        require(at+1<result.bytes.size(),"Frame actor pass relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
+    auto exe = openChecked(root / "LEZAC.EXE", 52384);
+    require(fingerprint(exe.bytes) == 0x2ae32f89b95e200bull, "Frame actor pass MZ fingerprint differs");
+    require(exe.number(2) == 0x5a4d, "Frame actor pass MZ differs");
+    return Memory::relocate(exe, "Frame actor pass MZ layout differs", "Frame actor pass relocation exceeds memory");
 }
 void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned index,size_t row,bool endpoint=false) {
     const auto flags=actual.flags;const bool defined=((actual.flags^expected.flags)&~uint32_t{0x8d5})==0;
@@ -144,7 +85,7 @@ uint64_t irqCheck(FrameActorPassOperation active,Memory memory,uint8_t partialSi
     require(ended,"Finished pass admitted IRQ");return instructions;
 }
 void replay(const char* path,const char* root,std::optional<unsigned> selected=std::nullopt) {
-    Reader input(path,kProjectionBytes);
+    auto input = openChecked(path, kProjectionBytes);
     require(fingerprint(input.bytes)==kProjectionFingerprint,"Pass corpus fingerprint differs");
     for (char c : std::string("LZAPAS01")) require(input.number(1)==static_cast<uint8_t>(c),"Pass magic differs");
     const auto count=input.number(4);require(count==876,"Pass corpus domain differs");const auto base=image(root);
@@ -174,7 +115,8 @@ void replay(const char* path,const char* root,std::optional<unsigned> selected=s
                 "Pass seed exceeds memory");
             std::copy_n(input.bytes.begin()+input.at,size,initial.bytes.begin()+address);input.at+=size;
         }
-        const auto trace=input.trace();compare(trace.front(),entry,index,0,true);
+        const auto trace = input.countedDeltas("Frame actor pass trace reserve differs", "Frame actor pass delta mask differs");
+        compare(trace.front(),entry,index,0,true);
         uint64_t calls=0,returns=0,npcs=0,players=0,posts=0,postEnds=0,bosses=0,skips=0;
         bool inPost=false;
         for (const auto& r : trace) if (r.cs==kGame) {

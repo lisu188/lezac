@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_precontact.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/actor_precontact_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_precontact_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('wrong_player_controls','case 0x6175:al(data(0x1b78));','case 0x6175:al(data(0x1b7d));'),
         ('unsigned_hotspot','case 0x62a4:r.ax=(r.ax&128u) ? static_cast<uint16_t>((r.ax&255u)|0xff00u) : r.ax&255u;',
@@ -55,7 +56,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Precontact mutation changed original sources')

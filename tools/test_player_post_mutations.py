@@ -12,6 +12,7 @@ import check_player_post_fixture as checker
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = 'src/core/player_post.hpp'
 TEST = 'tests/core/player_post_test.cpp'
+REPLAY = 'tests/core/actor_replay.hpp'
 FAULTS = (
     ('nested_return_boundary',
         'const bool returned=before.cs==library() && (before.ip==0x9ab || before.ip==0x4f0);',
@@ -64,10 +65,11 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix='run-', dir=args.out))
-    originals = {name: (ROOT / name).read_bytes() for name in (HEADER, TEST)}
+    originals = {name: (ROOT / name).read_bytes() for name in (HEADER, TEST, REPLAY)}
     protected = {path: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted((ROOT / 'src/core').glob('*')) if path.is_file()}
-    protected[ROOT / TEST] = hashlib.sha256(originals[TEST]).hexdigest()
+    for name in (TEST, REPLAY):
+        protected[ROOT / name] = hashlib.sha256(originals[name]).hexdigest()
     environment = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy')
     results = []
     report = dict(status='failed', results=results, positive_baseline_passed=False,

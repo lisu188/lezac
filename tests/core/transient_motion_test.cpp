@@ -1,81 +1,29 @@
 #include "core/transient_motion.hpp"
+#include "actor_replay.hpp"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) { if (!yes) throw std::runtime_error(message); }
-struct Write { uint32_t address;uint8_t size;uint16_t value;bool operator==(const Write&) const = default; };
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);std::vector<Write> writes;
-    static uint32_t address(uint16_t s,uint16_t o) { return (uint32_t{s}*16+o)&0xfffffu; }
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t value,uint8_t size=2) {
-        bytes[a]=static_cast<uint8_t>(value);if (size==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(value>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) { return bytes[address(s,o)]; },
-            [this](uint16_t s,uint16_t o) { return word(s,o); },
-            [this](uint16_t s,uint16_t o) { return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16); },
-            [this](uint16_t s,uint16_t o,uint8_t v) { const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v}); },
-            [this](uint16_t s,uint16_t o,uint16_t v) { const auto a=address(s,o);store(a,v);writes.push_back({a,2,v}); },
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t p)->uint8_t { require(p==0x61,"Unexpected motion IRQ input");return 0; },
-            [](uint16_t p,uint8_t) { require(p==0x20 || p==0x61 || p==0x42 || p==0x43,"Unexpected motion IRQ output"); }
-        };
-    }
-};
-std::vector<uint8_t> read(const std::filesystem::path& path) {
-    std::ifstream input(path,std::ios::binary);require(input.good(),"Missing motion input");
-    return {std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
-}
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    uint32_t number(unsigned n) {
-        require(n<=4 && at+n<=bytes.size(),"Truncated motion fixture");
-        uint32_t value=0;for (unsigned i=0;i<n;++i) value|=uint32_t{bytes[at++]}<<(i*8);return value;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;
-        for (auto* v : {&r.ax,&r.bx,&r.cx,&r.dx,&r.si,&r.di,&r.bp,&r.cs,&r.ds,&r.es,&r.ss,&r.sp,&r.ip})
-            *v=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace(uint32_t n) {
-        std::vector<DosGetTimeRegisters> rows(n);
-        for (auto member : {&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-                &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-                &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-                &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip})
-            for (auto& r : rows) r.*member=static_cast<uint16_t>(number(2));
-        for (auto& r : rows) r.flags=number(4);
-        return rows;
-    }
-};
+namespace traceio = lezac::test::replay;
+using traceio::require;
+using traceio::Write;
+
+constexpr traceio::Input files{"Missing motion input", "Truncated motion fixture"};
+constexpr traceio::IrqPolicy irqPolicy{traceio::Ports::WithTimer,
+    "Unexpected motion IRQ input", "Unexpected motion IRQ output"};
+using Memory = traceio::Memory<irqPolicy>;
+
 Memory image(const std::vector<uint8_t>& raw) {
-    Reader exe{raw};require(exe.number(2)==0x5a4d,"Motion MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;exe.at=24;const auto table=exe.number(2);
-    require(header<raw.size() && table+relocations*4<=header && raw.size()-header+0x10000<=1048576,"Motion MZ layout differs");
-    Memory result;std::copy(raw.begin()+header,raw.end(),result.bytes.begin()+0x10000);exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto value=exe.number(4),at=0x10000+(value>>16)*16+(value&65535);
-        require(at+1<result.bytes.size(),"Motion relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
+    traceio::Reader exe{raw, files.truncated};
+    require(exe.number(2) == 0x5a4d, "Motion MZ differs");
+    return Memory::relocate(exe, "Motion MZ layout differs", "Motion relocation exceeds memory");
 }
 void compare(const DosGetTimeRegisters& actual,const DosGetTimeRegisters& expected,unsigned index,size_t row) {
     if (actual!=expected) {
@@ -86,9 +34,10 @@ void compare(const DosGetTimeRegisters& actual,const DosGetTimeRegisters& expect
     }
 }
 void replay(const char* path,const char* root) {
-    Reader input{read(path)};require(input.bytes.size()<=16*1024*1024,"Motion fixture exceeds reserve");
+    auto input = files.open(path);
+    require(input.bytes.size()<=16*1024*1024,"Motion fixture exceeds reserve");
     for (char c : std::string("LZTRMO01")) require(input.number(1)==static_cast<uint8_t>(c),"Motion magic differs");
-    const auto count=input.number(4),mzBytes=input.number(4);const auto mz=read(std::filesystem::path(root)/"LEZAC.EXE");
+    const auto count=input.number(4),mzBytes=input.number(4);const auto mz=files.read(std::filesystem::path(root)/"LEZAC.EXE");
     require(count==132928 && mzBytes==mz.size() && input.at+mzBytes<=input.bytes.size(),"Motion corpus/MZ size differs");
     require(std::equal(mz.begin(),mz.end(),input.bytes.begin()+static_cast<std::ptrdiff_t>(input.at)),"Motion canonical MZ bytes differ");
     input.at+=mzBytes;const auto base=image(mz);auto memory=base,expected=base;const auto bus=memory.bus();
@@ -100,7 +49,8 @@ void replay(const char* path,const char* root) {
         const auto width=input.number(2),offset=input.number(2),sp=input.number(2),ss=input.number(2),flags=input.number(4);
         const auto endpoint=input.registers();const std::array points{input.number(4),input.number(4)};
         const auto states=input.number(2);require(states==0 || (states>=2 && states<=32),"Motion dense trace reserve differs");
-        const auto trace=input.trace(states);if (states) ++denseCases;
+        const auto trace = input.columns(states);
+        if (states) ++denseCases;
         const auto returnAddress=Memory::address(static_cast<uint16_t>(ss),static_cast<uint16_t>(sp));
         if (index) for (auto* m : {&memory,&expected}) {
             m->bytes[previousReturn]=base.bytes[previousReturn];

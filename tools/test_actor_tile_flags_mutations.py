@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_tile_flags.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/actor_tile_flags_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_tile_flags_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('wrong_kind_gate','case 0x65da:compare(lb(-15),13);','case 0x65da:compare(lb(-15),12);'),
         ('exclusive_floor_upper','case 0x65e7:compare(data(0x2055),82);','case 0x65e7:compare(data(0x2055),81);'),
@@ -60,7 +61,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Tile mutation changed original sources')

@@ -16,7 +16,8 @@ class BaselineGateTests(unittest.TestCase):
     def exercise(self, failure=None, wrong_fixture=False):
         with tempfile.TemporaryDirectory(prefix='lezac-post-baseline-gate-') as directory:
             root=Path(directory)
-            originals={runner.HEADER:b'protected header\n',runner.TEST:b'protected test\n'}
+            originals={runner.HEADER:b'protected header\n',runner.TEST:b'protected test\n',
+                       runner.REPLAY:b'protected replay helper\n'}
             for name,raw in originals.items():
                 path=root/name
                 path.parent.mkdir(parents=True,exist_ok=True)
@@ -51,6 +52,7 @@ class BaselineGateTests(unittest.TestCase):
             for name,raw in originals.items():
                 self.assertEqual((root/name).read_bytes(),raw)
                 self.assertEqual(report['sources'][name],hashlib.sha256(raw).hexdigest())
+                self.assertEqual(report['protected_sources'][name],report['sources'][name])
             return report,calls
 
     def test_unit_failure(self):
@@ -89,6 +91,12 @@ class BaselineGateTests(unittest.TestCase):
         self.assertEqual(len(calls),3)
         self.assertEqual(report['status'],'passed')
         self.assertTrue(report['positive_baseline_passed'])
+
+
+def load_tests(loader, tests, pattern):
+    if tests.countTestCases() != 6:
+        raise RuntimeError('Expected six mutation runner checks')
+    return tests
 
 
 if __name__=='__main__':

@@ -13,6 +13,7 @@ import check_frame_actor_pass_fixture as checker
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = 'src/core/frame_actor_pass.hpp'
 TEST = 'tests/core/frame_actor_pass_test.cpp'
+REPLAY = 'tests/core/actor_replay.hpp'
 FAULTS = (
     ('caller_ss', 'snapshot(),game,r.ss,r.sp,r.bp,idToggle',
         'snapshot(),game,static_cast<uint16_t>(r.ss+1u),r.sp,r.bp,idToggle'),
@@ -107,10 +108,11 @@ def main():
         raise ValueError('Pass mutation input is not the authenticated frozen projection')
     args.out.mkdir(parents=True, exist_ok=True)
     out = Path(tempfile.mkdtemp(prefix='run-', dir=args.out))
-    originals = {name: (ROOT / name).read_bytes() for name in (HEADER, TEST)}
+    originals = {name: (ROOT / name).read_bytes() for name in (HEADER, TEST, REPLAY)}
     protected = {path: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted((ROOT / 'src/core').glob('*')) if path.is_file()}
-    protected[ROOT / TEST] = hashlib.sha256(originals[TEST]).hexdigest()
+    for name in (TEST, REPLAY):
+        protected[ROOT / name] = hashlib.sha256(originals[name]).hexdigest()
     environment = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy')
     results = []
     report = dict(status='failed', results=results,

@@ -13,7 +13,8 @@ def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     names=('actor_motion.hpp','actor_terrain.hpp')
     headers={name:(ROOT/'src/core'/name).read_bytes() for name in names}
-    test=ROOT/'tests/core/actor_motion_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_motion_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('helper_return_precedence','actor_motion.hpp',
             'else if (r.cs==state_.cpu.gameSegment && r.ip==0x73e5)',
@@ -87,7 +88,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['sources_preserved']=test.read_bytes()==test_bytes and all(
+        report['sources_preserved']=all(p.read_bytes() == raw for p, raw in test_bytes.items()) and all(
             (ROOT/'src/core'/name).read_bytes()==raw for name,raw in headers.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['sources_preserved']:

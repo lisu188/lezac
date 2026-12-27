@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/frame_actor_entry.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/frame_actor_entry_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/frame_actor_entry_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('skip_links','case 0x7ec2:push(0x7ec5);r.ip=0x432a;','case 0x7ec2:r.ip=0x7ec5;'),
         ('wrong_actor_base','case 0x7edb:r.di=arithmetic(r,r.di,0x1bae);','case 0x7edb:r.di=arithmetic(r,r.di,0x1b88);'),
@@ -56,7 +57,7 @@ def run(cxx,fixture,out):
         report['error']=str(error)
         raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Frame actor mutation changed original sources')

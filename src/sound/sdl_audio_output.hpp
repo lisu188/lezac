@@ -20,10 +20,11 @@ public:
     void playSamples(const std::vector<int16_t>& samples);
     void playClockedSamples(const std::vector<int16_t>& samples);
     void discardClockedSamples();
-    Uint32 queuedBytes() const;
+    Uint32 queuedBytes();
     uint64_t droppedClockedBytes() const { return droppedClockedBytes_; }
 private:
     struct StreamDeleter { void operator()(SDL_AudioStream*) const noexcept; };
+    void disableStream() noexcept;
     void queueAudio(const void* data, size_t bytes);
     std::unique_ptr<SDL_AudioStream, StreamDeleter> stream_;
     bool clockedPrimed_ = false;

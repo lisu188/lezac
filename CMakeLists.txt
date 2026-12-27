@@ -570,7 +570,12 @@ if(BUILD_TESTING)
     target_include_directories(lezac_sdl_display_ownership_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(lezac_sdl_display_ownership_test PRIVATE SDL3::Headers)
     add_test(NAME sdl_display_ownership COMMAND lezac_sdl_display_ownership_test)
-    set_tests_properties(cpp23_standard_contract sdl_display_ownership PROPERTIES
+    add_executable(lezac_sdl_audio_output_test
+        tests/sound/sdl_audio_output_test.cpp src/sound/sdl_audio_output.cpp)
+    target_include_directories(lezac_sdl_audio_output_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(lezac_sdl_audio_output_test PRIVATE SDL3::Headers)
+    add_test(NAME sdl_audio_output_ownership COMMAND lezac_sdl_audio_output_test)
+    set_tests_properties(cpp23_standard_contract sdl_display_ownership sdl_audio_output_ownership PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy")
 
     add_executable(lezac_governed_loop_test tests/app/governed_loop_test.cpp)

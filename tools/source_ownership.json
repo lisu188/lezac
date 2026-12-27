@@ -237,6 +237,7 @@
         "src/diagnostics/fixture_reader.hpp",
         "src/diagnostics/hex.hpp",
         "src/diagnostics/original_image.hpp",
+        "src/diagnostics/text_fixture.hpp",
         "src/diagnostics/runtime_oracles.cpp",
         "src/diagnostics/runtime_oracles.hpp",
         "src/diagnostics/nonplayer_motion_fixture.hpp",

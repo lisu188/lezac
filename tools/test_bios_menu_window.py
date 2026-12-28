@@ -2,9 +2,11 @@
 import subprocess
 import sys
 import unittest
+from unittest.mock import Mock, call
 
 from test_bios_menu_input_xdotool import acquire_window
 from test_buffered_menu_repeat_xdotool import acquire_window as acquire_buffered_window
+from test_main_menu_xdotool import window_geometry
 
 
 class WindowTests(unittest.TestCase):
@@ -81,8 +83,22 @@ class BufferedWindowTests(WindowTests):
     acquire = staticmethod(acquire_buffered_window)
 
 
+class MainMenuWindowTests(unittest.TestCase):
+    def test_geometry_retries_with_same_child(self):
+        child = Mock(pid=123)
+        child.poll.return_value = None
+        stale = subprocess.CalledProcessError(1, ["xdotool", "getwindowgeometry"], stderr="BadWindow")
+        xdo = Mock(side_effect=["2097199", "", stale, "4194306", "", "X=0\nY=0\nWIDTH=960\nHEIGHT=600"])
+        self.assertEqual(window_geometry(child, xdo), {"X": "0", "Y": "0", "WIDTH": "960", "HEIGHT": "600"})
+        search = call("search", "--onlyvisible", "--pid", "123", "--name", "Larax")
+        self.assertEqual(xdo.call_args_list, [
+            search, call("windowfocus", "--sync", "2097199"), call("getwindowgeometry", "--shell", "2097199"),
+            search, call("windowfocus", "--sync", "4194306"), call("getwindowgeometry", "--shell", "4194306"),
+        ])
+
+
 if __name__ == "__main__":
     result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]))
     if not result.wasSuccessful():
         raise SystemExit(1)
-    print("bios_menu_window_contract=ok cases=20 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+    print(f"bios_menu_window_contract=ok cases={result.testsRun} ownership=pid visible=1 badwindow_only=1 no_game_restart=1")

@@ -12,6 +12,17 @@ import tempfile
 import time
 
 from check_main_menu_fixture import HEADER, ROOT, load_fixture, require, sha
+from test_bios_menu_input_xdotool import acquire_window
+
+
+def window_geometry(child, xdo):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        require(child.poll() is None, "normal app exited before window discovery")
+        if window := acquire_window(child.pid, xdo):
+            return window[1]
+        time.sleep(.02)
+    raise RuntimeError("normal app window not found")
 
 
 def main():
@@ -36,19 +47,10 @@ def main():
         child = subprocess.Popen([str(args.exe.resolve())], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             def xdo(*command):
-                return subprocess.check_output(["xdotool", *command], text=True, env=env, timeout=5).strip()
+                return subprocess.check_output(["xdotool", *command], text=True, env=env, timeout=5,
+                                               stderr=subprocess.PIPE).strip()
 
-            window = None
-            deadline = time.monotonic() + 15
-            while not window and time.monotonic() < deadline:
-                require(child.poll() is None, "normal app exited before window discovery")
-                try:
-                    window = xdo("search", "--pid", str(child.pid), "--name", "Larax").split()[-1]
-                except (subprocess.CalledProcessError, IndexError):
-                    time.sleep(.02)
-            require(window is not None, "normal app window not found")
-            xdo("windowfocus", "--sync", window)
-            geometry = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).splitlines())
+            geometry = window_geometry(child, xdo)
             x, y, w, h = (int(geometry[k]) for k in ("X", "Y", "WIDTH", "HEIGHT"))
             require((w, h) == (960, 600), "normal app window geometry")
 

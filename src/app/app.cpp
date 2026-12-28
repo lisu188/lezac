@@ -192,15 +192,9 @@ class App {
                     inputMapper_.clearHeldGameplayKeys(replayKeyboard_ ? replayKeyboard_ : SDL_GetKeyboardState(nullptr));
                 }};
     }
-    template<class Function>
-    decltype(auto) withGameplay(Function&& function) {
-        if (diagnosticMode_) return function(gameplayReplay_);
-        return function(gameplay_);
-    }
-    template<class Function>
-    decltype(auto) withGameplay(Function&& function) const {
-        if (diagnosticMode_) return function(gameplayReplay_);
-        return function(gameplay_);
+    decltype(auto) withGameplay(this auto& self, auto&& function) {
+        if (self.diagnosticMode_) return function(self.gameplayReplay_);
+        return function(self.gameplay_);
     }
     GameplayView gameplayView() const { return withGameplay([](const auto& game) { return game.view(); }); }
     template<class Function>
@@ -217,9 +211,6 @@ class App {
         gameplay_.restoreFixture(gameplayReplay_.fixture());
     }
 
-
-
-
     struct AutoplayRouteResult {
         int frames = 0;
         int startX = 0;
@@ -229,8 +220,6 @@ class App {
         int bombTileX = 0;
         int bombTileY = 0;
     };
-
-
 
     static bool sameSoundLatch(const SoundLatch& lhs, const SoundLatch& rhs) {
         return lhs.active == rhs.active &&
@@ -23533,31 +23522,8 @@ private:
     lezac::sound::SoundEngine sound_{sounds_};
     lezac::sound::SdlAudioOutput audioOutput_;
 
-
-
     const GranBank& gran_ = assets_.gran();
     const std::vector<Level>& levels_ = assets_.levels();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     std::function<void()> debugActorPassObserver_;
     FragmentObserver debugFragmentObserver_;
@@ -23570,65 +23536,10 @@ private:
     std::function<void(const char*)> debugReentryBoundaryObserver_;
     DamageLaneObserver debugDamageLaneObserver_;
 
-
-
-
-
-
     std::vector<uint32_t>& fb_ = canvas_.pixels();
     int gameplayViewWidth_ = kScreenW;
     lezac::rendering::ViewportLayout viewportLayout_;
     int playfieldConfiguredCount_ = 0;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-      // DS:79C8; flagged-word rejection leaves this byte unchanged.
-
-
-
-
 
     uint32_t governedRunDeadlineMs_ = 0;
     uint32_t governedRunStartMs_ = 0;
@@ -23636,98 +23547,96 @@ private:
     long governedRunTicks_ = 0;
     lezac::app::GovernedLoop governedLoop_;
 
-
-
-
-
     bool diagnosticMode_ = true;
     bool observeLiveDiagnostics_ = false;
     GameSession gameplay_{gameplayServices()};
     mutable lezac::diagnostics::GameplayReplay gameplayReplay_{gameplayServices()};
-    decltype(gameplayReplay_.fixture().clockedSoundEnabled_)& clockedSoundEnabled_ = gameplayReplay_.fixture().clockedSoundEnabled_;
-    decltype(gameplayReplay_.fixture().soundTimeline_)& soundTimeline_ = gameplayReplay_.fixture().soundTimeline_;
-    decltype(gameplayReplay_.fixture().level_)& level_ = gameplayReplay_.fixture().level_;
-    decltype(gameplayReplay_.fixture().levelIndex_)& levelIndex_ = gameplayReplay_.fixture().levelIndex_;
-    decltype(gameplayReplay_.fixture().playerCount_)& playerCount_ = gameplayReplay_.fixture().playerCount_;
-    decltype(gameplayReplay_.fixture().player_)& player_ = gameplayReplay_.fixture().player_;
-    decltype(gameplayReplay_.fixture().player2_)& player2_ = gameplayReplay_.fixture().player2_;
-    decltype(gameplayReplay_.fixture().spawnerStates_)& spawnerStates_ = gameplayReplay_.fixture().spawnerStates_;
-    decltype(gameplayReplay_.fixture().spawnerStorage_)& spawnerStorage_ = gameplayReplay_.fixture().spawnerStorage_;
-    decltype(gameplayReplay_.fixture().monsters_)& monsters_ = gameplayReplay_.fixture().monsters_;
-    decltype(gameplayReplay_.fixture().bossLinks_)& bossLinks_ = gameplayReplay_.fixture().bossLinks_;
-    decltype(gameplayReplay_.fixture().bossPresent_)& bossPresent_ = gameplayReplay_.fixture().bossPresent_;
-    decltype(gameplayReplay_.fixture().bossDefeated_)& bossDefeated_ = gameplayReplay_.fixture().bossDefeated_;
-    decltype(gameplayReplay_.fixture().bonusDrops_)& bonusDrops_ = gameplayReplay_.fixture().bonusDrops_;
-    decltype(gameplayReplay_.fixture().playerContacts_)& playerContacts_ = gameplayReplay_.fixture().playerContacts_;
-    decltype(gameplayReplay_.fixture().bombs_)& bombs_ = gameplayReplay_.fixture().bombs_;
-    decltype(gameplayReplay_.fixture().flashes_)& flashes_ = gameplayReplay_.fixture().flashes_;
-    decltype(gameplayReplay_.fixture().launchPadMarkers_)& launchPadMarkers_ = gameplayReplay_.fixture().launchPadMarkers_;
-    decltype(gameplayReplay_.fixture().transientActors_)& transientActors_ = gameplayReplay_.fixture().transientActors_;
-    decltype(gameplayReplay_.fixture().cameraShakeTicks_)& cameraShakeTicks_ = gameplayReplay_.fixture().cameraShakeTicks_;
-    decltype(gameplayReplay_.fixture().cameraShakeOffset_)& cameraShakeOffset_ = gameplayReplay_.fixture().cameraShakeOffset_;
-    decltype(gameplayReplay_.fixture().explosionEffects_)& explosionEffects_ = gameplayReplay_.fixture().explosionEffects_;
-    decltype(gameplayReplay_.fixture().flameRecords_)& flameRecords_ = gameplayReplay_.fixture().flameRecords_;
-    decltype(gameplayReplay_.fixture().debrisQueue_)& debrisQueue_ = gameplayReplay_.fixture().debrisQueue_;
-    decltype(gameplayReplay_.fixture().collapseQueue_)& collapseQueue_ = gameplayReplay_.fixture().collapseQueue_;
-    decltype(gameplayReplay_.fixture().damageLaneData_)& damageLaneData_ = gameplayReplay_.fixture().damageLaneData_;
-    decltype(gameplayReplay_.fixture().mapPlaneMemory_)& mapPlaneMemory_ = gameplayReplay_.fixture().mapPlaneMemory_;
-    decltype(gameplayReplay_.fixture().nextCollapseFragmentWord_)& nextCollapseFragmentWord_ = gameplayReplay_.fixture().nextCollapseFragmentWord_;
-    decltype(gameplayReplay_.fixture().bonusRainTicks_)& bonusRainTicks_ = gameplayReplay_.fixture().bonusRainTicks_;
-    decltype(gameplayReplay_.fixture().collected_)& collected_ = gameplayReplay_.fixture().collected_;
-    decltype(gameplayReplay_.fixture().destroyed_)& destroyed_ = gameplayReplay_.fixture().destroyed_;
-    decltype(gameplayReplay_.fixture().completeTimer_)& completeTimer_ = gameplayReplay_.fixture().completeTimer_;
-    decltype(gameplayReplay_.fixture().portalCooldown_)& portalCooldown_ = gameplayReplay_.fixture().portalCooldown_;
-    decltype(gameplayReplay_.fixture().triggerCooldown_)& triggerCooldown_ = gameplayReplay_.fixture().triggerCooldown_;
-    decltype(gameplayReplay_.fixture().portalCooldown2_)& portalCooldown2_ = gameplayReplay_.fixture().portalCooldown2_;
-    decltype(gameplayReplay_.fixture().triggerCooldown2_)& triggerCooldown2_ = gameplayReplay_.fixture().triggerCooldown2_;
-    decltype(gameplayReplay_.fixture().portalDownConsumed_)& portalDownConsumed_ = gameplayReplay_.fixture().portalDownConsumed_;
-    decltype(gameplayReplay_.fixture().energy_)& energy_ = gameplayReplay_.fixture().energy_;
-    decltype(gameplayReplay_.fixture().energy2_)& energy2_ = gameplayReplay_.fixture().energy2_;
-    decltype(gameplayReplay_.fixture().lives_)& lives_ = gameplayReplay_.fixture().lives_;
-    decltype(gameplayReplay_.fixture().lives2_)& lives2_ = gameplayReplay_.fixture().lives2_;
-    decltype(gameplayReplay_.fixture().playerDead_)& playerDead_ = gameplayReplay_.fixture().playerDead_;
-    decltype(gameplayReplay_.fixture().player2Dead_)& player2Dead_ = gameplayReplay_.fixture().player2Dead_;
-    decltype(gameplayReplay_.fixture().reentryTimer_)& reentryTimer_ = gameplayReplay_.fixture().reentryTimer_;
-    decltype(gameplayReplay_.fixture().reentryTimer2_)& reentryTimer2_ = gameplayReplay_.fixture().reentryTimer2_;
-    bool& reentryFire1_ = gameplayReplay_.fixture().fireLatches_.first;
-    bool& reentryFire2_ = gameplayReplay_.fixture().fireLatches_.second;
-    decltype(gameplayReplay_.fixture().reentryGate_)& reentryGate_ = gameplayReplay_.fixture().reentryGate_;
-    uint8_t& noActivePlayerTicks_ = gameplayReplay_.fixture().sharedWait_.ticks;
-    bool& levelRestartPromoted_ = gameplayReplay_.fixture().sharedWait_.promoted;
-    decltype(gameplayReplay_.fixture().levelIntroFrame_)& levelIntroFrame_ = gameplayReplay_.fixture().levelIntroFrame_;
-    decltype(gameplayReplay_.fixture().deathStateTimer_)& deathStateTimer_ = gameplayReplay_.fixture().deathStateTimer_;
-    decltype(gameplayReplay_.fixture().deathStateTimer2_)& deathStateTimer2_ = gameplayReplay_.fixture().deathStateTimer2_;
-    decltype(gameplayReplay_.fixture().pendingLifeLoss_)& pendingLifeLoss_ = gameplayReplay_.fixture().pendingLifeLoss_;
-    decltype(gameplayReplay_.fixture().pendingLifeLoss2_)& pendingLifeLoss2_ = gameplayReplay_.fixture().pendingLifeLoss2_;
-    decltype(gameplayReplay_.fixture().state2Visual_)& state2Visual_ = gameplayReplay_.fixture().state2Visual_;
-    decltype(gameplayReplay_.fixture().state2Visual2_)& state2Visual2_ = gameplayReplay_.fixture().state2Visual2_;
-    decltype(gameplayReplay_.fixture().state2Effect_)& state2Effect_ = gameplayReplay_.fixture().state2Effect_;
-    decltype(gameplayReplay_.fixture().state2Effect2_)& state2Effect2_ = gameplayReplay_.fixture().state2Effect2_;
-    decltype(gameplayReplay_.fixture().state2VisualCursorPreview_)& state2VisualCursorPreview_ = gameplayReplay_.fixture().state2VisualCursorPreview_;
-    decltype(gameplayReplay_.fixture().state2VisualRowPreview_)& state2VisualRowPreview_ = gameplayReplay_.fixture().state2VisualRowPreview_;
-    decltype(gameplayReplay_.fixture().damageCooldown_)& damageCooldown_ = gameplayReplay_.fixture().damageCooldown_;
-    decltype(gameplayReplay_.fixture().damageCooldown2_)& damageCooldown2_ = gameplayReplay_.fixture().damageCooldown2_;
-    decltype(gameplayReplay_.fixture().levelResetGeneration_)& levelResetGeneration_ = gameplayReplay_.fixture().levelResetGeneration_;
-    decltype(gameplayReplay_.fixture().bombInventory_)& bombInventory_ = gameplayReplay_.fixture().bombInventory_;
-    decltype(gameplayReplay_.fixture().bombInventory2_)& bombInventory2_ = gameplayReplay_.fixture().bombInventory2_;
-    decltype(gameplayReplay_.fixture().weaponSwitchHoldTicks_)& weaponSwitchHoldTicks_ = gameplayReplay_.fixture().weaponSwitchHoldTicks_;
-    decltype(gameplayReplay_.fixture().weaponSwitchHoldTicks2_)& weaponSwitchHoldTicks2_ = gameplayReplay_.fixture().weaponSwitchHoldTicks2_;
-    decltype(gameplayReplay_.fixture().logicTick_)& logicTick_ = gameplayReplay_.fixture().logicTick_;
-    decltype(gameplayReplay_.fixture().nextActorOrder_)& nextActorOrder_ = gameplayReplay_.fixture().nextActorOrder_;
-    decltype(gameplayReplay_.fixture().actorSlots_)& actorSlots_ = gameplayReplay_.fixture().actorSlots_;
-    decltype(gameplayReplay_.fixture().monsterTileDamageDelta_)& monsterTileDamageDelta_ = gameplayReplay_.fixture().monsterTileDamageDelta_;
-    decltype(gameplayReplay_.fixture().tileSeederResult_)& tileSeederResult_ = gameplayReplay_.fixture().tileSeederResult_;
-    decltype(gameplayReplay_.fixture().legacyActorSeedsEnabled_)& legacyActorSeedsEnabled_ = gameplayReplay_.fixture().legacyActorSeedsEnabled_;
-    decltype(gameplayReplay_.fixture().legacyActorAdoptions_)& legacyActorAdoptions_ = gameplayReplay_.fixture().legacyActorAdoptions_;
-    decltype(gameplayReplay_.fixture().legacyActorRetirements_)& legacyActorRetirements_ = gameplayReplay_.fixture().legacyActorRetirements_;
-    decltype(gameplayReplay_.fixture().pendingActorConversions_)& pendingActorConversions_ = gameplayReplay_.fixture().pendingActorConversions_;
-    decltype(gameplayReplay_.fixture().orderedActorPass_)& orderedActorPass_ = gameplayReplay_.fixture().orderedActorPass_;
-    decltype(gameplayReplay_.fixture().randomSeed_)& randomSeed_ = gameplayReplay_.fixture().randomSeed_;
-    decltype(gameplayReplay_.fixture().corpseRewardRoll_)& corpseRewardRoll_ = gameplayReplay_.fixture().corpseRewardRoll_;
-    decltype(gameplayReplay_.fixture().score_)& score_ = gameplayReplay_.fixture().score_;
-    decltype(gameplayReplay_.fixture().score2_)& score2_ = gameplayReplay_.fixture().score2_;
+    GameplayFixture& replayState_ = gameplayReplay_.fixture();
 
-void initSdl() {
+    decltype(GameplayFixture::clockedSoundEnabled_)& clockedSoundEnabled_ = replayState_.clockedSoundEnabled_;
+    decltype(GameplayFixture::soundTimeline_)& soundTimeline_ = replayState_.soundTimeline_;
+    decltype(GameplayFixture::level_)& level_ = replayState_.level_;
+    decltype(GameplayFixture::levelIndex_)& levelIndex_ = replayState_.levelIndex_;
+    decltype(GameplayFixture::playerCount_)& playerCount_ = replayState_.playerCount_;
+    decltype(GameplayFixture::player_)& player_ = replayState_.player_;
+    decltype(GameplayFixture::player2_)& player2_ = replayState_.player2_;
+    decltype(GameplayFixture::spawnerStates_)& spawnerStates_ = replayState_.spawnerStates_;
+    decltype(GameplayFixture::spawnerStorage_)& spawnerStorage_ = replayState_.spawnerStorage_;
+    decltype(GameplayFixture::monsters_)& monsters_ = replayState_.monsters_;
+    decltype(GameplayFixture::bossLinks_)& bossLinks_ = replayState_.bossLinks_;
+    decltype(GameplayFixture::bossPresent_)& bossPresent_ = replayState_.bossPresent_;
+    decltype(GameplayFixture::bossDefeated_)& bossDefeated_ = replayState_.bossDefeated_;
+    decltype(GameplayFixture::bonusDrops_)& bonusDrops_ = replayState_.bonusDrops_;
+    decltype(GameplayFixture::playerContacts_)& playerContacts_ = replayState_.playerContacts_;
+    decltype(GameplayFixture::bombs_)& bombs_ = replayState_.bombs_;
+    decltype(GameplayFixture::flashes_)& flashes_ = replayState_.flashes_;
+    decltype(GameplayFixture::launchPadMarkers_)& launchPadMarkers_ = replayState_.launchPadMarkers_;
+    decltype(GameplayFixture::transientActors_)& transientActors_ = replayState_.transientActors_;
+    decltype(GameplayFixture::cameraShakeTicks_)& cameraShakeTicks_ = replayState_.cameraShakeTicks_;
+    decltype(GameplayFixture::cameraShakeOffset_)& cameraShakeOffset_ = replayState_.cameraShakeOffset_;
+    decltype(GameplayFixture::explosionEffects_)& explosionEffects_ = replayState_.explosionEffects_;
+    decltype(GameplayFixture::flameRecords_)& flameRecords_ = replayState_.flameRecords_;
+    decltype(GameplayFixture::debrisQueue_)& debrisQueue_ = replayState_.debrisQueue_;
+    decltype(GameplayFixture::collapseQueue_)& collapseQueue_ = replayState_.collapseQueue_;
+    decltype(GameplayFixture::damageLaneData_)& damageLaneData_ = replayState_.damageLaneData_;
+    decltype(GameplayFixture::mapPlaneMemory_)& mapPlaneMemory_ = replayState_.mapPlaneMemory_;
+    decltype(GameplayFixture::nextCollapseFragmentWord_)& nextCollapseFragmentWord_ = replayState_.nextCollapseFragmentWord_;
+    decltype(GameplayFixture::bonusRainTicks_)& bonusRainTicks_ = replayState_.bonusRainTicks_;
+    decltype(GameplayFixture::collected_)& collected_ = replayState_.collected_;
+    decltype(GameplayFixture::destroyed_)& destroyed_ = replayState_.destroyed_;
+    decltype(GameplayFixture::completeTimer_)& completeTimer_ = replayState_.completeTimer_;
+    decltype(GameplayFixture::portalCooldown_)& portalCooldown_ = replayState_.portalCooldown_;
+    decltype(GameplayFixture::triggerCooldown_)& triggerCooldown_ = replayState_.triggerCooldown_;
+    decltype(GameplayFixture::portalCooldown2_)& portalCooldown2_ = replayState_.portalCooldown2_;
+    decltype(GameplayFixture::triggerCooldown2_)& triggerCooldown2_ = replayState_.triggerCooldown2_;
+    decltype(GameplayFixture::portalDownConsumed_)& portalDownConsumed_ = replayState_.portalDownConsumed_;
+    decltype(GameplayFixture::energy_)& energy_ = replayState_.energy_;
+    decltype(GameplayFixture::energy2_)& energy2_ = replayState_.energy2_;
+    decltype(GameplayFixture::lives_)& lives_ = replayState_.lives_;
+    decltype(GameplayFixture::lives2_)& lives2_ = replayState_.lives2_;
+    decltype(GameplayFixture::playerDead_)& playerDead_ = replayState_.playerDead_;
+    decltype(GameplayFixture::player2Dead_)& player2Dead_ = replayState_.player2Dead_;
+    decltype(GameplayFixture::reentryTimer_)& reentryTimer_ = replayState_.reentryTimer_;
+    decltype(GameplayFixture::reentryTimer2_)& reentryTimer2_ = replayState_.reentryTimer2_;
+    bool& reentryFire1_ = replayState_.fireLatches_.first;
+    bool& reentryFire2_ = replayState_.fireLatches_.second;
+    decltype(GameplayFixture::reentryGate_)& reentryGate_ = replayState_.reentryGate_;
+    uint8_t& noActivePlayerTicks_ = replayState_.sharedWait_.ticks;
+    bool& levelRestartPromoted_ = replayState_.sharedWait_.promoted;
+    decltype(GameplayFixture::levelIntroFrame_)& levelIntroFrame_ = replayState_.levelIntroFrame_;
+    decltype(GameplayFixture::deathStateTimer_)& deathStateTimer_ = replayState_.deathStateTimer_;
+    decltype(GameplayFixture::deathStateTimer2_)& deathStateTimer2_ = replayState_.deathStateTimer2_;
+    decltype(GameplayFixture::pendingLifeLoss_)& pendingLifeLoss_ = replayState_.pendingLifeLoss_;
+    decltype(GameplayFixture::pendingLifeLoss2_)& pendingLifeLoss2_ = replayState_.pendingLifeLoss2_;
+    decltype(GameplayFixture::state2Visual_)& state2Visual_ = replayState_.state2Visual_;
+    decltype(GameplayFixture::state2Visual2_)& state2Visual2_ = replayState_.state2Visual2_;
+    decltype(GameplayFixture::state2Effect_)& state2Effect_ = replayState_.state2Effect_;
+    decltype(GameplayFixture::state2Effect2_)& state2Effect2_ = replayState_.state2Effect2_;
+    decltype(GameplayFixture::state2VisualCursorPreview_)& state2VisualCursorPreview_ = replayState_.state2VisualCursorPreview_;
+    decltype(GameplayFixture::state2VisualRowPreview_)& state2VisualRowPreview_ = replayState_.state2VisualRowPreview_;
+    decltype(GameplayFixture::damageCooldown_)& damageCooldown_ = replayState_.damageCooldown_;
+    decltype(GameplayFixture::damageCooldown2_)& damageCooldown2_ = replayState_.damageCooldown2_;
+    decltype(GameplayFixture::levelResetGeneration_)& levelResetGeneration_ = replayState_.levelResetGeneration_;
+    decltype(GameplayFixture::bombInventory_)& bombInventory_ = replayState_.bombInventory_;
+    decltype(GameplayFixture::bombInventory2_)& bombInventory2_ = replayState_.bombInventory2_;
+    decltype(GameplayFixture::weaponSwitchHoldTicks_)& weaponSwitchHoldTicks_ = replayState_.weaponSwitchHoldTicks_;
+    decltype(GameplayFixture::weaponSwitchHoldTicks2_)& weaponSwitchHoldTicks2_ = replayState_.weaponSwitchHoldTicks2_;
+    decltype(GameplayFixture::logicTick_)& logicTick_ = replayState_.logicTick_;
+    decltype(GameplayFixture::nextActorOrder_)& nextActorOrder_ = replayState_.nextActorOrder_;
+    decltype(GameplayFixture::actorSlots_)& actorSlots_ = replayState_.actorSlots_;
+    decltype(GameplayFixture::monsterTileDamageDelta_)& monsterTileDamageDelta_ = replayState_.monsterTileDamageDelta_;
+    // DS:79C8; flagged-word rejection leaves this byte unchanged.
+    decltype(GameplayFixture::tileSeederResult_)& tileSeederResult_ = replayState_.tileSeederResult_;
+    decltype(GameplayFixture::legacyActorSeedsEnabled_)& legacyActorSeedsEnabled_ = replayState_.legacyActorSeedsEnabled_;
+    decltype(GameplayFixture::legacyActorAdoptions_)& legacyActorAdoptions_ = replayState_.legacyActorAdoptions_;
+    decltype(GameplayFixture::legacyActorRetirements_)& legacyActorRetirements_ = replayState_.legacyActorRetirements_;
+    decltype(GameplayFixture::pendingActorConversions_)& pendingActorConversions_ = replayState_.pendingActorConversions_;
+    decltype(GameplayFixture::randomSeed_)& randomSeed_ = replayState_.randomSeed_;
+    decltype(GameplayFixture::corpseRewardRoll_)& corpseRewardRoll_ = replayState_.corpseRewardRoll_;
+    decltype(GameplayFixture::score_)& score_ = replayState_.score_;
+    decltype(GameplayFixture::score2_)& score2_ = replayState_.score2_;
+
+    void initSdl() {
         sdl_.initialize();
         display_.initialize();
         initAudio();

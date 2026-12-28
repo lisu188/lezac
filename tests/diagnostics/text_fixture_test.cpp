@@ -17,6 +17,13 @@ void rejects(std::string_view expected, auto action) {
 }
 
 int main() try {
+    std::istringstream input("\r\n# comment\r\n # data\r\n\n# record\r\nlast\r\r");
+    std::string line;
+    if (!fixture::nextRecord(input, line) || line != " # data" ||
+        !fixture::nextRecord(input, line, fixture::Comments::Keep) || line != "# record" ||
+        !fixture::nextRecord(input, line) || line != "last\r" || fixture::nextRecord(input, line))
+        throw std::runtime_error("incorrect fixture line filtering");
+
     using Bytes = std::vector<uint8_t>;
     const auto bytes = fixture::byteReader("bad hex");
     const auto mixed = fixture::byteReader("bad hex", fixture::HexCase::Mixed);

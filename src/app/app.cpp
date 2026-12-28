@@ -124,8 +124,12 @@ using lezac::diagnostics::hex2;
 using lezac::diagnostics::hex4;
 using lezac::diagnostics::hex64;
 
+void rejectIf(bool failed, const char* message) {
+    if (failed) [[unlikely]] throw std::runtime_error(message);
+}
+
 void require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
+    rejectIf(!condition, message);
 }
 
 ActorAnimation fixtureAnimation(const std::vector<uint8_t>& raw, size_t at) {
@@ -188,15 +192,9 @@ class App {
                     inputMapper_.clearHeldGameplayKeys(replayKeyboard_ ? replayKeyboard_ : SDL_GetKeyboardState(nullptr));
                 }};
     }
-    template<class Function>
-    decltype(auto) withGameplay(Function&& function) {
-        if (diagnosticMode_) return function(gameplayReplay_);
-        return function(gameplay_);
-    }
-    template<class Function>
-    decltype(auto) withGameplay(Function&& function) const {
-        if (diagnosticMode_) return function(gameplayReplay_);
-        return function(gameplay_);
+    decltype(auto) withGameplay(this auto& self, auto&& function) {
+        if (self.diagnosticMode_) return function(self.gameplayReplay_);
+        return function(self.gameplay_);
     }
     GameplayView gameplayView() const { return withGameplay([](const auto& game) { return game.view(); }); }
     template<class Function>
@@ -213,9 +211,6 @@ class App {
         gameplay_.restoreFixture(gameplayReplay_.fixture());
     }
 
-
-
-
     struct AutoplayRouteResult {
         int frames = 0;
         int startX = 0;
@@ -225,8 +220,6 @@ class App {
         int bombTileX = 0;
         int bombTileY = 0;
     };
-
-
 
     static bool sameSoundLatch(const SoundLatch& lhs, const SoundLatch& rhs) {
         return lhs.active == rhs.active &&
@@ -262,17 +255,15 @@ public:
         debugInteractiveTickObserver_ = {};
         const auto view = gameplay_.view();
         const auto copies = gameplay_.fixtureCopyCounts();
-        if (diagnosticMode_ || observeLiveDiagnostics_ || copies.snapshots || copies.restores ||
-            view.logicTick_ < 12 || !fired || gameplayReplay_.fixture().logicTick_ != 987654 ||
-            gameplayReplay_.fixture().playerCount_ != 9 || !gameplayReplay_.fixture().level_.tiles.empty()) {
-            throw std::runtime_error("ordinary live loop crossed the detached fixture boundary");
-        }
+        rejectIf(diagnosticMode_ || observeLiveDiagnostics_ || copies.snapshots || copies.restores ||
+                 view.logicTick_ < 12 || !fired || gameplayReplay_.fixture().logicTick_ != 987654 ||
+                 gameplayReplay_.fixture().playerCount_ != 9 || !gameplayReplay_.fixture().level_.tiles.empty(),
+                 "ordinary live loop crossed the detached fixture boundary");
         const auto order = prepareRenderState();
         const auto world = worldRenderView(order);
-        if (&world.level != &view.level_ || &world.monsters != &view.monsters_ ||
-            world.mapMemory != &view.mapPlaneMemory_ || world.physicalVisuals != &view.actorSlots_.state()) {
-            throw std::runtime_error("live rendering projected detached gameplay storage");
-        }
+        rejectIf(&world.level != &view.level_ || &world.monsters != &view.monsters_ ||
+                 world.mapMemory != &view.mapPlaneMemory_ || world.physicalVisuals != &view.actorSlots_.state(),
+                 "live rendering projected detached gameplay storage");
         const auto projectedCopies = gameplay_.fixtureCopyCounts();
         if (projectedCopies.snapshots || projectedCopies.restores)
             throw std::runtime_error("live render projection copied a gameplay fixture");
@@ -803,10 +794,7 @@ public:
                 "measured tick rate " + std::to_string(ticksPerSecond) +
                 " fell below the governed band's host-stall floor");
         }
-        if (logicTicks != ticks) {
-            throw std::runtime_error(
-                "gameplay ticks did not track loop ticks one-for-one");
-        }
+        rejectIf(logicTicks != ticks, "gameplay ticks did not track loop ticks one-for-one");
         // An aggregate rate is blind to burstiness: a loop delivering several
         // ticks at once and then sleeping averages out correctly while
         // playing nothing like the original. Bound the worst gap between
@@ -856,42 +844,31 @@ public:
 
         pushKeyDown(SDLK_I);
         processEvents(running);
-        if (ui_.snapshot().page != MenuPage::Info) {
-            throw std::runtime_error("info key did not open info page");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Info, "info key did not open info page");
 
         pushKeyDown(SDLK_Z);
         processEvents(running);
-        if (ui_.snapshot().page != MenuPage::Instructions) {
-            throw std::runtime_error("instructions key did not open instructions page");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Instructions, "instructions key did not open instructions page");
 
         pushKeyDown(SDLK_R);
         processEvents(running);
-        if (ui_.snapshot().page != MenuPage::Records) {
-            throw std::runtime_error("records key did not open records page");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Records, "records key did not open records page");
 
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
-        if (ui_.snapshot().page != MenuPage::Main || !ui_.snapshot().menu) {
-            throw std::runtime_error("Escape did not return records page to menu");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || !ui_.snapshot().menu,
+                 "Escape did not return records page to menu");
 
         pushKeyDown(SDLK_2);
         processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 2) {
-            throw std::runtime_error("two-player key did not start two-player mode");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 2, "two-player key did not start two-player mode");
 
         int twoPlayerViewWidth = gameplayViewWidth_;
         pushKeyDown(SDLK_R);
         processEvents(running);
         pushKeyDown(SDLK_E);
         processEvents(running);
-        if (gameplayViewWidth_ != twoPlayerViewWidth) {
-            throw std::runtime_error("two-player game changed one-player view width");
-        }
+        rejectIf(gameplayViewWidth_ != twoPlayerViewWidth, "two-player game changed one-player view width");
 
         size_t twoPlayerBombs = bombs_.size();
         int player1BombX = (static_cast<int>(player_.x) + 4) / 8;
@@ -903,27 +880,23 @@ public:
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != twoPlayerBombs + 1 ||
-            bombs_.back().owner != 1 ||
-            bombs_.back().x != player1BombX || bombs_.back().y != player1BombY) {
-            throw std::runtime_error("N key did not place player 1 bomb in two-player mode");
-        }
-        if (bombInventory_.counts[0] != player1SmallBombs - 1 ||
-            bombInventory2_.counts[0] != player2SmallBombs) {
-            throw std::runtime_error("N key did not consume player 1 inventory only");
-        }
+        rejectIf(bombs_.size() != twoPlayerBombs + 1 ||
+                 bombs_.back().owner != 1 ||
+                 bombs_.back().x != player1BombX || bombs_.back().y != player1BombY,
+                 "N key did not place player 1 bomb in two-player mode");
+        rejectIf(bombInventory_.counts[0] != player1SmallBombs - 1 ||
+                 bombInventory2_.counts[0] != player2SmallBombs,
+                 "N key did not consume player 1 inventory only");
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != twoPlayerBombs + 2 ||
-            bombs_.back().owner != 2 ||
-            bombs_.back().x != player2BombX || bombs_.back().y != player2BombY) {
-            throw std::runtime_error("keypad 0 did not place player 2 bomb in two-player mode");
-        }
-        if (bombInventory_.counts[0] != player1SmallBombs - 1 ||
-            bombInventory2_.counts[0] != player2SmallBombs - 1) {
-            throw std::runtime_error("keypad 0 did not consume player 2 inventory only");
-        }
+        rejectIf(bombs_.size() != twoPlayerBombs + 2 ||
+                 bombs_.back().owner != 2 ||
+                 bombs_.back().x != player2BombX || bombs_.back().y != player2BombY,
+                 "keypad 0 did not place player 2 bomb in two-player mode");
+        rejectIf(bombInventory_.counts[0] != player1SmallBombs - 1 ||
+                 bombInventory2_.counts[0] != player2SmallBombs - 1,
+                 "keypad 0 did not consume player 2 inventory only");
 
         resetLevel(0);
         size_t insertBombs = bombs_.size();
@@ -934,30 +907,25 @@ public:
         pushKeyDown(SDLK_INSERT);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != insertBombs + 1 ||
-            bombs_.back().owner != 2 ||
-            bombs_.back().x != player2BombX || bombs_.back().y != player2BombY) {
-            throw std::runtime_error("Insert did not place player 2 bomb in two-player mode");
-        }
-        if (bombInventory_.counts[0] != insertPlayer1SmallBombs ||
-            bombInventory2_.counts[0] != insertPlayer2SmallBombs - 1) {
-            throw std::runtime_error("Insert did not consume player 2 inventory only");
-        }
+        rejectIf(bombs_.size() != insertBombs + 1 ||
+                 bombs_.back().owner != 2 ||
+                 bombs_.back().x != player2BombX || bombs_.back().y != player2BombY,
+                 "Insert did not place player 2 bomb in two-player mode");
+        rejectIf(bombInventory_.counts[0] != insertPlayer1SmallBombs ||
+                 bombInventory2_.counts[0] != insertPlayer2SmallBombs - 1,
+                 "Insert did not consume player 2 inventory only");
 
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver) {
-            throw std::runtime_error("Escape did not end the two-player game");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver,
+                 "Escape did not end the two-player game");
 
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
 
         pushKeyDown(SDLK_2);
         processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 2) {
-            throw std::runtime_error("two-player restart key did not leave menu");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 2, "two-player restart key did not leave menu");
 
         energy_ = 0;
         lives_ = 3;
@@ -988,35 +956,31 @@ public:
         size_t beforePlayer2ReentryBombs = bombs_.size();
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
-        if (ui_.snapshot().menu || !player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
-            reentryTimer2_ <= 0 || playerDead_) {
-            throw std::runtime_error("player 2 death did not enter reentry state");
-        }
+        rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
+                 reentryTimer2_ <= 0 || playerDead_,
+                 "player 2 death did not enter reentry state");
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
-        if (!player2Dead_ || energy2_ != 100 ||
-            bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0) {
-            throw std::runtime_error("keypad 0 bypassed player 2 state-2 death gate");
-        }
+        rejectIf(!player2Dead_ || energy2_ != 100 ||
+                 bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0,
+                 "keypad 0 bypassed player 2 state-2 death gate");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(2);
         }
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls({}, 0);
-        if (player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
-            bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0) {
-            throw std::runtime_error("keypad 0 did not reenter player 2 after death");
-        }
+        rejectIf(player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
+                 bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0,
+                 "keypad 0 did not reenter player 2 after death");
         size_t afterPlayer2ReentryBombs = bombs_.size();
         int player2BombsAfterReentry = bombInventory2_.counts[0];
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != afterPlayer2ReentryBombs + 1 ||
-            bombInventory2_.counts[0] != player2BombsAfterReentry - 1) {
-            throw std::runtime_error("keypad 0 did not fire for player 2 after reentry");
-        }
+        rejectIf(bombs_.size() != afterPlayer2ReentryBombs + 1 ||
+                 bombInventory2_.counts[0] != player2BombsAfterReentry - 1,
+                 "keypad 0 did not fire for player 2 after reentry");
 
         energy2_ = 0;
         lives_ = 3;
@@ -1024,77 +988,64 @@ public:
         damageCooldown2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
-        if (ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || !pendingLifeLoss2_ ||
-            lives_ != 3 || playerDead_) {
-            throw std::runtime_error("player 2 final life did not enter state-2");
-        }
+        rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || !pendingLifeLoss2_ ||
+                 lives_ != 3 || playerDead_,
+                 "player 2 final life did not enter state-2");
         size_t afterPlayer2OutBombs = bombs_.size();
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
-        if (!player2Dead_ || bombs_.size() != afterPlayer2OutBombs) {
-            throw std::runtime_error("player 2 reentered or fired during final state-2");
-        }
+        rejectIf(!player2Dead_ || bombs_.size() != afterPlayer2OutBombs,
+                 "player 2 reentered or fired during final state-2");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(2);
         }
-        if (ui_.snapshot().menu || !player2Dead_ || lives2_ != -1 || pendingLifeLoss2_) {
-            throw std::runtime_error("player 2 final life was not consumed after state-2");
-        }
+        rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != -1 || pendingLifeLoss2_,
+                 "player 2 final life was not consumed after state-2");
 
         energy_ = 0;
         lives_ = 0;
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (ui_.snapshot().menu || !playerDead_ || lives_ != 0 || !pendingLifeLoss_) {
-            throw std::runtime_error("player 1 final life did not enter state-2");
-        }
+        rejectIf(ui_.snapshot().menu || !playerDead_ || lives_ != 0 || !pendingLifeLoss_,
+                 "player 1 final life did not enter state-2");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(1);
         }
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver) {
-            throw std::runtime_error("both players out of lives did not end game");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver,
+                 "both players out of lives did not end game");
 
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main) {
-            throw std::runtime_error("game-over confirm did not return to main menu");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main,
+                 "game-over confirm did not return to main menu");
 
         pushKeyDown(SDLK_1);
         processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1) {
-            throw std::runtime_error("start key did not leave menu");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1, "start key did not leave menu");
 
         energy_ = 0;
         lives_ = 3;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || reentryTimer_ <= 0) {
-            throw std::runtime_error("player death did not enter reentry state");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || reentryTimer_ <= 0,
+                 "player death did not enter reentry state");
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!playerDead_ || damageCooldown_ != 0) {
-            throw std::runtime_error("fire key bypassed state-2 death gate");
-        }
+        rejectIf(!playerDead_ || damageCooldown_ != 0, "fire key bypassed state-2 death gate");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         updateWithControls({}, 0);
-        if (playerDead_ || energy_ != 100 || lives_ != 2 || damageCooldown_ != 0) {
-            throw std::runtime_error("fire key did not reenter after death");
-        }
+        rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 || damageCooldown_ != 0,
+                 "fire key did not reenter after death");
 
         auto objectivePos = findObjectiveTileForSmoke();
-        if (!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
-            canReenterLevel(remainingObjectiveTiles())) {
-            throw std::runtime_error("objective destruction did not block reentry");
-        }
+        rejectIf(!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
+                 canReenterLevel(remainingObjectiveTiles()),
+                 "objective destruction did not block reentry");
         energy_ = 0;
         lives_ = 3;
         damageCooldown_ = 0;
@@ -1102,30 +1053,24 @@ public:
                      damageCooldown_, 1);
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
-            remainingObjectiveTiles() != level_.startingObjectiveTiles - 1) {
-            throw std::runtime_error("fire bypassed unwinnable state-2 gate");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
+                 remainingObjectiveTiles() != level_.startingObjectiveTiles - 1,
+                 "fire bypassed unwinnable state-2 gate");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         updateSharedReentryFallback();
-        if (playerDead_ || lives_ != 2 ||
-            remainingObjectiveTiles() != level_.startingObjectiveTiles) {
-            throw std::runtime_error("fire reentered instead of restarting unwinnable level");
-        }
+        rejectIf(playerDead_ || lives_ != 2 ||
+                 remainingObjectiveTiles() != level_.startingObjectiveTiles,
+                 "fire reentered instead of restarting unwinnable level");
 
         size_t bombCount = bombs_.size();
         int smallBombs = bombInventory_.counts[0];
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombCount + 1) {
-            throw std::runtime_error("N key did not place a bomb");
-        }
-        if (bombInventory_.counts[0] != smallBombs - 1) {
-            throw std::runtime_error("N key did not consume bomb inventory");
-        }
+        rejectIf(bombs_.size() != bombCount + 1, "N key did not place a bomb");
+        rejectIf(bombInventory_.counts[0] != smallBombs - 1, "N key did not consume bomb inventory");
 
         energy_ = 100;
         damageCooldown_ = 0;
@@ -1136,22 +1081,16 @@ public:
         debrisQueue_.push_back(debris);
         updateFlashes();
         drainPlayerDamageCounters();
-        if (energy_ != 100) {
-            throw std::runtime_error("debris mover applied extra player damage");
-        }
+        rejectIf(energy_ != 100, "debris mover applied extra player damage");
         int afterDebrisEnergy = energy_;
         updateFlashes();
         drainPlayerDamageCounters();
-        if (energy_ != afterDebrisEnergy) {
-            throw std::runtime_error("debris mover applied extra damage on the next pass");
-        }
+        rejectIf(energy_ != afterDebrisEnergy, "debris mover applied extra damage on the next pass");
 
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombCount + 2) {
-            throw std::runtime_error("second fire did not create another bomb in the same cell");
-        }
+        rejectIf(bombs_.size() != bombCount + 2, "second fire did not create another bomb in the same cell");
 
         energy_ = 100;
         damageCooldown_ = 0;
@@ -1170,47 +1109,35 @@ public:
             applyPlayerTerrainDamage(player_, energy_);
             drainPlayerDamageCounters();
         }
-        if (energy_ >= 100) {
-            throw std::runtime_error("bomb explosion did not drain player energy");
-        }
+        rejectIf(energy_ >= 100, "bomb explosion did not drain player energy");
 
         FrameInspection backgroundOnFrame =
             inspectRenderedFrame("controls-background-on");
         bool background = ui_.snapshot().showBackground;
         pushKeyDown(SDLK_S);
         processEvents(running);
-        if (ui_.snapshot().showBackground == background) {
-            throw std::runtime_error("background toggle key did not change state");
-        }
+        rejectIf(ui_.snapshot().showBackground == background, "background toggle key did not change state");
         FrameInspection backgroundOffFrame =
             inspectRenderedFrame("controls-background-off");
-        if (backgroundOffFrame.hash == backgroundOnFrame.hash) {
-            throw std::runtime_error("background toggle did not change rendered frame");
-        }
+        rejectIf(backgroundOffFrame.hash == backgroundOnFrame.hash,
+                 "background toggle did not change rendered frame");
 
         int viewWidth = gameplayViewWidth_;
         pushKeyDown(SDLK_E);
         processEvents(running);
-        if (gameplayViewWidth_ >= viewWidth) {
-            throw std::runtime_error("E key did not reduce playfield width");
-        }
+        rejectIf(gameplayViewWidth_ >= viewWidth, "E key did not reduce playfield width");
         int reducedViewWidth = gameplayViewWidth_;
         FrameInspection reducedWidthFrame =
             inspectRenderedFrame("controls-view-width-reduced");
-        if (reducedWidthFrame.hash == backgroundOffFrame.hash) {
-            throw std::runtime_error("reduced playfield width did not change frame");
-        }
+        rejectIf(reducedWidthFrame.hash == backgroundOffFrame.hash, "reduced playfield width did not change frame");
 
         pushKeyDown(SDLK_R);
         processEvents(running);
-        if (gameplayViewWidth_ != viewWidth) {
-            throw std::runtime_error("R key did not restore playfield width");
-        }
+        rejectIf(gameplayViewWidth_ != viewWidth, "R key did not restore playfield width");
         FrameInspection restoredWidthFrame =
             inspectRenderedFrame("controls-view-width-restored");
-        if (restoredWidthFrame.hash != backgroundOffFrame.hash) {
-            throw std::runtime_error("restored playfield width did not redraw original frame");
-        }
+        rejectIf(restoredWidthFrame.hash != backgroundOffFrame.hash,
+                 "restored playfield width did not redraw original frame");
 
         const auto widthBackdrop = presentation_.backdropBuffer();
         for (int step = 1; step <= 20; ++step) {
@@ -1242,21 +1169,15 @@ public:
 
         pushKeyDown(SDLK_PAGEUP);
         processEvents(running);
-        if (levelIndex_ != 1) {
-            throw std::runtime_error("PageUp did not advance level");
-        }
+        rejectIf(levelIndex_ != 1, "PageUp did not advance level");
 
         pushKeyDown(SDLK_PAGEDOWN);
         processEvents(running);
-        if (levelIndex_ != 0) {
-            throw std::runtime_error("PageDown did not return to level 1");
-        }
+        rejectIf(levelIndex_ != 0, "PageDown did not return to level 1");
 
         pushKeyDown(SDLK_PAGEUP);
         processEvents(running);
-        if (levelIndex_ != 1) {
-            throw std::runtime_error("second PageUp did not advance level");
-        }
+        rejectIf(levelIndex_ != 1, "second PageUp did not advance level");
 
         clearRunScores();
         pushKeyDown(SDLK_ESCAPE);
@@ -1267,9 +1188,8 @@ public:
         processEvents(running);
         pushKeyDown(SDLK_1);
         processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("menu start did not reset to level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "menu start did not reset to level 1");
 
         smokeBombObjectDestructionProgress();
         resetLevel(0);
@@ -1279,21 +1199,15 @@ public:
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != preResetBombs + 1) {
-            throw std::runtime_error("pre-reset bomb was not placed");
-        }
+        rejectIf(bombs_.size() != preResetBombs + 1, "pre-reset bomb was not placed");
 
         pushKeyDown(SDLK_F5);
         processEvents(running);
-        if (!bombs_.empty()) {
-            throw std::runtime_error("reset key did not clear active bombs");
-        }
+        rejectIf(!bombs_.empty(), "reset key did not clear active bombs");
 
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
-        if (!ui_.snapshot().menu) {
-            throw std::runtime_error("Escape did not return to menu");
-        }
+        rejectIf(!ui_.snapshot().menu, "Escape did not return to menu");
 
         auto prepareWaitingPair = [&] {
             playerCount_ = 2;
@@ -1318,13 +1232,11 @@ public:
         if (!SDL_PushEvent(&released)) throw std::runtime_error("cannot push reentry key release");
         processEvents(running);
         updateWithControls({}, 0);
-        if (!playerDead_ || player2Dead_ || reentryFire1_ || reentryFire2_ || !bombs_.empty()) {
-            throw std::runtime_error("released early reentry key was retained");
-        }
+        rejectIf(!playerDead_ || player2Dead_ || reentryFire1_ || reentryFire2_ || !bombs_.empty(),
+                 "released early reentry key was retained");
         for (int i = 0; i < 3; ++i) updateWithControls({}, 0);
-        if (!playerDead_ || noActivePlayerTicks_ != 0 || reentryTimer_ != 0xfffd) {
-            throw std::runtime_error("active partner did not keep the waiting player in place");
-        }
+        rejectIf(!playerDead_ || noActivePlayerTicks_ != 0 || reentryTimer_ != 0xfffd,
+                 "active partner did not keep the waiting player in place");
         for (bool events : {false, true}) {
             prepareWaitingPair();
             FrameControls controls;
@@ -1336,13 +1248,11 @@ public:
                 controls.p1Reenter = controls.p2Reenter = true;
             }
             updateWithControls(controls, 0);
-            if (playerDead_ || !player2Dead_ || reentryFire1_ || reentryFire2_ || !bombs_.empty()) {
-                throw std::runtime_error("P1 reentry did not consume both fire latches");
-            }
+            rejectIf(playerDead_ || !player2Dead_ || reentryFire1_ || reentryFire2_ || !bombs_.empty(),
+                     "P1 reentry did not consume both fire latches");
             updateWithControls({}, 0);
-            if (!player2Dead_ || reentryTimer2_ != 0xffff || noActivePlayerTicks_ != 0) {
-                throw std::runtime_error("consumed P2 reentry key survived into the next update");
-            }
+            rejectIf(!player2Dead_ || reentryTimer2_ != 0xffff || noActivePlayerTicks_ != 0,
+                     "consumed P2 reentry key survived into the next update");
         }
         ui_.setMenu(true);
         ui_.setPage(MenuPage::Main);
@@ -1413,36 +1323,31 @@ public:
         if (randomSeed_ != expectedRecordsRandom.seed())
             throw std::runtime_error("records entry/redraw RNG draw count changed");
         pumpSoundLatch();
-        if (sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
-            sound_.lastPumped().selector != kMenuChoiceSoundPriority) {
-            throw std::runtime_error("records menu frame flow did not pump records sound");
-        }
+        rejectIf(sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
+                 sound_.lastPumped().selector != kMenuChoiceSoundPriority,
+                 "records menu frame flow did not pump records sound");
 
         press(SDLK_RETURN);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main) {
-            throw std::runtime_error("records menu did not return to main with Return");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main,
+                 "records menu did not return to main with Return");
         ui_.setShowBackground(true);
         press(SDLK_1);
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("menu frame flow did not start one-player game");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "menu frame flow did not start one-player game");
         FrameInspection gameFrame =
             inspectRenderedFrame("menu-frame-game-background-on");
-        if (gameFrame.hash == mainFrame.hash ||
-            !frameInspector_.regionHasVariation(0, 0, kScreenW, 24) ||
-            !frameInspector_.regionHasVariation(0, 24, kScreenW, kScreenH - 24)) {
-            throw std::runtime_error("one-player start frame did not expose HUD/world");
-        }
+        rejectIf(gameFrame.hash == mainFrame.hash ||
+                 !frameInspector_.regionHasVariation(0, 0, kScreenW, 24) ||
+                 !frameInspector_.regionHasVariation(0, 24, kScreenW, kScreenH - 24),
+                 "one-player start frame did not expose HUD/world");
         press(SDLK_S);
         if (ui_.snapshot().showBackground) {
             throw std::runtime_error("gameplay background toggle did not turn off background");
         }
         FrameInspection backgroundOffFrame =
             inspectRenderedFrame("menu-frame-game-background-off");
-        if (backgroundOffFrame.hash == gameFrame.hash) {
-            throw std::runtime_error("gameplay background toggle did not change rendered frame");
-        }
+        rejectIf(backgroundOffFrame.hash == gameFrame.hash,
+                 "gameplay background toggle did not change rendered frame");
         hashes.insert(gameFrame.hash);
         hashes.insert(backgroundOffFrame.hash);
 
@@ -1451,20 +1356,18 @@ public:
         press(SDLK_RETURN);
         FrameInspection returnedMenuFrame =
             inspectMenuPage(MenuPage::Main, "return-main");
-        if (!ui_.snapshot().menu || returnedMenuFrame.hash == backgroundOffFrame.hash) {
-            throw std::runtime_error("game Escape did not render the main menu");
-        }
+        rejectIf(!ui_.snapshot().menu || returnedMenuFrame.hash == backgroundOffFrame.hash,
+                 "game Escape did not render the main menu");
         press(SDLK_ESCAPE);
         if (running) {
             throw std::runtime_error("main-menu Escape did not request exit");
         }
 
-        if (hashes.size() < 6 ||
-            mainFrame.hash == infoFrame.hash ||
-            infoFrame.hash == instructionsFrame.hash ||
-            instructionsFrame.hash == recordsFrame.hash) {
-            throw std::runtime_error("menu frame flow did not render distinct pages");
-        }
+        rejectIf(hashes.size() < 6 ||
+                 mainFrame.hash == infoFrame.hash ||
+                 infoFrame.hash == instructionsFrame.hash ||
+                 instructionsFrame.hash == recordsFrame.hash,
+                 "menu frame flow did not render distinct pages");
 
         std::cout << "menu_frame_flow=ok"
                   << " pages=main,info,instructions,records"
@@ -3170,43 +3073,34 @@ public:
         FrameInspection menuFrame = inspectRenderedFrame("level1-menu");
         pushKeyDown(SDLK_1);
         processEvents(running);
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0 ||
-            level_.width != 60 || level_.height != 33 ||
-            initialPlayerX != 104 || initialPlayerY != 168 ||
-            bombInventory_.counts[0] != 200) {
-            throw std::runtime_error("level1 frame smoke did not start one-player level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0 ||
+                 level_.width != 60 || level_.height != 33 ||
+                 initialPlayerX != 104 || initialPlayerY != 168 ||
+                 bombInventory_.counts[0] != 200,
+                 "level1 frame smoke did not start one-player level 1");
         FrameInspection playFrame = inspectRenderedFrame("level1-start");
         std::vector<uint32_t> playPixels = fb_;
-        if (playFrame.hash == menuFrame.hash) {
-            throw std::runtime_error("level1 start frame did not differ from menu frame");
-        }
-        if (!frameInspector_.regionHasVariation(0, 0, kScreenW, 16)) {
-            throw std::runtime_error("level1 HUD band did not contain visible glyphs");
-        }
-        if (!frameInspector_.regionHasVariation(0, 16, kScreenW, kScreenH - 16)) {
-            throw std::runtime_error("level1 world band did not contain visible pixels");
-        }
-        if (!frameInspector_.regionHasVariation(initialPlayerX - 2, initialPlayerY - 64 - 2, 16, 20)) {
-            throw std::runtime_error("level1 player sprite region was not visible");
-        }
+        rejectIf(playFrame.hash == menuFrame.hash, "level1 start frame did not differ from menu frame");
+        rejectIf(!frameInspector_.regionHasVariation(0, 0, kScreenW, 16),
+                 "level1 HUD band did not contain visible glyphs");
+        rejectIf(!frameInspector_.regionHasVariation(0, 16, kScreenW, kScreenH - 16),
+                 "level1 world band did not contain visible pixels");
+        rejectIf(!frameInspector_.regionHasVariation(initialPlayerX - 2, initialPlayerY - 64 - 2, 16, 20),
+                 "level1 player sprite region was not visible");
 
         size_t bombsBefore = bombs_.size();
         int smallBombsBefore = bombInventory_.counts[0];
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 ||
-            bombInventory_.counts[0] != smallBombsBefore - 1) {
-            throw std::runtime_error("level1 N key did not place and consume a bomb");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 ||
+                 bombInventory_.counts[0] != smallBombsBefore - 1,
+                 "level1 N key did not place and consume a bomb");
         FrameInspection bombFrame = inspectRenderedFrame("level1-n-bomb");
         int bombTileX = bombs_.back().x;
         int bombTileY = bombs_.back().y;
         int smallBombsAfterN = bombInventory_.counts[0];
-        if (bombFrame.hash == playFrame.hash) {
-            throw std::runtime_error("level1 bomb placement did not change the frame");
-        }
+        rejectIf(bombFrame.hash == playFrame.hash, "level1 bomb placement did not change the frame");
         // Map the bomb's world tile into screen space through the same camera
         // math as drawWorldView's single-player viewport (x4..315, y4..155).
         {
@@ -3215,44 +3109,32 @@ public:
                                   std::max(0, level_.width * 8 - viewW)) - 4;
             int camY = std::clamp(static_cast<int>(player_.y) - viewH / 2, 0,
                                   std::max(0, level_.height * 8 - viewH)) - 4;
-            if (!frameInspector_.regionChanged(playPixels, bombTileX * kTileSize - camX,
-                               bombTileY * kTileSize - camY, kTileSize,
-                               kTileSize)) {
-                throw std::runtime_error("level1 bomb tile region did not change after N");
-            }
+            rejectIf(!frameInspector_.regionChanged(playPixels, bombTileX * kTileSize - camX,
+                                    bombTileY * kTileSize - camY, kTileSize,
+                                    kTileSize),
+                     "level1 bomb tile region did not change after N");
         }
 
         int fuse = bombs_.back().timer;
         for (int i = 0; i < fuse; ++i) {
             update(1.0f / 60.0f);
         }
-        if (!bombs_.empty() || explosionEffects_.empty() || flameRecords_.empty()) {
-            throw std::runtime_error("level1 N bomb did not explode through update loop");
-        }
+        rejectIf(!bombs_.empty() || explosionEffects_.empty() || flameRecords_.empty(),
+                 "level1 N bomb did not explode through update loop");
         FrameInspection explosionFrame = inspectRenderedFrame("level1-n-explosion");
-        if (explosionFrame.hash == bombFrame.hash) {
-            throw std::runtime_error("level1 explosion did not change the frame");
-        }
+        rejectIf(explosionFrame.hash == bombFrame.hash, "level1 explosion did not change the frame");
 
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("level1 map progress did not complete the level");
-        }
+        rejectIf(!isComplete(), "level1 map progress did not complete the level");
         FrameInspection completeFrame = inspectRenderedFrame("level1-complete");
-        if (completeFrame.hash == explosionFrame.hash) {
-            throw std::runtime_error("level1 completion did not change the frame");
-        }
+        rejectIf(completeFrame.hash == explosionFrame.hash, "level1 completion did not change the frame");
         for (int i = 0; i <= 100; ++i) {
             update(1.0f / 60.0f);
         }
-        if (levelIndex_ != 1) {
-            throw std::runtime_error("level1 frame smoke did not advance to level 2");
-        }
+        rejectIf(levelIndex_ != 1, "level1 frame smoke did not advance to level 2");
         FrameInspection nextLevelFrame = inspectRenderedFrame("level2-start");
-        if (nextLevelFrame.hash == completeFrame.hash) {
-            throw std::runtime_error("level transition did not change the frame");
-        }
+        rejectIf(nextLevelFrame.hash == completeFrame.hash, "level transition did not change the frame");
 
         std::cout << "level1_frame_inspection=ok"
                   << " level=1 size=60x33"
@@ -3479,33 +3361,28 @@ public:
         if (scenario == "level1_bomb_route") {
             pushKeyDown(SDLK_1);
             processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-                throw std::runtime_error("frame sequence failed to start one-player level 1");
-            }
+            rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                     "frame sequence failed to start one-player level 1");
             capture("010_level1_start");
 
             AutoplayRouteResult route = autoplayLevel1BombRoute();
-            if (route.bombTileX != 24 || route.bombTileY != 21) {
-                throw std::runtime_error("frame sequence autoplayer missed level-1 tile 24,21");
-            }
+            rejectIf(route.bombTileX != 24 || route.bombTileY != 21,
+                     "frame sequence autoplayer missed level-1 tile 24,21");
             capture("020_level1_tile24_aligned");
 
             pushKeyDown(SDLK_N);
             processEvents(running);
             updateWithControls({}, 0);
-            if (bombs_.empty() || bombs_.back().x != 24 || bombs_.back().y != 21) {
-                throw std::runtime_error(
-                    "frame sequence N key did not place the level-1 tile 24,21 bomb");
-            }
+            rejectIf(bombs_.empty() || bombs_.back().x != 24 || bombs_.back().y != 21,
+                     "frame sequence N key did not place the level-1 tile 24,21 bomb");
             capture("030_level1_tile24_bomb");
 
             int fuse = bombs_.back().timer;
             for (int i = 0; i < fuse; ++i) {
                 update(1.0f / 60.0f);
             }
-            if (!bombs_.empty() || explosionEffects_.empty()) {
-                throw std::runtime_error("frame sequence bomb did not reach explosion playback");
-            }
+            rejectIf(!bombs_.empty() || explosionEffects_.empty(),
+                     "frame sequence bomb did not reach explosion playback");
             capture("040_level1_tile24_explosion");
 
             for (int i = 0; i < 4; ++i) {
@@ -3521,9 +3398,8 @@ public:
             pushKeyDown(SDLK_1);
             processEvents(running);
             resetLevel(5);
-            if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 5) {
-                throw std::runtime_error("frame sequence failed to start launch-pad route");
-            }
+            rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 5,
+                     "frame sequence failed to start launch-pad route");
             for (SpawnerState& state : spawnerStates_) {
                 state.remaining = 0;
                 state.availableSlots = 0;
@@ -3540,9 +3416,7 @@ public:
                     }
                 }
             }
-            if (padX < 0) {
-                throw std::runtime_error("frame sequence found no level-6 launch pad");
-            }
+            rejectIf(padX < 0, "frame sequence found no level-6 launch pad");
             player_.x = static_cast<float>(padX * kTileSize);
             player_.y = static_cast<float>(padY * kTileSize - 16);
             player_.vx = 0.0f;
@@ -3556,24 +3430,20 @@ public:
             FrameControls down;
             down.p1Down = true;
             updateWithControls(down, 1.0f / 60.0f);
-            if (launchPadMarkers_.size() != 1 || player_.vy >= 0.0f ||
-                sound_.lastPumped().offset != kLaunchPadSoundCursor ||
-                sound_.lastPumped().selector != kLaunchPadSoundPriority) {
-                throw std::runtime_error("frame sequence launch-pad activation mismatch");
-            }
+            rejectIf(launchPadMarkers_.size() != 1 || player_.vy >= 0.0f ||
+                     sound_.lastPumped().offset != kLaunchPadSoundCursor ||
+                     sound_.lastPumped().selector != kLaunchPadSoundPriority,
+                     "frame sequence launch-pad activation mismatch");
             capture("020_level6_launch_pad_fired");
-            if (captures.back().inspection.hash == readyHash) {
-                throw std::runtime_error("frame sequence launch-pad frame did not move");
-            }
+            rejectIf(captures.back().inspection.hash == readyHash, "frame sequence launch-pad frame did not move");
 
             FrameControls idle;
             for (int i = 0; i < 4; ++i) {
                 updateWithControls(idle, 1.0f / 60.0f);
             }
-            if (launchPadMarkers_.size() != 1 ||
-                launchPadMarkers_.front().timer != 3) {
-                throw std::runtime_error("frame sequence launch marker midpoint mismatch");
-            }
+            rejectIf(launchPadMarkers_.size() != 1 ||
+                     launchPadMarkers_.front().timer != 3,
+                     "frame sequence launch marker midpoint mismatch");
             capture("030_level6_launch_pad_airborne");
 
             int markerUpdates = 4;
@@ -3581,9 +3451,8 @@ public:
                 updateWithControls(idle, 1.0f / 60.0f);
                 ++markerUpdates;
             }
-            if (!launchPadMarkers_.empty() || markerUpdates != 10) {
-                throw std::runtime_error("frame sequence launch marker lifetime mismatch");
-            }
+            rejectIf(!launchPadMarkers_.empty() || markerUpdates != 10,
+                     "frame sequence launch marker lifetime mismatch");
             capture("040_level6_launch_pad_marker_expired");
         } else if (scenario == "monster_bomb_reward") {
             pushKeyDown(SDLK_1);
@@ -3613,16 +3482,11 @@ public:
         } else if (scenario == "boss_level7") {
             pushKeyDown(SDLK_1);
             processEvents(running);
-            if (ui_.snapshot().menu || playerCount_ != 1) {
-                throw std::runtime_error(
-                    "frame sequence failed to start one-player level 7");
-            }
+            rejectIf(ui_.snapshot().menu || playerCount_ != 1, "frame sequence failed to start one-player level 7");
             resetLevel(6);
-            if (levelIndex_ != 6 || !bossPresent_ ||
-                monsters_.size() != 7 || bossLinks_.size() != 6) {
-                throw std::runtime_error(
-                    "frame sequence did not load the level-7 boss");
-            }
+            rejectIf(levelIndex_ != 6 || !bossPresent_ ||
+                     monsters_.size() != 7 || bossLinks_.size() != 6,
+                     "frame sequence did not load the level-7 boss");
             randomSeed_ = 0x1234abcd;
             capture("010_level7_boss_start");
 
@@ -3630,19 +3494,15 @@ public:
             for (int frame = 0; frame < 30; ++frame) {
                 updateWithControls(idle, 1.0f / 60.0f);
             }
-            if (!bossPresent_ || bossDefeated_ || monsters_.size() != 7) {
-                throw std::runtime_error(
-                    "frame sequence lost the boss before tick 30");
-            }
+            rejectIf(!bossPresent_ || bossDefeated_ || monsters_.size() != 7,
+                     "frame sequence lost the boss before tick 30");
             capture("020_level7_boss_tick30");
 
             for (int frame = 30; frame < 90; ++frame) {
                 updateWithControls(idle, 1.0f / 60.0f);
             }
-            if (!bossPresent_ || bossDefeated_ || monsters_.size() != 7) {
-                throw std::runtime_error(
-                    "frame sequence lost the boss before tick 90");
-            }
+            rejectIf(!bossPresent_ || bossDefeated_ || monsters_.size() != 7,
+                     "frame sequence lost the boss before tick 90");
             capture("030_level7_boss_tick90");
         } else if (!runBehavior4Route(scenario, capture)) {
             throw std::runtime_error("unknown frame sequence scenario " + scenario);
@@ -3744,16 +3604,10 @@ public:
 
     void debugAutoplayerBossLevel7(const std::string& scenario) {
         startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1) {
-            throw std::runtime_error("boss level7 autoplayer failed to start");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1, "boss level7 autoplayer failed to start");
         resetLevel(6);
-        if (levelIndex_ != 6 || !bossPresent_) {
-            throw std::runtime_error("boss level7 autoplayer did not spawn the boss");
-        }
-        if (monsters_.size() != 7 || bossLinks_.size() != 6) {
-            throw std::runtime_error("boss level7 autoplayer boss shape mismatch");
-        }
+        rejectIf(levelIndex_ != 6 || !bossPresent_, "boss level7 autoplayer did not spawn the boss");
+        rejectIf(monsters_.size() != 7 || bossLinks_.size() != 6, "boss level7 autoplayer boss shape mismatch");
         randomSeed_ = 0x1234abcd;
 
         auto findHead = [&]() -> ActiveMonster* {
@@ -3763,12 +3617,11 @@ public:
             return nullptr;
         };
         ActiveMonster* head = findHead();
-        if (!head || head->kind != 0x1e || head->x != 100 || head->y != 100 ||
-            head->bossVisual != 6 || head->animFrame != 39 ||
-            head->bossHpByte != 10 || head->bossLives != 1 ||
-            head->bossBoxW != 5 || head->bossBoxH != 4) {
-            throw std::runtime_error("boss level7 autoplayer head fields mismatch");
-        }
+        rejectIf(!head || head->kind != 0x1e || head->x != 100 || head->y != 100 ||
+                 head->bossVisual != 6 || head->animFrame != 39 ||
+                 head->bossHpByte != 10 || head->bossLives != 1 ||
+                 head->bossBoxW != 5 || head->bossBoxH != 4,
+                 "boss level7 autoplayer head fields mismatch");
 
         // The behavior-6 caller builds player deltas, chooses the nearest
         // active player by Manhattan distance, and passes its X delta to
@@ -3792,18 +3645,13 @@ public:
         leftProbe.vx8 = 1;
         randomSeed_ = 0;
         updateBossHead(leftProbe);
-        if (leftProbe.vx8 >= 0) {
-            throw std::runtime_error(
-                "boss head did not target the player to its left");
-        }
+        rejectIf(leftProbe.vx8 >= 0, "boss head did not target the player to its left");
 
         playerDead_ = true;
         ActiveMonster waitingProbe = *head;
         randomSeed_ = 0;
         updateBossHead(waitingProbe);
-        if (waitingProbe.vx8 != 606) {
-            throw std::runtime_error("boss head targeted an inactive player's old position");
-        }
+        rejectIf(waitingProbe.vx8 != 606, "boss head targeted an inactive player's old position");
         playerDead_ = false;
 
         playerCount_ = 2;
@@ -3812,19 +3660,14 @@ public:
         player2_.x = 75.0f;
         player2_.y = 100.0f;
         const auto manhattanTarget = monsterTargetDelta(*head);
-        if (manhattanTarget.x != -25 || manhattanTarget.y != 0) {
-            throw std::runtime_error(
-                "boss head target selection was not Manhattan-nearest");
-        }
+        rejectIf(manhattanTarget.x != -25 || manhattanTarget.y != 0,
+                 "boss head target selection was not Manhattan-nearest");
         ActiveMonster manhattanProbe = *head;
         logicTick_ = 29;
         manhattanProbe.vx8 = 1;
         randomSeed_ = 0;
         updateBossHead(manhattanProbe);
-        if (manhattanProbe.vx8 >= 0) {
-            throw std::runtime_error(
-                "boss head ignored the selected player X delta");
-        }
+        rejectIf(manhattanProbe.vx8 >= 0, "boss head ignored the selected player X delta");
 
         playerCount_ = 1;
         player_.x = 140.0f;
@@ -3835,12 +3678,10 @@ public:
         roarProbe.vx8 = -1;
         randomSeed_ = 5;
         updateBossHead(roarProbe);
-        if (roarProbe.vx8 != 728 || !sound_.latch().active ||
-            sound_.latch().latchedOffset != kBossHeadRoarSoundCursor ||
-            sound_.latch().currentSelector != kBossHeadRoarSoundPriority) {
-            throw std::runtime_error(
-                "boss head roar or RNG draw order mismatch");
-        }
+        rejectIf(roarProbe.vx8 != 728 || !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kBossHeadRoarSoundCursor ||
+                 sound_.latch().currentSelector != kBossHeadRoarSoundPriority,
+                 "boss head roar or RNG draw order mismatch");
 
         logicTick_ = savedBossProbeTick;
         sound_.restoreLatchForFixture(savedSoundLatch);
@@ -3870,36 +3711,28 @@ public:
         int springLinks = 0;
         int orbitLinks = 0;
         for (const BossMotionLink& link : bossLinks_) {
-            if (link.targetVisual != 6) {
-                throw std::runtime_error("boss level7 autoplayer link target mismatch");
-            }
+            rejectIf(link.targetVisual != 6, "boss level7 autoplayer link target mismatch");
             if (link.mode == 0xff) {
                 ++orbitLinks;
             } else {
                 ++springLinks;
             }
         }
-        if (springLinks != 2 || orbitLinks != 4) {
-            throw std::runtime_error("boss level7 autoplayer link modes mismatch");
-        }
+        rejectIf(springLinks != 2 || orbitLinks != 4, "boss level7 autoplayer link modes mismatch");
         for (const ExpectedSegment& expected : kExpectedSegments) {
             bool found = false;
             for (const ActiveMonster& monster : monsters_) {
                 if (monster.behavior == 5 && monster.bossVisual == expected.visual) {
-                    if (monster.kind != 0x1f || monster.x != expected.x ||
-                        monster.y != expected.y ||
-                        monster.animFrame != expected.sprite ||
-                        monster.linkA != expected.serial) {
-                        throw std::runtime_error(
-                            "boss level7 autoplayer segment fields mismatch");
-                    }
+                    rejectIf(monster.kind != 0x1f || monster.x != expected.x ||
+                             monster.y != expected.y ||
+                             monster.animFrame != expected.sprite ||
+                             monster.linkA != expected.serial,
+                             "boss level7 autoplayer segment fields mismatch");
                     found = true;
                     break;
                 }
             }
-            if (!found) {
-                throw std::runtime_error("boss level7 autoplayer segment missing");
-            }
+            rejectIf(!found, "boss level7 autoplayer segment missing");
         }
         // Park the player near the boss cluster so the camera keeps the boss
         // on screen for the inspected frames.
@@ -3914,9 +3747,8 @@ public:
             updateWithControls(idle, 1.0f / 60.0f);
         }
         head = findHead();
-        if (!head || head->bossTick != static_cast<uint16_t>(logicTick_)) {
-            throw std::runtime_error("boss level7 autoplayer head did not tick");
-        }
+        rejectIf(!head || head->bossTick != static_cast<uint16_t>(logicTick_),
+                 "boss level7 autoplayer head did not tick");
         bool orbiterMoved = false;
         for (const ActiveMonster& monster : monsters_) {
             if (monster.behavior == 5 && monster.bossVisual == 2) {
@@ -3925,22 +3757,16 @@ public:
                 // each frame.
                 orbiterMoved = monster.x != orbiterStartX || monster.y != orbiterStartY;
                 const BossMotionLink& orbit = bossLinks_[5];
-                if (orbit.mode != 0xff || monster.x != orbit.outX ||
-                    monster.y != orbit.outY) {
-                    throw std::runtime_error(
-                        "boss level7 autoplayer orbiter left its orbit output");
-                }
+                rejectIf(orbit.mode != 0xff || monster.x != orbit.outX ||
+                         monster.y != orbit.outY,
+                         "boss level7 autoplayer orbiter left its orbit output");
             }
         }
-        if (!orbiterMoved) {
-            throw std::runtime_error("boss level7 autoplayer orbiter did not move");
-        }
+        rejectIf(!orbiterMoved, "boss level7 autoplayer orbiter did not move");
         FrameInspection motionFrame =
             inspectRenderedFrame("autoplayer-boss-level7-motion");
-        if (motionFrame.hash == spawnFrame.hash) {
-            throw std::runtime_error(
-                "boss level7 autoplayer boss motion left the frame unchanged");
-        }
+        rejectIf(motionFrame.hash == spawnFrame.hash,
+                 "boss level7 autoplayer boss motion left the frame unchanged");
 
         // Drive the recovered flame-drain damage model: seed flame cells
         // over the head box each frame until the lives underflow fires the
@@ -3974,19 +3800,13 @@ public:
             head = findHead();
             if (head && head->animFrame == 0x2f - 1) {
                 sawHurtFlash = true;
-                if (gameRenderer_.monsterSpriteIndex(*head) != 0x2f - 1) {
-                    throw std::runtime_error(
-                        "boss level7 autoplayer hurt flash sprite mismatch");
-                }
+                rejectIf(gameRenderer_.monsterSpriteIndex(*head) != 0x2f - 1,
+                         "boss level7 autoplayer hurt flash sprite mismatch");
             }
             ++damageFrames;
         }
-        if (!bossDefeated_ || !sawHurtFlash) {
-            throw std::runtime_error("boss level7 autoplayer did not defeat the boss");
-        }
-        if (score_ != scoreBefore) {
-            throw std::runtime_error("boss level7 autoplayer invented death award");
-        }
+        rejectIf(!bossDefeated_ || !sawHurtFlash, "boss level7 autoplayer did not defeat the boss");
+        rejectIf(score_ != scoreBefore, "boss level7 autoplayer invented death award");
         for (int cell : {5709, 5710, 5849, 5850, 5989, 5990}) {
             if (level_.tiles.at(cell) != 0) throw std::runtime_error("boss level7 gate did not open");
         }
@@ -3996,9 +3816,7 @@ public:
                 ++debrisCount;
             }
         }
-        if (debrisCount != 7) {
-            throw std::runtime_error("boss level7 autoplayer debris conversion mismatch");
-        }
+        rejectIf(debrisCount != 7, "boss level7 autoplayer debris conversion mismatch");
         FrameInspection deathFrame =
             inspectRenderedFrame("autoplayer-boss-level7-death");
 
@@ -4087,49 +3905,37 @@ public:
 
     void debugAutoplayerLevel1BombRoute(const std::string& scenario) {
         bool running = startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("autoplayer failed to start one-player level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "autoplayer failed to start one-player level 1");
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-level1-start");
         AutoplayRouteResult route = autoplayLevel1BombRoute();
-        if (route.bombTileX != 24 || route.bombTileY != 21) {
-            throw std::runtime_error("autoplayer missed level-1 tile 24,21");
-        }
+        rejectIf(route.bombTileX != 24 || route.bombTileY != 21, "autoplayer missed level-1 tile 24,21");
 
         FrameInspection routeFrame = inspectRenderedFrame("autoplayer-level1-route");
-        if (routeFrame.hash == startFrame.hash) {
-            throw std::runtime_error("autoplayer route did not change the rendered frame");
-        }
+        rejectIf(routeFrame.hash == startFrame.hash, "autoplayer route did not change the rendered frame");
 
         size_t bombsBefore = bombs_.size();
         int smallBombsBefore = bombInventory_.counts[0];
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 || bombs_.back().x != 24 ||
-            bombs_.back().y != 21 || bombInventory_.counts[0] != smallBombsBefore - 1) {
-            throw std::runtime_error("autoplayer N key did not place a level-1 route bomb");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 || bombs_.back().x != 24 ||
+                 bombs_.back().y != 21 || bombInventory_.counts[0] != smallBombsBefore - 1,
+                 "autoplayer N key did not place a level-1 route bomb");
 
         FrameInspection bombFrame = inspectRenderedFrame("autoplayer-level1-bomb");
-        if (bombFrame.hash == routeFrame.hash) {
-            throw std::runtime_error("autoplayer bomb placement did not change frame");
-        }
+        rejectIf(bombFrame.hash == routeFrame.hash, "autoplayer bomb placement did not change frame");
 
         int fuse = bombs_.back().timer;
         FrameControls idle;
         for (int i = 0; i < fuse; ++i) {
             updateWithControls(idle, 1.0f / 60.0f);
         }
-        if (!bombs_.empty() || explosionEffects_.empty()) {
-            throw std::runtime_error("autoplayer route bomb did not explode");
-        }
+        rejectIf(!bombs_.empty() || explosionEffects_.empty(), "autoplayer route bomb did not explode");
 
         FrameInspection explosionFrame = inspectRenderedFrame("autoplayer-level1-explosion");
-        if (explosionFrame.hash == bombFrame.hash) {
-            throw std::runtime_error("autoplayer explosion did not change frame");
-        }
+        rejectIf(explosionFrame.hash == bombFrame.hash, "autoplayer explosion did not change frame");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4142,9 +3948,8 @@ public:
 
     void debugAutoplayerPauseFlow(const std::string& scenario) {
         bool running = startAutoplayer();
-        if (ui_.snapshot().menu || ui_.snapshot().paused || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("pause flow failed to start one-player level 1");
-        }
+        rejectIf(ui_.snapshot().menu || ui_.snapshot().paused || playerCount_ != 1 || levelIndex_ != 0,
+                 "pause flow failed to start one-player level 1");
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-pause-start");
         size_t bombsBefore = bombs_.size();
@@ -4152,15 +3957,12 @@ public:
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 ||
-            bombInventory_.counts[0] != smallBombsBefore - 1) {
-            throw std::runtime_error("pause flow failed to arm a bomb before pausing");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 ||
+                 bombInventory_.counts[0] != smallBombsBefore - 1,
+                 "pause flow failed to arm a bomb before pausing");
 
         FrameInspection armedFrame = inspectRenderedFrame("autoplayer-pause-armed");
-        if (armedFrame.hash == startFrame.hash) {
-            throw std::runtime_error("pause flow armed frame did not change");
-        }
+        rejectIf(armedFrame.hash == startFrame.hash, "pause flow armed frame did not change");
         std::vector<uint32_t> armedPixels = fb_;
         uint32_t logicBeforePause = logicTick_;
         int bombTimerBeforePause = bombs_.back().timer;
@@ -4172,14 +3974,11 @@ public:
 
         pushKeyDown(SDLK_P);
         processEvents(running);
-        if (!ui_.snapshot().paused || ui_.snapshot().menu) {
-            throw std::runtime_error("P key did not enter pause state");
-        }
+        rejectIf(!ui_.snapshot().paused || ui_.snapshot().menu, "P key did not enter pause state");
         FrameInspection pauseFrame = inspectRenderedFrame("autoplayer-pause-overlay");
-        if (pauseFrame.hash == armedFrame.hash ||
-            !frameInspector_.regionChanged(armedPixels, 112, 84, 96, 28)) {
-            throw std::runtime_error("pause overlay did not change the rendered frame");
-        }
+        rejectIf(pauseFrame.hash == armedFrame.hash ||
+                 !frameInspector_.regionChanged(armedPixels, 112, 84, 96, 28),
+                 "pause overlay did not change the rendered frame");
 
         pushKeyDown(SDLK_N);
         processEvents(running);
@@ -4188,53 +3987,42 @@ public:
         pausedControls.p1Jump = true;
         updateWithControls(pausedControls, 1.0f / 60.0f);
         update(1.0f / 60.0f);
-        if (!ui_.snapshot().paused || logicTick_ != logicBeforePause ||
-            bombs_.size() != bombsArmed ||
-            bombs_.back().timer != bombTimerBeforePause ||
-            bombInventory_.counts[0] != smallBombsArmed ||
-            player_.x != playerXBeforePause ||
-            player_.y != playerYBeforePause ||
-            player_.vy != playerVyBeforePause) {
-            throw std::runtime_error("paused gameplay state advanced");
-        }
+        rejectIf(!ui_.snapshot().paused || logicTick_ != logicBeforePause ||
+                 bombs_.size() != bombsArmed ||
+                 bombs_.back().timer != bombTimerBeforePause ||
+                 bombInventory_.counts[0] != smallBombsArmed ||
+                 player_.x != playerXBeforePause ||
+                 player_.y != playerYBeforePause ||
+                 player_.vy != playerVyBeforePause,
+                 "paused gameplay state advanced");
         inspectRenderedFrame("autoplayer-pause-frozen");
 
         pushKeyDown(SDLK_P);
         processEvents(running);
-        if (ui_.snapshot().paused || ui_.snapshot().menu) {
-            throw std::runtime_error("P key did not leave pause state");
-        }
+        rejectIf(ui_.snapshot().paused || ui_.snapshot().menu, "P key did not leave pause state");
         FrameInspection resumedFrame = inspectRenderedFrame("autoplayer-pause-resumed");
-        if (resumedFrame.hash != armedFrame.hash) {
-            throw std::runtime_error("resumed frame did not restore the pre-pause game view");
-        }
+        rejectIf(resumedFrame.hash != armedFrame.hash, "resumed frame did not restore the pre-pause game view");
 
         updateWithControls(pausedControls, 1.0f / 60.0f);
-        if (logicTick_ != logicBeforePause + 1 ||
-            bombs_.back().timer >= bombTimerBeforePause) {
-            throw std::runtime_error("gameplay did not advance after unpausing");
-        }
+        rejectIf(logicTick_ != logicBeforePause + 1 ||
+                 bombs_.back().timer >= bombTimerBeforePause,
+                 "gameplay did not advance after unpausing");
         inspectRenderedFrame("autoplayer-pause-advanced");
 
         pushKeyDown(SDLK_P);
         processEvents(running);
-        if (!ui_.snapshot().paused) {
-            throw std::runtime_error("pause flow could not re-enter pause before escape");
-        }
+        rejectIf(!ui_.snapshot().paused, "pause flow could not re-enter pause before escape");
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || ui_.snapshot().paused) {
-            throw std::runtime_error("escape did not clear pause and end the run");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || ui_.snapshot().paused,
+                 "escape did not clear pause and end the run");
         inspectRenderedFrame("autoplayer-pause-game-over");
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
         if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main)
             throw std::runtime_error("Game Over acknowledgement did not return to menu");
         FrameInspection menuFrame = inspectRenderedFrame("autoplayer-pause-menu");
-        if (menuFrame.hash == resumedFrame.hash) {
-            throw std::runtime_error("pause flow menu frame did not redraw");
-        }
+        rejectIf(menuFrame.hash == resumedFrame.hash, "pause flow menu frame did not redraw");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4245,9 +4033,8 @@ public:
 
     void debugAutoplayerDeathReentry(const std::string& scenario) {
         bool running = startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("death autoplayer failed to start one-player level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "death autoplayer failed to start one-player level 1");
 
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-death-start");
@@ -4256,35 +4043,27 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks) {
-            throw std::runtime_error("death autoplayer did not enter state-2");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
+                 reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks,
+                 "death autoplayer did not enter state-2");
 
         FrameInspection deathFrame = inspectRenderedFrame("autoplayer-death-state2");
-        if (deathFrame.hash == startFrame.hash) {
-            throw std::runtime_error("death autoplayer state-2 frame did not change");
-        }
+        rejectIf(deathFrame.hash == startFrame.hash, "death autoplayer state-2 frame did not change");
 
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!playerDead_ || damageCooldown_ != 0) {
-            throw std::runtime_error("death autoplayer early reentry was accepted");
-        }
+        rejectIf(!playerDead_ || damageCooldown_ != 0, "death autoplayer early reentry was accepted");
 
         FrameControls idle;
         for (int i = 0; i < kDeathStateTicks; ++i) {
             updateWithControls(idle, 1.0f / 60.0f);
         }
-        if (playerDead_ || energy_ != 100 || lives_ != 2 ||
-            deathStateTimer_ != 0 || reentryTimer_ != 0 || damageCooldown_ != 0 || !bombs_.empty()) {
-            throw std::runtime_error("death autoplayer did not reenter after countdown");
-        }
+        rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 ||
+                 deathStateTimer_ != 0 || reentryTimer_ != 0 || damageCooldown_ != 0 || !bombs_.empty(),
+                 "death autoplayer did not reenter after countdown");
 
         FrameInspection reentryFrame = inspectRenderedFrame("autoplayer-reentered");
-        if (reentryFrame.hash == deathFrame.hash) {
-            throw std::runtime_error("death autoplayer reentry frame did not change");
-        }
+        rejectIf(reentryFrame.hash == deathFrame.hash, "death autoplayer reentry frame did not change");
 
         int manualReentryLives = lives_;
 
@@ -4304,11 +4083,10 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
-            reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks ||
-            bombs_.empty()) {
-            throw std::runtime_error("death autoplayer wait-restart setup failed");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
+                 reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks ||
+                 bombs_.empty(),
+                 "death autoplayer wait-restart setup failed");
         FrameInspection waitDeathFrame =
             inspectRenderedFrame("autoplayer-death-wait-state2");
         int waitRestartFrames = 0;
@@ -4337,16 +4115,14 @@ public:
         }
         FrameInspection waitRestartFrame =
             inspectRenderedFrame("autoplayer-death-wait-restart");
-        if (waitRestartFrame.hash == waitDeathFrame.hash) {
-            throw std::runtime_error("death autoplayer wait restart frame did not change");
-        }
+        rejectIf(waitRestartFrame.hash == waitDeathFrame.hash,
+                 "death autoplayer wait restart frame did not change");
 
         resetLevel(0);
         auto objectivePos = findObjectiveTileForSmoke();
-        if (!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
-            canReenterLevel(remainingObjectiveTiles())) {
-            throw std::runtime_error("death autoplayer could not create unwinnable level");
-        }
+        rejectIf(!consumeBombObjectTile(objectivePos[0], objectivePos[1]) ||
+                 canReenterLevel(remainingObjectiveTiles()),
+                 "death autoplayer could not create unwinnable level");
         int missingObjectiveTiles = remainingObjectiveTiles();
         int unwinnableGeneration = levelResetGeneration_;
         energy_ = 0;
@@ -4354,36 +4130,32 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
-            reentryTimer_ != kDeathStateTicks || deathStateTimer_ != kDeathStateTicks ||
-            remainingObjectiveTiles() != missingObjectiveTiles) {
-            throw std::runtime_error("death autoplayer unwinnable setup failed");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
+                 reentryTimer_ != kDeathStateTicks || deathStateTimer_ != kDeathStateTicks ||
+                 remainingObjectiveTiles() != missingObjectiveTiles,
+                 "death autoplayer unwinnable setup failed");
         FrameInspection unwinnableDeathFrame =
             inspectRenderedFrame("autoplayer-death-unwinnable-state2");
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!playerDead_ || lives_ != 3 ||
-            levelResetGeneration_ != unwinnableGeneration) {
-            throw std::runtime_error("death autoplayer early unwinnable fire restarted");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 ||
+                 levelResetGeneration_ != unwinnableGeneration,
+                 "death autoplayer early unwinnable fire restarted");
         int unwinnableRestartFrames = 0;
         for (; unwinnableRestartFrames < kDeathStateTicks + 4;
              ++unwinnableRestartFrames) {
             updateWithControls(idle, 1.0f / 60.0f);
             if (levelResetGeneration_ > unwinnableGeneration) break;
         }
-        if (levelResetGeneration_ <= unwinnableGeneration || playerDead_ ||
-            lives_ != 2 || pendingLifeLoss_ || deathStateTimer_ != 0 ||
-            reentryTimer_ != 0 ||
-            remainingObjectiveTiles() != level_.startingObjectiveTiles) {
-            throw std::runtime_error("death autoplayer unwinnable restart failed");
-        }
+        rejectIf(levelResetGeneration_ <= unwinnableGeneration || playerDead_ ||
+                 lives_ != 2 || pendingLifeLoss_ || deathStateTimer_ != 0 ||
+                 reentryTimer_ != 0 ||
+                 remainingObjectiveTiles() != level_.startingObjectiveTiles,
+                 "death autoplayer unwinnable restart failed");
         FrameInspection unwinnableRestartFrame =
             inspectRenderedFrame("autoplayer-death-unwinnable-restart");
-        if (unwinnableRestartFrame.hash == unwinnableDeathFrame.hash) {
-            throw std::runtime_error("death autoplayer unwinnable frame did not change");
-        }
+        rejectIf(unwinnableRestartFrame.hash == unwinnableDeathFrame.hash,
+                 "death autoplayer unwinnable frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4397,9 +4169,8 @@ public:
 
     void debugAutoplayerDeathVisuals(const std::string& scenario) {
         startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("death visual autoplayer failed to start level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "death visual autoplayer failed to start level 1");
 
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-death-visual-start");
@@ -4408,11 +4179,10 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || !state2Visual_.active ||
-            state2Visual_.animation.current != kState2VisualStartFrame ||
-            deathStateTimer_ != kDeathStateTicks) {
-            throw std::runtime_error("death visual autoplayer did not seed state-2 cursor");
-        }
+        rejectIf(!playerDead_ || !state2Visual_.active ||
+                 state2Visual_.animation.current != kState2VisualStartFrame ||
+                 deathStateTimer_ != kDeathStateTicks,
+                 "death visual autoplayer did not seed state-2 cursor");
         auto cursorPreviewFrame = [&](const std::string& label) {
             state2VisualCursorPreview_ = true;
             FrameInspection inspection = inspectRenderedFrame(label);
@@ -4421,61 +4191,48 @@ public:
         };
         auto visualRowFor = [&](uint8_t frame) {
             State2VisualRow row;
-            if (!originalState2VisualRow(frame, row)) {
-                throw std::runtime_error("death visual row candidate missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, row), "death visual row candidate missing");
             return row;
         };
 
         FrameInspection deathStartFrame =
             inspectRenderedFrame("autoplayer-death-visual-frame-4a");
-        if (deathStartFrame.hash == startFrame.hash) {
-            throw std::runtime_error("death visual initial frame did not change rendering");
-        }
+        rejectIf(deathStartFrame.hash == startFrame.hash, "death visual initial frame did not change rendering");
         State2EffectEntry effect4a = state2Effect_;
         FrameInspection cursorStartFrame =
             cursorPreviewFrame("autoplayer-death-visual-cursor-frame-4a");
-        if (cursorStartFrame.hash == deathStartFrame.hash) {
-            throw std::runtime_error("death visual cursor frame 4a matched live row-byte-3 frame");
-        }
+        rejectIf(cursorStartFrame.hash == deathStartFrame.hash,
+                 "death visual cursor frame 4a matched live row-byte-3 frame");
 
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
-            deathStateTimer_ != kDeathStateTicks - 1) {
-            throw std::runtime_error("death visual cursor did not advance on first tick");
-        }
+        rejectIf(state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
+                 deathStateTimer_ != kDeathStateTicks - 1,
+                 "death visual cursor did not advance on first tick");
         FrameInspection tick1Frame =
             inspectRenderedFrame("autoplayer-death-visual-frame-4b");
-        if (tick1Frame.hash == deathStartFrame.hash) {
-            throw std::runtime_error("death visual first tick frame did not change");
-        }
+        rejectIf(tick1Frame.hash == deathStartFrame.hash, "death visual first tick frame did not change");
         State2EffectEntry effect4b = state2Effect_;
         FrameInspection cursorTick1Frame =
             cursorPreviewFrame("autoplayer-death-visual-cursor-frame-4b");
-        if (cursorTick1Frame.hash == tick1Frame.hash ||
-            cursorTick1Frame.hash == cursorStartFrame.hash) {
-            throw std::runtime_error("death visual cursor frame 4b did not advance");
-        }
+        rejectIf(cursorTick1Frame.hash == tick1Frame.hash ||
+                 cursorTick1Frame.hash == cursorStartFrame.hash,
+                 "death visual cursor frame 4b did not advance");
 
         for (int i = 0; i < kState2VisualDelay + 1; ++i) {
             updateWithControls(idle, 1.0f / 60.0f);
         }
-        if (state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 2)) {
-            throw std::runtime_error("death visual cursor did not reach the third frame");
-        }
+        rejectIf(state2Visual_.animation.current != static_cast<uint8_t>(kState2VisualStartFrame + 2),
+                 "death visual cursor did not reach the third frame");
         FrameInspection tick5Frame =
             inspectRenderedFrame("autoplayer-death-visual-frame-4c");
-        if (tick5Frame.hash == tick1Frame.hash) {
-            throw std::runtime_error("death visual third frame did not change");
-        }
+        rejectIf(tick5Frame.hash == tick1Frame.hash, "death visual third frame did not change");
         State2EffectEntry effect4c = state2Effect_;
         FrameInspection cursorTick5Frame =
             cursorPreviewFrame("autoplayer-death-visual-cursor-frame-4c");
-        if (cursorTick5Frame.hash == tick5Frame.hash ||
-            cursorTick5Frame.hash == cursorTick1Frame.hash) {
-            throw std::runtime_error("death visual cursor frame 4c did not advance");
-        }
+        rejectIf(cursorTick5Frame.hash == tick5Frame.hash ||
+                 cursorTick5Frame.hash == cursorTick1Frame.hash,
+                 "death visual cursor frame 4c did not advance");
         if (state2VisualCursorPreview_) {
             throw std::runtime_error("death visual cursor preview flag leaked");
         }
@@ -4491,13 +4248,12 @@ public:
         int row3_4a = static_cast<int>(row4a.row3);
         int row3_4b = static_cast<int>(row4b.row3);
         int row3_4c = static_cast<int>(row4c.row3);
-        if (row3_4a != 67 || row3_4b != 68 || row3_4c != 69 ||
-            cursor4a != 74 || cursor4b != 75 || cursor4c != 76 ||
-            row4a.row0 != 16 || row4a.row1 != 16 ||
-            row4b.row0 != 16 || row4b.row1 != 16 ||
-            row4c.row0 != 16 || row4c.row1 != 16) {
-            throw std::runtime_error("death visual sprite sequence mismatch");
-        }
+        rejectIf(row3_4a != 67 || row3_4b != 68 || row3_4c != 69 ||
+                 cursor4a != 74 || cursor4b != 75 || cursor4c != 76 ||
+                 row4a.row0 != 16 || row4a.row1 != 16 ||
+                 row4b.row0 != 16 || row4b.row1 != 16 ||
+                 row4c.row0 != 16 || row4c.row1 != 16,
+                 "death visual sprite sequence mismatch");
         int playerEffectX = static_cast<int>(player_.x);
         int playerEffectY = static_cast<int>(player_.y);
         auto effectMatches = [&](const State2EffectEntry& effect,
@@ -4508,15 +4264,14 @@ public:
                    effect.drawDx == row.row0 && effect.drawDy == row.row1 &&
                    effect.row2 == row.row2 && effect.spriteIndex == row.row3;
         };
-        if (!effectMatches(effect4a, kState2VisualStartFrame, row4a) ||
-            !effectMatches(effect4b,
-                           static_cast<uint8_t>(kState2VisualStartFrame + 1),
-                           row4b) ||
-            !effectMatches(effect4c,
-                           static_cast<uint8_t>(kState2VisualStartFrame + 2),
-                           row4c)) {
-            throw std::runtime_error("death visual effect entry mismatch");
-        }
+        rejectIf(!effectMatches(effect4a, kState2VisualStartFrame, row4a) ||
+                 !effectMatches(effect4b,
+                                static_cast<uint8_t>(kState2VisualStartFrame + 1),
+                                row4b) ||
+                 !effectMatches(effect4c,
+                                static_cast<uint8_t>(kState2VisualStartFrame + 2),
+                                row4c),
+                 "death visual effect entry mismatch");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4547,24 +4302,20 @@ public:
 
     void debugAutoplayerLevelTransition(const std::string& scenario) {
         startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("level transition autoplayer failed to start level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "level transition autoplayer failed to start level 1");
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-transition-start");
         int requiredBonus = level_.requiredBonus;
         int requiredDestruction = level_.requiredDestruction;
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete() || collected_ < requiredBonus ||
-            destructionPercent() < requiredDestruction) {
-            throw std::runtime_error("level transition autoplayer did not satisfy progress");
-        }
+        rejectIf(!isComplete() || collected_ < requiredBonus ||
+                 destructionPercent() < requiredDestruction,
+                 "level transition autoplayer did not satisfy progress");
 
         FrameInspection completeFrame = inspectRenderedFrame("autoplayer-transition-complete");
-        if (completeFrame.hash == startFrame.hash) {
-            throw std::runtime_error("level transition completion frame did not change");
-        }
+        rejectIf(completeFrame.hash == startFrame.hash, "level transition completion frame did not change");
 
         FrameControls idle;
         int frames = 0;
@@ -4572,15 +4323,12 @@ public:
             updateWithControls(idle, 1.0f / 60.0f);
             ++frames;
         }
-        if (levelIndex_ != 1 || ui_.snapshot().menu || frames != 101 || collected_ != 0 ||
-            completeTimer_ != 0) {
-            throw std::runtime_error("level transition autoplayer did not enter level 2");
-        }
+        rejectIf(levelIndex_ != 1 || ui_.snapshot().menu || frames != 101 || collected_ != 0 ||
+                 completeTimer_ != 0,
+                 "level transition autoplayer did not enter level 2");
 
         FrameInspection nextFrame = inspectRenderedFrame("autoplayer-transition-level2");
-        if (nextFrame.hash == completeFrame.hash) {
-            throw std::runtime_error("level transition next-level frame did not change");
-        }
+        rejectIf(nextFrame.hash == completeFrame.hash, "level transition next-level frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4593,9 +4341,8 @@ public:
 
     void debugAutoplayerPortalWeaponRoute(const std::string& scenario) {
         bool running = startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("portal/weapon autoplayer failed to start level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "portal/weapon autoplayer failed to start level 1");
 
         int portalLevel = -1;
         int sourceX = -1;
@@ -4637,9 +4384,7 @@ public:
         } else {
             portalLevel = levelIndex_;
         }
-        if (portalLevel < 0) {
-            throw std::runtime_error("portal/weapon autoplayer found no portal source");
-        }
+        rejectIf(portalLevel < 0, "portal/weapon autoplayer found no portal source");
         ui_.setMenu(false);
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-portal-weapon-start");
@@ -4647,24 +4392,20 @@ public:
         switchControls.p1Left = true;
         switchControls.p1Right = true;
         driveAutoplayerWeaponSwitchChord(switchControls);
-        if (bombInventory_.selected != BombType::Medium) {
-            throw std::runtime_error("portal/weapon autoplayer did not switch to medium bomb");
-        }
+        rejectIf(bombInventory_.selected != BombType::Medium,
+                 "portal/weapon autoplayer did not switch to medium bomb");
 
         size_t bombsBefore = bombs_.size();
         int mediumBefore = bombInventory_.counts[1];
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 ||
-            bombs_.back().type != BombType::Medium ||
-            bombInventory_.counts[1] != mediumBefore - 1) {
-            throw std::runtime_error("portal/weapon autoplayer did not place medium bomb");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 ||
+                 bombs_.back().type != BombType::Medium ||
+                 bombInventory_.counts[1] != mediumBefore - 1,
+                 "portal/weapon autoplayer did not place medium bomb");
         FrameInspection bombFrame = inspectRenderedFrame("autoplayer-portal-weapon-bomb");
-        if (bombFrame.hash == startFrame.hash) {
-            throw std::runtime_error("portal/weapon bomb frame did not change");
-        }
+        rejectIf(bombFrame.hash == startFrame.hash, "portal/weapon bomb frame did not change");
 
         player_.x = static_cast<float>(sourceX * kTileSize);
         player_.y = static_cast<float>(sourceY * kTileSize - 2 * kTileSize);
@@ -4676,13 +4417,12 @@ public:
         FrameControls idle;
         idle.p1Down = true;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (player_.x != static_cast<float>(destination->x) ||
-            player_.y != static_cast<float>(destination->y) ||
-            portalCooldown_ != 0 || !portalDownConsumed_[0] || !portalDownConsumed_[1] || sound_.latch().active ||
-            sound_.lastPumped().offset != kPortalTeleportSoundCursor ||
-            sound_.lastPumped().selector != kPortalTeleportSoundPriority) {
-            throw std::runtime_error("portal/weapon autoplayer did not trigger portal");
-        }
+        rejectIf(player_.x != static_cast<float>(destination->x) ||
+                 player_.y != static_cast<float>(destination->y) ||
+                 portalCooldown_ != 0 || !portalDownConsumed_[0] || !portalDownConsumed_[1] || sound_.latch().active ||
+                 sound_.lastPumped().offset != kPortalTeleportSoundCursor ||
+                 sound_.lastPumped().selector != kPortalTeleportSoundPriority,
+                 "portal/weapon autoplayer did not trigger portal");
 
         FrameInspection portalFrame = inspectRenderedFrame("autoplayer-portal-weapon-portal");
         if (launchPadMarkers_.empty() || launchPadMarkers_.back().timer != kPortalMarkerTimer ||
@@ -4691,9 +4431,7 @@ public:
                 ActorAnimation::initialize(kPortalMarkerFirstFrame, kPortalMarkerLastFrame, kPortalMarkerDelay, 1).packed()) {
             throw std::runtime_error("portal arrival marker constructor mismatch");
         }
-        if (portalFrame.hash == bombFrame.hash) {
-            throw std::runtime_error("portal/weapon portal frame did not change");
-        }
+        rejectIf(portalFrame.hash == bombFrame.hash, "portal/weapon portal frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4711,9 +4449,8 @@ public:
     void debugAutoplayerLaunchPadRoute(const std::string& scenario) {
         startAutoplayer();
         resetLevel(5);
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 5) {
-            throw std::runtime_error("launch-pad autoplayer failed to start level 6");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 5,
+                 "launch-pad autoplayer failed to start level 6");
         for (SpawnerState& state : spawnerStates_) {
             state.remaining = 0;
             state.availableSlots = 0;
@@ -4730,29 +4467,25 @@ public:
                 }
             }
         }
-        if (padX < 0) {
-            throw std::runtime_error("launch-pad autoplayer found no level-6 pad");
-        }
+        rejectIf(padX < 0, "launch-pad autoplayer found no level-6 pad");
 
         player_.x = static_cast<float>(padX * kTileSize);
         player_.y = static_cast<float>(padY * kTileSize - 16);
         player_.vx = 0.0f;
         player_.vy = 0.0f;
         player_.grounded = true;
-        if (collides(player_.x, player_.y) ||
-            tileAt(static_cast<int>(player_.x + 6.0f) / kTileSize,
-                   static_cast<int>(player_.y + 16.0f) / kTileSize) !=
-                kLaunchPadTile) {
-            throw std::runtime_error("launch-pad autoplayer did not align with pad");
-        }
+        rejectIf(collides(player_.x, player_.y) ||
+                 tileAt(static_cast<int>(player_.x + 6.0f) / kTileSize,
+                        static_cast<int>(player_.y + 16.0f) / kTileSize) !=
+                     kLaunchPadTile,
+                 "launch-pad autoplayer did not align with pad");
 
         int overheadX = static_cast<int>(player_.x) / kTileSize;
         int overheadY = static_cast<int>(player_.y - 1.0f) / kTileSize;
         uint8_t overheadTile = static_cast<uint8_t>(tileAt(overheadX, overheadY));
         tileRef(overheadX, overheadY) = 2;
-        if (activateLaunchPad(player_, true, static_cast<int>(player_.y)) || !launchPadMarkers_.empty()) {
-            throw std::runtime_error("launch-pad overhead gate accepted blocked launch");
-        }
+        rejectIf(activateLaunchPad(player_, true, static_cast<int>(player_.y)) || !launchPadMarkers_.empty(),
+                 "launch-pad overhead gate accepted blocked launch");
         tileRef(overheadX, overheadY) = overheadTile;
 
         FrameInspection readyFrame = inspectRenderedFrame("autoplayer-launch-pad-ready");
@@ -4760,10 +4493,9 @@ public:
         cancelled.p1Jump = true;
         cancelled.p1Down = true;
         updateWithControls(cancelled, 1.0f / 60.0f);
-        if (!launchPadMarkers_.empty() || player_.vy < 0.0f ||
-            sound_.lastPumped().offset == kLaunchPadSoundCursor) {
-            throw std::runtime_error("launch-pad Up+Down cancellation failed");
-        }
+        rejectIf(!launchPadMarkers_.empty() || player_.vy < 0.0f ||
+                 sound_.lastPumped().offset == kLaunchPadSoundCursor,
+                 "launch-pad Up+Down cancellation failed");
         player_.x = static_cast<float>(padX * kTileSize);
         player_.y = static_cast<float>(padY * kTileSize - 16);
         player_.vx = 0.0f;
@@ -4776,20 +4508,18 @@ public:
         FrameControls down;
         down.p1Down = true;
         updateWithControls(down, 1.0f / 60.0f);
-        if (player_.y >= readyY || player_.vy >= 0.0f || player_.grounded ||
-            launchPadMarkers_.size() != 1 || sound_.latch().active ||
-            sound_.lastPumped().offset != kLaunchPadSoundCursor ||
-            sound_.lastPumped().selector != kLaunchPadSoundPriority) {
-            throw std::runtime_error("launch-pad activation mismatch");
-        }
+        rejectIf(player_.y >= readyY || player_.vy >= 0.0f || player_.grounded ||
+                 launchPadMarkers_.size() != 1 || sound_.latch().active ||
+                 sound_.lastPumped().offset != kLaunchPadSoundCursor ||
+                 sound_.lastPumped().selector != kLaunchPadSoundPriority,
+                 "launch-pad activation mismatch");
         const LaunchPadMarker& marker = launchPadMarkers_.front();
-        if (marker.timer != kLaunchPadMarkerTimer ||
-            marker.frame != kLaunchPadMarkerFrame ||
-            marker.kind != kLaunchPadMarkerKind ||
-            marker.mode != kLaunchPadMarkerMode ||
-            marker.velocityY8 != kLaunchPadMarkerVelocityY8) {
-            throw std::runtime_error("launch-pad marker mismatch");
-        }
+        rejectIf(marker.timer != kLaunchPadMarkerTimer ||
+                 marker.frame != kLaunchPadMarkerFrame ||
+                 marker.kind != kLaunchPadMarkerKind ||
+                 marker.mode != kLaunchPadMarkerMode ||
+                 marker.velocityY8 != kLaunchPadMarkerVelocityY8,
+                 "launch-pad marker mismatch");
 
         FrameInspection launchedFrame =
             inspectRenderedFrame("autoplayer-launch-pad-launched");
@@ -4797,12 +4527,8 @@ public:
         launchPadMarkers_.clear();
         const FrameInspection withoutMarker = inspectRenderedFrame("autoplayer-launch-pad-no-marker-control");
         launchPadMarkers_ = visibleMarkers;
-        if (launchedFrame.hash == withoutMarker.hash) {
-            throw std::runtime_error("launch-pad marker was not rendered");
-        }
-        if (launchedFrame.hash == readyFrame.hash) {
-            throw std::runtime_error("launch-pad activation did not change frame");
-        }
+        rejectIf(launchedFrame.hash == withoutMarker.hash, "launch-pad marker was not rendered");
+        rejectIf(launchedFrame.hash == readyFrame.hash, "launch-pad activation did not change frame");
 
         FrameControls idle;
         int markerLifetimeUpdates = 0;
@@ -4810,14 +4536,10 @@ public:
             updateWithControls(idle, 1.0f / 60.0f);
             ++markerLifetimeUpdates;
         }
-        if (!launchPadMarkers_.empty() || markerLifetimeUpdates != 9) {
-            throw std::runtime_error("launch-pad marker lifetime mismatch");
-        }
+        rejectIf(!launchPadMarkers_.empty() || markerLifetimeUpdates != 9, "launch-pad marker lifetime mismatch");
         FrameInspection airborneFrame =
             inspectRenderedFrame("autoplayer-launch-pad-marker-expired");
-        if (airborneFrame.hash == launchedFrame.hash) {
-            throw std::runtime_error("launch-pad airborne frame did not change");
-        }
+        rejectIf(airborneFrame.hash == launchedFrame.hash, "launch-pad airborne frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -4848,16 +4570,13 @@ public:
         levelIndex_ = 2;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
-            recordStore_.pending().score != 999999u || recordStore_.pending().level != 3 ||
-            recordStore_.pending().player != 1) {
-            throw std::runtime_error("records autoplayer did not open name entry");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
+                 recordStore_.pending().score != 999999u || recordStore_.pending().level != 3 ||
+                 recordStore_.pending().player != 1,
+                 "records autoplayer did not open name entry");
 
         FrameInspection nameFrame = inspectRenderedFrame("autoplayer-record-name-entry");
-        if (nameFrame.hash == menuFrame.hash) {
-            throw std::runtime_error("records autoplayer name-entry frame did not change");
-        }
+        rejectIf(nameFrame.hash == menuFrame.hash, "records autoplayer name-entry frame did not change");
 
         bool running = true;
         for (SDL_Keycode key : {SDLK_B, SDLK_O, SDLK_T, SDLK_RETURN}) {
@@ -4865,16 +4584,13 @@ public:
             processEvents(running);
         }
         auto reloaded = loadRecords(recordStore_.path());
-        if (ui_.snapshot().page != MenuPage::Main || reloaded.empty() ||
-            reloaded[0].score != 999999u || reloaded[0].level != 3 ||
-            reloaded[0].name != "bot") {
-            throw std::runtime_error("records autoplayer did not save entered record");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || reloaded.empty() ||
+                 reloaded[0].score != 999999u || reloaded[0].level != 3 ||
+                 reloaded[0].name != "bot",
+                 "records autoplayer did not save entered record");
 
         FrameInspection recordsFrame = inspectRenderedFrame("autoplayer-after-record-main");
-        if (recordsFrame.hash == nameFrame.hash) {
-            throw std::runtime_error("records autoplayer records frame did not change");
-        }
+        rejectIf(recordsFrame.hash == nameFrame.hash, "records autoplayer records frame did not change");
         std::filesystem::remove(recordPath);
 
         std::cout << "autoplayer=ok"
@@ -5051,78 +4767,64 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-monster-b3-start");
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (monsters_.empty() || monsters_.front().behavior != 3 ||
-            monsters_.front().x <= 40 || monsters_.front().hp != 3) {
-            throw std::runtime_error("monster behavior-3 autoplayer did not advance walker");
-        }
+        rejectIf(monsters_.empty() || monsters_.front().behavior != 3 ||
+                 monsters_.front().x <= 40 || monsters_.front().hp != 3,
+                 "monster behavior-3 autoplayer did not advance walker");
         int movedPx = monsters_.front().x - 40;
         FrameInspection moveFrame = inspectRenderedFrame("autoplayer-monster-b3-move");
-        if (moveFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster behavior-3 move frame did not change");
-        }
+        rejectIf(moveFrame.hash == startFrame.hash, "monster behavior-3 move frame did not change");
 
         player_.x = 40.0f;
         player_.y = 24.0f;
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().type != BombType::Small) {
-            throw std::runtime_error("monster behavior-3 autoplayer did not place small bomb");
-        }
+        rejectIf(bombs_.empty() || bombs_.back().type != BombType::Small,
+                 "monster behavior-3 autoplayer did not place small bomb");
         bombs_.back().timer = 1;
         player_.x = 88.0f;
         player_.y = 24.0f;
         randomSeed_ = 0x28148fe7u;
         for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().hp == 3; ++tick)
             updateWithControls(idle, 1.0f / 60.0f);
-        if (!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 3 ||
-            monsters_.front().hp != 1 || !bonusDrops_.empty()) {
-            throw std::runtime_error("monster behavior-3 autoplayer first hit mismatch");
-        }
+        rejectIf(!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 3 ||
+                 monsters_.front().hp != 1 || !bonusDrops_.empty(),
+                 "monster behavior-3 autoplayer first hit mismatch");
         FrameInspection firstHitFrame =
             inspectRenderedFrame("autoplayer-monster-b3-first-hit");
-        if (firstHitFrame.hash == moveFrame.hash) {
-            throw std::runtime_error("monster behavior-3 first-hit frame did not change");
-        }
+        rejectIf(firstHitFrame.hash == moveFrame.hash, "monster behavior-3 first-hit frame did not change");
 
         // The same expanding flame hits on successive actor passes. Do not
         // replace that live continuation with a second weapon-sized hit.
         for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick)
             updateWithControls(idle, 1.0f / 60.0f);
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
-        if (!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 2 ||
-            monsters_.front().stateTimer != corpseTicks ||
-            gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteRight ||
-            !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster behavior-3 autoplayer second hit did not kill");
-        }
+        rejectIf(!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 2 ||
+                 monsters_.front().stateTimer != corpseTicks ||
+                 gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteRight ||
+                 !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                 "monster behavior-3 autoplayer second hit did not kill");
         FrameInspection deathFrame =
             inspectRenderedFrame("autoplayer-monster-b3-death");
-        if (deathFrame.hash == firstHitFrame.hash) {
-            throw std::runtime_error("monster behavior-3 death frame did not change");
-        }
+        rejectIf(deathFrame.hash == firstHitFrame.hash, "monster behavior-3 death frame did not change");
 
         uint32_t scoreBefore = score_;
         for (int frame = 1; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                    kMonsterCorpseSpriteRight ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "monster behavior-3 autoplayer corpse playback mismatch");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().stateTimer !=
+                         corpseTicks - frame ||
+                     gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
+                         kMonsterCorpseSpriteRight ||
+                     !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                     "monster behavior-3 autoplayer corpse playback mismatch");
         }
         updateWithControls(idle, 1.0f / 60.0f);
-        if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
-            randomSeed_ != 0x0a08326du || score_ != scoreBefore) {
-            throw std::runtime_error(
-                "monster behavior-3 autoplayer delayed reward mismatch");
-        }
+        rejectIf(!monsters_.empty() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
+                 randomSeed_ != 0x0a08326du || score_ != scoreBefore,
+                 "monster behavior-3 autoplayer delayed reward mismatch");
 
         BonusDrop drop = bonusDrops_.front();
         player_.x = drop.x;
@@ -5133,16 +4835,13 @@ public:
         clearSoundLatch();
         sound_.restorePlaybackForFixture({});
         updateWithControls(idle, 1.0f / 60.0f);
-        if (score_ <= scoreBefore || sound_.latch().active ||
-            sound_.lastPumped().offset != kBonusPickupSoundCursor ||
-            sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-            throw std::runtime_error("monster behavior-3 autoplayer did not collect reward");
-        }
+        rejectIf(score_ <= scoreBefore || sound_.latch().active ||
+                 sound_.lastPumped().offset != kBonusPickupSoundCursor ||
+                 sound_.lastPumped().selector != kBonusPickupSoundPriority,
+                 "monster behavior-3 autoplayer did not collect reward");
         FrameInspection collectFrame =
             inspectRenderedFrame("autoplayer-monster-b3-collect");
-        if (collectFrame.hash == deathFrame.hash) {
-            throw std::runtime_error("monster behavior-3 collect frame did not change");
-        }
+        rejectIf(collectFrame.hash == deathFrame.hash, "monster behavior-3 collect frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -5157,9 +4856,7 @@ public:
     // Actor-only diagnostic ticks keep the exogenous target stationary while
     // exercising the same global clock and update path as gameplay.
     int advanceBehavior4DebugToRetarget() {
-        if (monsters_.empty() || monsters_.front().ai0 == 0) {
-            throw std::runtime_error("behavior4 diagnostic has no retarget period");
-        }
+        rejectIf(monsters_.empty() || monsters_.front().ai0 == 0, "behavior4 diagnostic has no retarget period");
         const uint16_t period = monsters_.front().ai0;
         int previousFixedX = 0;
         do {
@@ -5195,36 +4892,30 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-monster-b4-start");
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
-            throw std::runtime_error("behavior4 moved before the global retarget gate");
-        }
+        rejectIf(monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0,
+                 "behavior4 moved before the global retarget gate");
         advanceBehavior4DebugToRetarget();
-        if (monsters_.empty() || monsters_.front().behavior != 4 ||
-            monsters_.front().motionTimer != 2 || monsters_.front().x <= 40) {
-            throw std::runtime_error("monster behavior-4 autoplayer did not chase");
-        }
+        rejectIf(monsters_.empty() || monsters_.front().behavior != 4 ||
+                 monsters_.front().motionTimer != 2 || monsters_.front().x <= 40,
+                 "monster behavior-4 autoplayer did not chase");
         int chaseDx = monsters_.front().x - 40;
         FrameInspection chaseFrame = inspectRenderedFrame("autoplayer-monster-b4-chase");
-        if (chaseFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster behavior-4 chase frame did not change");
-        }
+        rejectIf(chaseFrame.hash == startFrame.hash, "monster behavior-4 chase frame did not change");
 
         FrameControls switchControls;
         switchControls.p1Left = true;
         switchControls.p1Right = true;
         driveAutoplayerWeaponSwitchChord(switchControls);
-        if (bombInventory_.selected != BombType::Medium) {
-            throw std::runtime_error("monster behavior-4 autoplayer did not switch to medium");
-        }
+        rejectIf(bombInventory_.selected != BombType::Medium,
+                 "monster behavior-4 autoplayer did not switch to medium");
 
         player_.x = static_cast<float>(monsters_.front().x);
         player_.y = static_cast<float>(monsters_.front().y);
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().type != BombType::Medium) {
-            throw std::runtime_error("monster behavior-4 autoplayer did not place medium bomb");
-        }
+        rejectIf(bombs_.empty() || bombs_.back().type != BombType::Medium,
+                 "monster behavior-4 autoplayer did not place medium bomb");
         bombs_.back().timer = 1;
         player_.x = 96.0f;
         player_.y = 24.0f;
@@ -5233,38 +4924,31 @@ public:
         for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick)
             updateWithControls(idle, 1.0f / 60.0f);
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
-        if (!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 2 ||
-            monsters_.front().stateTimer != corpseTicks ||
-            gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterImpactSprites[2][0] ||
-            !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster behavior-4 autoplayer bomb kill mismatch");
-        }
+        rejectIf(!bombs_.empty() || monsters_.empty() || monsters_.front().behavior != 2 ||
+                 monsters_.front().stateTimer != corpseTicks ||
+                 gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterImpactSprites[2][0] ||
+                 !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                 "monster behavior-4 autoplayer bomb kill mismatch");
         FrameInspection deathFrame =
             inspectRenderedFrame("autoplayer-monster-b4-death");
-        if (deathFrame.hash == chaseFrame.hash) {
-            throw std::runtime_error("monster behavior-4 death frame did not change");
-        }
+        rejectIf(deathFrame.hash == chaseFrame.hash, "monster behavior-4 death frame did not change");
 
         for (int frame = 1; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                    kMonsterImpactSprites[2][0] ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "monster behavior-4 autoplayer corpse playback mismatch");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().stateTimer !=
+                         corpseTicks - frame ||
+                     gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
+                         kMonsterImpactSprites[2][0] ||
+                     !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                     "monster behavior-4 autoplayer corpse playback mismatch");
         }
         updateWithControls(idle, 1.0f / 60.0f);
-        if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
-            randomSeed_ != 0x0a08326du) {
-            throw std::runtime_error(
-                "monster behavior-4 autoplayer delayed reward mismatch");
-        }
+        rejectIf(!monsters_.empty() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
+                 randomSeed_ != 0x0a08326du,
+                 "monster behavior-4 autoplayer delayed reward mismatch");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -5276,9 +4960,8 @@ public:
 
     void debugAutoplayerMonsterSpawnerCycle(const std::string& scenario) {
         bool running = startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0 || spawnerStates_.empty()) {
-            throw std::runtime_error("monster spawner autoplayer failed to start level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0 || spawnerStates_.empty(),
+                 "monster spawner autoplayer failed to start level 1");
 
         randomSeed_ = 0x1234abcd;
         player_.x = 320.0f;
@@ -5292,20 +4975,16 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-monster-spawner-start");
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
-        if (monsters_.empty() || !monsters_.front().hasSpawner ||
-            monsters_.front().spawnerIndex != 0 || monsters_.front().behavior != 3 ||
-            spawnerStates_[0].availableSlots != initialSlots - 1 ||
-            spawnerStates_[0].remaining != initialRemaining - 1) {
-            throw std::runtime_error("monster spawner autoplayer did not spawn actor");
-        }
+        rejectIf(monsters_.empty() || !monsters_.front().hasSpawner ||
+                 monsters_.front().spawnerIndex != 0 || monsters_.front().behavior != 3 ||
+                 spawnerStates_[0].availableSlots != initialSlots - 1 ||
+                 spawnerStates_[0].remaining != initialRemaining - 1,
+                 "monster spawner autoplayer did not spawn actor");
         FrameInspection spawnFrame = inspectRenderedFrame("autoplayer-monster-spawner-live");
-        if (spawnFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster spawner live frame did not change");
-        }
+        rejectIf(spawnFrame.hash == startFrame.hash, "monster spawner live frame did not change");
 
-        if (monsters_.front().hp != static_cast<int>(level_.monsterSpawners[0].randomBase) + 1) {
-            throw std::runtime_error("monster spawner HP byte was not converted to remaining health");
-        }
+        rejectIf(monsters_.front().hp != static_cast<int>(level_.monsterSpawners[0].randomBase) + 1,
+                 "monster spawner HP byte was not converted to remaining health");
         bombInventory_.counts[1] = 1;
         bombInventory_.selected = BombType::Medium;
         player_.x = static_cast<float>(monsters_.front().x);
@@ -5313,9 +4992,8 @@ public:
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().type != BombType::Medium) {
-            throw std::runtime_error("monster spawner autoplayer did not place medium bomb");
-        }
+        rejectIf(bombs_.empty() || bombs_.back().type != BombType::Medium,
+                 "monster spawner autoplayer did not place medium bomb");
         bombs_.back().timer = 1;
         player_.x = static_cast<float>(monsters_.front().x + 32);
         player_.y = static_cast<float>(monsters_.front().y);
@@ -5323,17 +5001,14 @@ public:
         for (int tick = 0; tick < 16 && !monsters_.empty() && monsters_.front().behavior != 2; ++tick)
             updateWithControls(idle, 1.0f / 60.0f);
         const int corpseTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
-        if (monsters_.empty() || monsters_.front().behavior != 2 ||
-            monsters_.front().stateTimer != corpseTicks ||
-            gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
-            spawnerStates_[0].availableSlots != initialSlots ||
-            !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster spawner autoplayer did not release slot");
-        }
+        rejectIf(monsters_.empty() || monsters_.front().behavior != 2 ||
+                 monsters_.front().stateTimer != corpseTicks ||
+                 gameRenderer_.monsterSpriteIndex(monsters_.front()) != kMonsterCorpseSpriteLeft ||
+                 spawnerStates_[0].availableSlots != initialSlots ||
+                 !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                 "monster spawner autoplayer did not release slot");
         FrameInspection deathFrame = inspectRenderedFrame("autoplayer-monster-spawner-death");
-        if (deathFrame.hash == spawnFrame.hash) {
-            throw std::runtime_error("monster spawner death frame did not change");
-        }
+        rejectIf(deathFrame.hash == spawnFrame.hash, "monster spawner death frame did not change");
 
         spawnerStates_[0].cooldown = 1;  // rank 4: dec-then-test, 1 fires next tick
         updateWithControls(idle, 1.0f / 60.0f);
@@ -5342,15 +5017,12 @@ public:
             [](const ActiveMonster& monster) {
                 return monster.alive && monster.hasSpawner && monster.behavior != 2;
             }));
-        if (liveSpawnerOwned != 1 || spawnerStates_[0].availableSlots != initialSlots - 1 ||
-            spawnerStates_[0].remaining != initialRemaining - 2) {
-            throw std::runtime_error("monster spawner autoplayer did not respawn actor");
-        }
+        rejectIf(liveSpawnerOwned != 1 || spawnerStates_[0].availableSlots != initialSlots - 1 ||
+                 spawnerStates_[0].remaining != initialRemaining - 2,
+                 "monster spawner autoplayer did not respawn actor");
         FrameInspection respawnFrame =
             inspectRenderedFrame("autoplayer-monster-spawner-respawn");
-        if (respawnFrame.hash == deathFrame.hash) {
-            throw std::runtime_error("monster spawner respawn frame did not change");
-        }
+        rejectIf(respawnFrame.hash == deathFrame.hash, "monster spawner respawn frame did not change");
 
         // The respawn legitimately consumed the spawner RNG. Disable further
         // spawns and reseed the isolated corpse-reward path so the recovered
@@ -5364,31 +5036,25 @@ public:
             return nullptr;
         };
         const ActiveMonster* corpse = findCorpse();
-        if (!corpse || corpse->stateTimer != corpseTicks - 1 ||
-            gameRenderer_.monsterSpriteIndex(*corpse) != kMonsterCorpseSpriteLeft ||
-            !bonusDrops_.empty()) {
-            throw std::runtime_error(
-                "monster spawner autoplayer respawn disturbed corpse playback");
-        }
+        rejectIf(!corpse || corpse->stateTimer != corpseTicks - 1 ||
+                 gameRenderer_.monsterSpriteIndex(*corpse) != kMonsterCorpseSpriteLeft ||
+                 !bonusDrops_.empty(),
+                 "monster spawner autoplayer respawn disturbed corpse playback");
         for (int frame = 2; frame < corpseTicks; ++frame) {
             updateWithControls(idle, 1.0f / 60.0f);
             corpse = findCorpse();
-            if (!corpse ||
-                corpse->stateTimer != corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(*corpse) != kMonsterCorpseSpriteLeft ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "monster spawner autoplayer corpse playback mismatch");
-            }
+            rejectIf(!corpse ||
+                     corpse->stateTimer != corpseTicks - frame ||
+                     gameRenderer_.monsterSpriteIndex(*corpse) != kMonsterCorpseSpriteLeft ||
+                     !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                     "monster spawner autoplayer corpse playback mismatch");
         }
         updateWithControls(idle, 1.0f / 60.0f);
-        if (findCorpse() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
-            randomSeed_ != 0x0a08326du) {
-            throw std::runtime_error(
-                "monster spawner autoplayer delayed reward mismatch");
-        }
+        rejectIf(findCorpse() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
+                 randomSeed_ != 0x0a08326du,
+                 "monster spawner autoplayer delayed reward mismatch");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -5453,9 +5119,8 @@ public:
         if (monsters_.size() != 1)
             throw std::runtime_error(capture ? std::format("frame sequence did not spawn level-{} behavior-4 actor", level)
                                              : label + " autoplayer did not spawn one actor");
-        if (monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0) {
-            throw std::runtime_error("behavior4 spawn bypassed the global gate");
-        }
+        rejectIf(monsters_.front().vx8 != 0 || monsters_.front().vy8 != 0,
+                 "behavior4 spawn bypassed the global gate");
         advanceBehavior4DebugToRetarget();
         const ActiveMonster& monster = monsters_.front();
         const auto inSpan = [](int value, uint16_t base, uint16_t range) {
@@ -5567,9 +5232,8 @@ public:
         for (const auto& level : levels_) {
             for (const auto& spawner : level.monsterSpawners) {
                 const int maximum = spawner.param2Base + std::max(0, static_cast<int>(spawner.param2Range) - 1);
-                if (spawner.spawnArg == 4 && maximum >= 6000) {
-                    throw std::runtime_error("behavior-4 shipped threshold reaches inactive target sentinel");
-                }
+                rejectIf(spawner.spawnArg == 4 && maximum >= 6000,
+                         "behavior-4 shipped threshold reaches inactive target sentinel");
             }
         }
         struct TargetCase {
@@ -5677,24 +5341,21 @@ public:
         };
         updateWithControls({}, 1.0f / 60.0f);
         debugActorPassObserver_ = {};
-        if (!playerDead_ || !player2Dead_ || !pendingLifeLoss_ || !pendingLifeLoss2_ ||
-            originalPlayerState(1) != 1 || originalPlayerState(2) != 1 || !reentryGate_) {
-            throw std::runtime_error("behavior-4 death did not retain active original states");
-        }
+        rejectIf(!playerDead_ || !player2Dead_ || !pendingLifeLoss_ || !pendingLifeLoss2_ ||
+                 originalPlayerState(1) != 1 || originalPlayerState(2) != 1 || !reentryGate_,
+                 "behavior-4 death did not retain active original states");
         for (int tick = 0; tick < kDeathStateTicks; ++tick) updateWithControls({}, 1.0f / 60.0f);
-        if (originalPlayerState(1) != 2 || originalPlayerState(2) != 2 ||
-            pendingLifeLoss_ || pendingLifeLoss2_ || lives_ != 1 || lives2_ != 1) {
-            throw std::runtime_error("behavior-4 death countdown did not reach waiting states");
-        }
+        rejectIf(originalPlayerState(1) != 2 || originalPlayerState(2) != 2 ||
+                 pendingLifeLoss_ || pendingLifeLoss2_ || lives_ != 1 || lives2_ != 1,
+                 "behavior-4 death countdown did not reach waiting states");
         // Inspect the steering boundary while both genuinely await reentry.
         logicTick_ = 419; randomSeed_ = 0x12345678;
         int waitingBoundaries = 0;
         debugActorPassObserver_ = [&] {
             const auto& monster = monsters_.front();
-            if (originalPlayerState(1) != 2 || originalPlayerState(2) != 2 ||
-                monster.vx8 != -244 || monster.vy8 != 66 || randomSeed_ != 2046801342u) {
-                throw std::runtime_error("behavior-4 real waiting lifecycle did not select random motion");
-            }
+            rejectIf(originalPlayerState(1) != 2 || originalPlayerState(2) != 2 ||
+                     monster.vx8 != -244 || monster.vy8 != 66 || randomSeed_ != 2046801342u,
+                     "behavior-4 real waiting lifecycle did not select random motion");
             ++waitingBoundaries;
         };
         updateWithControls({}, 1.0f / 60.0f);
@@ -5702,10 +5363,9 @@ public:
         FrameControls reenter;
         reenter.p1Reenter = true;
         updateWithControls(reenter, 1.0f / 60.0f);
-        if (waitingBoundaries != 1 || playerDead_ || originalPlayerState(1) != 1 ||
-            !player2Dead_ || originalPlayerState(2) != 2) {
-            throw std::runtime_error("behavior-4 lifecycle did not reenter only player 1");
-        }
+        rejectIf(waitingBoundaries != 1 || playerDead_ || originalPlayerState(1) != 1 ||
+                 !player2Dead_ || originalPlayerState(2) != 2,
+                 "behavior-4 lifecycle did not reenter only player 1");
         inspect("autoplayer-b4-state-lifecycle-reentry");
         if (!capture) std::cout << "autoplayer=ok scenario=" << scenario
                   << " original_cases=13 pending_and_absent_cases=11 production_boundaries=24"
@@ -5715,9 +5375,8 @@ public:
 
     void debugAutoplayerCollapsePlaybackRoute(const std::string& scenario) {
         startAutoplayer();
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("collapse autoplayer failed to start level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "collapse autoplayer failed to start level 1");
 
         // Same controls as the natural original platform_collapse trace.
         // Walking collects the supporting object; no bomb or map seed is
@@ -5746,17 +5405,15 @@ public:
                 retired = frame;
             }
         }
-        if (firstActive < 0 || retired < 0 || collapseCount != 2 || !moved || lastRest != 94 ||
-            destroyed_ != 0 || score_ != 50 || !collapseQueue_.empty() ||
-            tileAt(23, 21) != 0 || tileAt(24, 21) != 0 ||
-            tileAt(23, 22) != firstGlyph || tileAt(24, 22) != secondGlyph ||
-            wordAt(23, 22) != 9 || wordAt(24, 22) != 9) {
-            throw std::runtime_error("natural pickup/collapse route did not move and retire intact");
-        }
+        rejectIf(firstActive < 0 || retired < 0 || collapseCount != 2 || !moved || lastRest != 94 ||
+                 destroyed_ != 0 || score_ != 50 || !collapseQueue_.empty() ||
+                 tileAt(23, 21) != 0 || tileAt(24, 21) != 0 ||
+                 tileAt(23, 22) != firstGlyph || tileAt(24, 22) != secondGlyph ||
+                 wordAt(23, 22) != 9 || wordAt(24, 22) != 9,
+                 "natural pickup/collapse route did not move and retire intact");
         FrameInspection clearFrame = inspectRenderedFrame("autoplayer-collapse-retired");
-        if (movedHash == startFrame.hash || clearFrame.hash == startFrame.hash) {
-            throw std::runtime_error("collapse map movement did not change the frame");
-        }
+        rejectIf(movedHash == startFrame.hash || clearFrame.hash == startFrame.hash,
+                 "collapse map movement did not change the frame");
         const int playbackFrames = retired - firstActive;
 
         std::cout << "autoplayer=ok"
@@ -5769,9 +5426,8 @@ public:
 
     void debugAutoplayerTwoPlayerRoute(const std::string& scenario) {
         bool running = startAutoplayer(SDLK_2);
-        if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
-            throw std::runtime_error("two-player autoplayer failed to start");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_,
+                 "two-player autoplayer failed to start");
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-two-player-start");
         int p1StartX = static_cast<int>(player_.x);
@@ -5782,15 +5438,12 @@ public:
         for (int i = 0; i < 24; ++i) {
             updateWithControls(controls, 1.0f / 60.0f);
         }
-        if (static_cast<int>(player2_.x) <= p2StartX + 12 ||
-            static_cast<int>(player_.x) != p1StartX || collides(player2_.x, player2_.y)) {
-            throw std::runtime_error("two-player autoplayer did not move player 2 cleanly");
-        }
+        rejectIf(static_cast<int>(player2_.x) <= p2StartX + 12 ||
+                 static_cast<int>(player_.x) != p1StartX || collides(player2_.x, player2_.y),
+                 "two-player autoplayer did not move player 2 cleanly");
 
         FrameInspection movedFrame = inspectRenderedFrame("autoplayer-two-player-moved");
-        if (movedFrame.hash == startFrame.hash) {
-            throw std::runtime_error("two-player autoplayer movement frame did not change");
-        }
+        rejectIf(movedFrame.hash == startFrame.hash, "two-player autoplayer movement frame did not change");
 
         size_t bombsBefore = bombs_.size();
         int p2SmallBefore = bombInventory2_.counts[0];
@@ -5799,16 +5452,13 @@ public:
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 || bombs_.back().owner != 2 ||
-            bombs_.back().x != bombTileX || bombs_.back().y != bombTileY ||
-            bombInventory2_.counts[0] != p2SmallBefore - 1) {
-            throw std::runtime_error("two-player autoplayer keypad 0 did not place player 2 bomb");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 || bombs_.back().owner != 2 ||
+                 bombs_.back().x != bombTileX || bombs_.back().y != bombTileY ||
+                 bombInventory2_.counts[0] != p2SmallBefore - 1,
+                 "two-player autoplayer keypad 0 did not place player 2 bomb");
 
         FrameInspection bombFrame = inspectRenderedFrame("autoplayer-two-player-bomb");
-        if (bombFrame.hash == movedFrame.hash) {
-            throw std::runtime_error("two-player autoplayer bomb frame did not change");
-        }
+        rejectIf(bombFrame.hash == movedFrame.hash, "two-player autoplayer bomb frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -5822,15 +5472,12 @@ public:
 
     void debugAutoplayerTwoPlayerDeathVisuals(const std::string& scenario) {
         startAutoplayer(SDLK_2);
-        if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
-            throw std::runtime_error("two-player death visual autoplayer failed to start");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_,
+                 "two-player death visual autoplayer failed to start");
 
         auto visualRowFor = [&](uint8_t frame) {
             State2VisualRow row;
-            if (!originalState2VisualRow(frame, row)) {
-                throw std::runtime_error("two-player death visual row missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, row), "two-player death visual row missing");
             return row;
         };
         auto effectMatches = [&](const State2EffectEntry& effect,
@@ -5864,61 +5511,51 @@ public:
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
         State2VisualRow row4a = visualRowFor(kState2VisualStartFrame);
-        if (playerDead_ || !player2Dead_ || state2Effect_.active ||
-            !state2Visual2_.active ||
-            state2Visual2_.animation.current != kState2VisualStartFrame ||
-            !effectMatches(state2Effect2_, player2_, kState2VisualStartFrame,
-                           row4a)) {
-            throw std::runtime_error("player 2 death visual effect entry mismatch");
-        }
+        rejectIf(playerDead_ || !player2Dead_ || state2Effect_.active ||
+                 !state2Visual2_.active ||
+                 state2Visual2_.animation.current != kState2VisualStartFrame ||
+                 !effectMatches(state2Effect2_, player2_, kState2VisualStartFrame,
+                                row4a),
+                 "player 2 death visual effect entry mismatch");
 
         FrameInspection p2DeathFrame =
             inspectRenderedFrame("autoplayer-two-player-death-visual-p2-4a");
-        if (p2DeathFrame.hash == startFrame.hash) {
-            throw std::runtime_error("player 2 death visual frame did not change");
-        }
+        rejectIf(p2DeathFrame.hash == startFrame.hash, "player 2 death visual frame did not change");
         FrameInspection p2CursorFrame =
             cursorPreviewFrame("autoplayer-two-player-death-visual-p2-cursor-4a");
-        if (p2CursorFrame.hash == p2DeathFrame.hash) {
-            throw std::runtime_error("player 2 cursor preview matched live effect renderer");
-        }
+        rejectIf(p2CursorFrame.hash == p2DeathFrame.hash, "player 2 cursor preview matched live effect renderer");
 
         FrameControls idle;
         updateWithControls(idle, 1.0f / 60.0f);
         State2VisualRow row4b =
             visualRowFor(static_cast<uint8_t>(kState2VisualStartFrame + 1));
-        if (!player2Dead_ || deathStateTimer2_ != kDeathStateTicks - 1 ||
-            state2Visual2_.animation.current !=
-                static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
-            !effectMatches(state2Effect2_, player2_,
-                           static_cast<uint8_t>(kState2VisualStartFrame + 1),
-                           row4b)) {
-            throw std::runtime_error("player 2 death visual tick mismatch");
-        }
+        rejectIf(!player2Dead_ || deathStateTimer2_ != kDeathStateTicks - 1 ||
+                 state2Visual2_.animation.current !=
+                     static_cast<uint8_t>(kState2VisualStartFrame + 1) ||
+                 !effectMatches(state2Effect2_, player2_,
+                                static_cast<uint8_t>(kState2VisualStartFrame + 1),
+                                row4b),
+                 "player 2 death visual tick mismatch");
         FrameInspection p2TickFrame =
             inspectRenderedFrame("autoplayer-two-player-death-visual-p2-4b");
-        if (p2TickFrame.hash == p2DeathFrame.hash) {
-            throw std::runtime_error("player 2 death visual tick frame did not change");
-        }
+        rejectIf(p2TickFrame.hash == p2DeathFrame.hash, "player 2 death visual tick frame did not change");
 
         energy_ = 0;
         lives_ = 3;
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || !player2Dead_ || !state2Effect_.active ||
-            !state2Effect2_.active ||
-            !effectMatches(state2Effect_, player_, kState2VisualStartFrame,
-                           row4a) ||
-            (state2Effect_.x == state2Effect2_.x &&
-             state2Effect_.y == state2Effect2_.y)) {
-            throw std::runtime_error("two-player death visual slots aliased");
-        }
+        rejectIf(!playerDead_ || !player2Dead_ || !state2Effect_.active ||
+                 !state2Effect2_.active ||
+                 !effectMatches(state2Effect_, player_, kState2VisualStartFrame,
+                                row4a) ||
+                 (state2Effect_.x == state2Effect2_.x &&
+                  state2Effect_.y == state2Effect2_.y),
+                 "two-player death visual slots aliased");
         FrameInspection bothDeathFrame =
             inspectRenderedFrame("autoplayer-two-player-death-visual-both");
-        if (bothDeathFrame.hash == p2TickFrame.hash) {
-            throw std::runtime_error("two-player death visual second slot frame did not change");
-        }
+        rejectIf(bothDeathFrame.hash == p2TickFrame.hash,
+                 "two-player death visual second slot frame did not change");
         if (state2VisualCursorPreview_) {
             throw std::runtime_error("two-player death visual cursor preview flag leaked");
         }
@@ -5943,9 +5580,8 @@ public:
 
     void debugAutoplayerTwoPlayerProgression(const std::string& scenario) {
         bool running = startAutoplayer(SDLK_2);
-        if (ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_) {
-            throw std::runtime_error("two-player progression autoplayer failed to start");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 2 || playerDead_ || player2Dead_,
+                 "two-player progression autoplayer failed to start");
 
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-two-progress-start");
         int p1StartX = static_cast<int>(player_.x);
@@ -5957,28 +5593,22 @@ public:
         for (int i = 0; i < 18; ++i) {
             updateWithControls(bothRight, 1.0f / 60.0f);
         }
-        if (static_cast<int>(player_.x) <= p1StartX + 8 ||
-            static_cast<int>(player2_.x) <= p2StartX + 8) {
-            throw std::runtime_error("two-player progression did not move both players");
-        }
+        rejectIf(static_cast<int>(player_.x) <= p1StartX + 8 ||
+                 static_cast<int>(player2_.x) <= p2StartX + 8,
+                 "two-player progression did not move both players");
         FrameInspection movedFrame = inspectRenderedFrame("autoplayer-two-progress-moved");
-        if (movedFrame.hash == startFrame.hash) {
-            throw std::runtime_error("two-player progression movement frame did not change");
-        }
+        rejectIf(movedFrame.hash == startFrame.hash, "two-player progression movement frame did not change");
 
         energy2_ = 0;
         lives2_ = 3;
         damageCooldown2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
-        if (!player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
-            deathStateTimer2_ != kDeathStateTicks || !state2Visual2_.active) {
-            throw std::runtime_error("two-player progression did not enter player-2 state-2");
-        }
+        rejectIf(!player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
+                 deathStateTimer2_ != kDeathStateTicks || !state2Visual2_.active,
+                 "two-player progression did not enter player-2 state-2");
         FrameInspection p2DeathFrame = inspectRenderedFrame("autoplayer-two-progress-p2-death");
-        if (p2DeathFrame.hash == movedFrame.hash) {
-            throw std::runtime_error("two-player progression p2 death frame did not change");
-        }
+        rejectIf(p2DeathFrame.hash == movedFrame.hash, "two-player progression p2 death frame did not change");
 
         FrameControls p1Only;
         p1Only.p1Right = true;
@@ -5988,11 +5618,10 @@ public:
         for (int i = 0; i < 10; ++i) {
             updateWithControls(p1Only, 1.0f / 60.0f);
         }
-        if (static_cast<int>(player_.x) <= p1BeforeSolo ||
-            static_cast<int>(player2_.x) <= p2DeadX || !player2Dead_ ||
-            std::abs(player2_.vx8) >= p2DeathVelocity) {
-            throw std::runtime_error("two-player progression p1 did not remain active");
-        }
+        rejectIf(static_cast<int>(player_.x) <= p1BeforeSolo ||
+                 static_cast<int>(player2_.x) <= p2DeadX || !player2Dead_ ||
+                 std::abs(player2_.vx8) >= p2DeathVelocity,
+                 "two-player progression p1 did not remain active");
 
         FrameControls idle;
         while (deathStateTimer2_ > 0) {
@@ -6001,14 +5630,11 @@ public:
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls(idle, 1.0f / 60.0f);
-        if (player2Dead_ || lives2_ != 2 || energy2_ != 100 ||
-            damageCooldown2_ != 0 || state2Visual2_.active) {
-            throw std::runtime_error("two-player progression keypad 0 did not reenter player 2");
-        }
+        rejectIf(player2Dead_ || lives2_ != 2 || energy2_ != 100 ||
+                 damageCooldown2_ != 0 || state2Visual2_.active,
+                 "two-player progression keypad 0 did not reenter player 2");
         FrameInspection reentryFrame = inspectRenderedFrame("autoplayer-two-progress-reentry");
-        if (reentryFrame.hash == p2DeathFrame.hash) {
-            throw std::runtime_error("two-player progression reentry frame did not change");
-        }
+        rejectIf(reentryFrame.hash == p2DeathFrame.hash, "two-player progression reentry frame did not change");
 
         size_t bombsBefore = bombs_.size();
         int p2SmallBefore = bombInventory2_.counts[0];
@@ -6017,11 +5643,10 @@ public:
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.size() != bombsBefore + 1 || bombs_.back().owner != 2 ||
-            bombs_.back().x != p2BombX || bombs_.back().y != p2BombY ||
-            bombInventory2_.counts[0] != p2SmallBefore - 1) {
-            throw std::runtime_error("two-player progression keypad 0 did not place p2 bomb after reentry");
-        }
+        rejectIf(bombs_.size() != bombsBefore + 1 || bombs_.back().owner != 2 ||
+                 bombs_.back().x != p2BombX || bombs_.back().y != p2BombY ||
+                 bombInventory2_.counts[0] != p2SmallBefore - 1,
+                 "two-player progression keypad 0 did not place p2 bomb after reentry");
 
         auto objective = findObjectiveTileForSmoke();
         player2_.x = static_cast<float>(objective[0] * kTileSize);
@@ -6029,14 +5654,11 @@ public:
         uint32_t p1ScoreBefore = score_;
         uint32_t p2ScoreBefore = score2_;
         collectObjectiveTiles(player2_, 2);
-        if (collected_ != 1 || score_ != p1ScoreBefore ||
-            score2_ != p2ScoreBefore + 800) {
-            throw std::runtime_error("two-player progression p2 objective score mismatch");
-        }
+        rejectIf(collected_ != 1 || score_ != p1ScoreBefore ||
+                 score2_ != p2ScoreBefore + 800,
+                 "two-player progression p2 objective score mismatch");
         FrameInspection scoreFrame = inspectRenderedFrame("autoplayer-two-progress-score");
-        if (scoreFrame.hash == reentryFrame.hash) {
-            throw std::runtime_error("two-player progression score frame did not change");
-        }
+        rejectIf(scoreFrame.hash == reentryFrame.hash, "two-player progression score frame did not change");
 
         std::cout << "autoplayer=ok"
                   << " scenario=" << scenario
@@ -6118,9 +5740,7 @@ public:
         };
         auto decodeRawBackground = [](const std::vector<uint8_t>& data) {
             std::vector<uint8_t> pixels;
-            if (data.size() < 770) {
-                throw std::runtime_error("SFONLEF.ZBG raw file is too small");
-            }
+            rejectIf(data.size() < 770, "SFONLEF.ZBG raw file is too small");
             // Nibble-paired RLE recovered from the original ZBG decoder
             // (1000:82d0): 768-byte palette, 2-byte little-endian payload
             // length, then 3-byte groups (b0,b1,b2) emitting (b0>>4)+1 copies
@@ -6148,33 +5768,29 @@ public:
         auto paletteRaw = readFile("BOMPAL.PAL");
         auto backgroundRaw = readFile("SFONLEF.ZBG");
         auto tilesRaw = readFile("CARO.CAR");
-        if (paletteRaw.size() != 768 || backgroundRaw.size() < 768 ||
-            tilesRaw.size() < 2) {
-            throw std::runtime_error("core raw resource size preflight failed");
-        }
+        rejectIf(paletteRaw.size() != 768 || backgroundRaw.size() < 768 ||
+                 tilesRaw.size() < 2,
+                 "core raw resource size preflight failed");
 
         Palette rawPalette = loadPalette(paletteRaw, 0);
         Palette rawBackgroundPalette = loadPalette(backgroundRaw, 0);
-        if (!samePalette(rawPalette, palette_) ||
-            !samePalette(rawBackgroundPalette, backgroundPalette_)) {
-            throw std::runtime_error("raw palette data does not match JSON resources");
-        }
+        rejectIf(!samePalette(rawPalette, palette_) ||
+                 !samePalette(rawBackgroundPalette, backgroundPalette_),
+                 "raw palette data does not match JSON resources");
 
         std::vector<uint8_t> backgroundPixels = decodeRawBackground(backgroundRaw);
-        if (background_.width != kBackgroundW || background_.height != kBackgroundH ||
-            backgroundPixels.size() != static_cast<size_t>(kBackgroundW) * kBackgroundH ||
-            background_.pixels != backgroundPixels) {
-            throw std::runtime_error("raw background data does not match JSON resource");
-        }
+        rejectIf(background_.width != kBackgroundW || background_.height != kBackgroundH ||
+                 backgroundPixels.size() != static_cast<size_t>(kBackgroundW) * kBackgroundH ||
+                 background_.pixels != backgroundPixels,
+                 "raw background data does not match JSON resource");
 
         int rawTileCount = static_cast<int>((tilesRaw[0] << 8) | tilesRaw[1]);
         size_t tilePayloadSize = tilesRaw.size() - 2;
-        if (rawTileCount != 132 || tiles_.count != rawTileCount ||
-            tilePayloadSize != static_cast<size_t>(rawTileCount) * kTileSize * kTileSize ||
-            tiles_.pixels.size() != tilePayloadSize ||
-            !std::equal(tiles_.pixels.begin(), tiles_.pixels.end(), tilesRaw.begin() + 2)) {
-            throw std::runtime_error("raw tile data does not match JSON resource");
-        }
+        rejectIf(rawTileCount != 132 || tiles_.count != rawTileCount ||
+                 tilePayloadSize != static_cast<size_t>(rawTileCount) * kTileSize * kTileSize ||
+                 tiles_.pixels.size() != tilePayloadSize ||
+                 !std::equal(tiles_.pixels.begin(), tiles_.pixels.end(), tilesRaw.begin() + 2),
+                 "raw tile data does not match JSON resource");
 
         auto paletteMetrics = metrics(paletteRaw);
         auto backgroundMetrics = metrics(backgroundRaw);
@@ -6321,13 +5937,11 @@ public:
             if (std::string(expected.name) == "LEZAC.EXE") exeBytes = std::move(bytes);
         }
 
-        if (totalSize != 193537 || totalSum != 13037980 ||
-            totalWeighted != 235960201921ull || totalXor != 0x6e) {
-            throw std::runtime_error("shipped file aggregate fingerprint changed");
-        }
-        if (exeBytes.size() != 52384 || exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("LEZAC.EXE MZ header changed");
-        }
+        rejectIf(totalSize != 193537 || totalSum != 13037980 ||
+                 totalWeighted != 235960201921ull || totalXor != 0x6e,
+                 "shipped file aggregate fingerprint changed");
+        rejectIf(exeBytes.size() != 52384 || exeBytes[0] != 'M' || exeBytes[1] != 'Z',
+                 "LEZAC.EXE MZ header changed");
         uint16_t lastPageBytes = le16(exeBytes, 0x02);
         uint16_t pages = le16(exeBytes, 0x04);
         uint16_t relocations = le16(exeBytes, 0x06);
@@ -6335,11 +5949,10 @@ public:
         size_t imageBase = static_cast<size_t>(headerParagraphs) * 16;
         size_t imageSize = (static_cast<size_t>(pages) - 1) * 512 +
                            lastPageBytes - imageBase;
-        if (lastPageBytes != 160 || pages != 103 || relocations != 468 ||
-            headerParagraphs != 119 || imageBase != 0x0770 ||
-            imageSize != 50480) {
-            throw std::runtime_error("LEZAC.EXE MZ layout changed");
-        }
+        rejectIf(lastPageBytes != 160 || pages != 103 || relocations != 468 ||
+                 headerParagraphs != 119 || imageBase != 0x0770 ||
+                 imageSize != 50480,
+                 "LEZAC.EXE MZ layout changed");
         size_t exeFilenameRefs = 0;
         std::map<std::string, std::vector<size_t>> exeFilenameAnchors;
         for (const ExpectedExeFilename& expected : kExpectedExeFilenames) {
@@ -6572,10 +6185,9 @@ public:
         auto encodedNameAt = [](const std::string& recordPath, size_t index) {
             auto bytes = readFile(recordPath);
             constexpr size_t kRecordSize = 13;
-            if (bytes.empty() || index >= bytes[0] ||
-                bytes.size() < 1 + (index + 1) * kRecordSize) {
-                throw std::runtime_error("record table too small for encoded-name check");
-            }
+            rejectIf(bytes.empty() || index >= bytes[0] ||
+                     bytes.size() < 1 + (index + 1) * kRecordSize,
+                     "record table too small for encoded-name check");
             size_t off = 1 + index * kRecordSize + 5;
             return std::string(bytes.begin() + static_cast<std::ptrdiff_t>(off),
                                bytes.begin() + static_cast<std::ptrdiff_t>(off + 8));
@@ -6584,16 +6196,13 @@ public:
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry) {
-            throw std::runtime_error("high score did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry, "high score did not open name entry");
         bool running = true;
         onKey(SDLK_ESCAPE, running);
         auto afterEscape = loadRecords(path);
-        if (ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().score != 999999u ||
-            (!afterEscape.empty() && afterEscape[0].score == 999999u)) {
-            throw std::runtime_error("name entry did not ignore Escape");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().score != 999999u ||
+                 (!afterEscape.empty() && afterEscape[0].score == 999999u),
+                 "name entry did not ignore Escape");
         onKey(SDLK_T, running);
         onKey(SDLK_E, running);
         onKey(SDLK_S, running);
@@ -6604,21 +6213,16 @@ public:
         onKey(SDLK_BACKSPACE, running);
         onKey(SDLK_RETURN, running);
         auto reloaded = loadRecords(path);
-        if (reloaded.empty() || reloaded[0].score != 999999u ||
-            reloaded[0].name != "test") {
-            throw std::runtime_error("name-entry record did not save");
-        }
-        if (encodedNameAt(path, 0) != "test::::") {
-            throw std::runtime_error("short name did not use colon padding");
-        }
+        rejectIf(reloaded.empty() || reloaded[0].score != 999999u ||
+                 reloaded[0].name != "test",
+                 "name-entry record did not save");
+        rejectIf(encodedNameAt(path, 0) != "test::::", "short name did not use colon padding");
 
         score_ = 1000000u;
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry) {
-            throw std::runtime_error("third high score did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry, "third high score did not open name entry");
         onKey(SDLK_A, running);
         onKey(SDLK_B, running);
         onKey(SDLK_SPACE, running);
@@ -6631,34 +6235,28 @@ public:
         onKey(SDLK_I, running);
         onKey(SDLK_RETURN, running);
         auto capped = loadRecords(path);
-        if (capped.empty() || capped[0].score != 1000000u ||
-            capped[0].name != "ab cdefg" ||
-            encodedNameAt(path, 0) != "ab cdefg") {
-            throw std::runtime_error("name-entry cap or space encoding changed");
-        }
+        rejectIf(capped.empty() || capped[0].score != 1000000u ||
+                 capped[0].name != "ab cdefg" ||
+                 encodedNameAt(path, 0) != "ab cdefg",
+                 "name-entry cap or space encoding changed");
 
         score_ = 1000001u;
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry) {
-            throw std::runtime_error("fourth high score did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry, "fourth high score did not open name entry");
         onKey(SDLK_RETURN, running);
         auto emptyName = loadRecords(path);
         std::string emptyNameEncoding = encodedNameAt(path, 0);
-        if (emptyName.empty() || emptyName[0].score != 1000001u ||
-            emptyName[0].name != "nessuno" || emptyNameEncoding != "::::::::") {
-            throw std::runtime_error("empty name-entry encoding changed");
-        }
+        rejectIf(emptyName.empty() || emptyName[0].score != 1000001u ||
+                 emptyName[0].name != "nessuno" || emptyNameEncoding != "::::::::",
+                 "empty name-entry encoding changed");
 
         score_ = 1000002u;
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry) {
-            throw std::runtime_error("fifth high score did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry, "fifth high score did not open name entry");
         onKey(SDLK_N, running);
         onKey(SDLK_E, running);
         onKey(SDLK_S, running);
@@ -6668,12 +6266,11 @@ public:
         onKey(SDLK_O, running);
         onKey(SDLK_RETURN, running);
         auto typedNessuno = loadRecords(path);
-        if (typedNessuno.empty() || typedNessuno[0].score != 1000002u ||
-            typedNessuno[0].name != "nessuno" ||
-            encodedNameAt(path, 0) != "nessuno:" ||
-            encodedNameAt(path, 1) != "::::::::") {
-            throw std::runtime_error("typed nessuno and empty name encodings collapsed");
-        }
+        rejectIf(typedNessuno.empty() || typedNessuno[0].score != 1000002u ||
+                 typedNessuno[0].name != "nessuno" ||
+                 encodedNameAt(path, 0) != "nessuno:" ||
+                 encodedNameAt(path, 1) != "::::::::",
+                 "typed nessuno and empty name encodings collapsed");
         std::cout << "record_name_entry=ok top=" << reloaded[0].score
                   << " name=" << reloaded[0].name
                   << " padded=test:::: capped=" << capped[0].name
@@ -6691,9 +6288,8 @@ public:
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry || !recordStore_.pending().name.empty()) {
-            throw std::runtime_error("record name cursor fixture did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || !recordStore_.pending().name.empty(),
+                 "record name cursor fixture did not open name entry");
 
         FrameInspection emptyFrame = inspectRenderedFrame("record-name-cursor-empty");
         std::vector<uint32_t> emptyPixels = fb_;
@@ -6702,9 +6298,7 @@ public:
             gameRenderer_.nameEntrySlotX(emptySlot) - 1, kNameEntrySlotY - 2,
             kNameEntryCursorBoxW, kNameEntryCursorBoxH,
             kNameEntryCursorBackground);
-        if (emptySlot != 0 || emptyCursorPixels == 0) {
-            throw std::runtime_error("empty name-entry cursor was not visible at slot 0");
-        }
+        rejectIf(emptySlot != 0 || emptyCursorPixels == 0, "empty name-entry cursor was not visible at slot 0");
 
         bool running = true;
         onKey(SDLK_A, running);
@@ -6715,13 +6309,12 @@ public:
             gameRenderer_.nameEntrySlotX(oneSlot) - 1, kNameEntrySlotY - 2,
             kNameEntryCursorBoxW, kNameEntryCursorBoxH,
             kNameEntryCursorBackground);
-        if (recordStore_.pending().name != "a" || oneSlot != 1 ||
-            oneFrame.hash == emptyFrame.hash || oneCursorPixels == 0 ||
-            !frameInspector_.regionChanged(emptyPixels, gameRenderer_.nameEntrySlotX(0) - 1,
-                           kNameEntrySlotY - 2, kNameEntrySlotAdvance * 2,
-                           kNameEntryCursorBoxH)) {
-            throw std::runtime_error("name-entry cursor did not advance to slot 1");
-        }
+        rejectIf(recordStore_.pending().name != "a" || oneSlot != 1 ||
+                 oneFrame.hash == emptyFrame.hash || oneCursorPixels == 0 ||
+                 !frameInspector_.regionChanged(emptyPixels, gameRenderer_.nameEntrySlotX(0) - 1,
+                                kNameEntrySlotY - 2, kNameEntrySlotAdvance * 2,
+                                kNameEntryCursorBoxH),
+                 "name-entry cursor did not advance to slot 1");
 
         onKey(SDLK_B, running);
         FrameInspection twoFrame = inspectRenderedFrame("record-name-cursor-two");
@@ -6730,13 +6323,12 @@ public:
             gameRenderer_.nameEntrySlotX(twoSlot) - 1, kNameEntrySlotY - 2,
             kNameEntryCursorBoxW, kNameEntryCursorBoxH,
             kNameEntryCursorBackground);
-        if (recordStore_.pending().name != "ab" || twoSlot != 2 ||
-            twoFrame.hash == oneFrame.hash || twoCursorPixels == 0 ||
-            !frameInspector_.regionChanged(onePixels, gameRenderer_.nameEntrySlotX(1) - 1,
-                           kNameEntrySlotY - 2, kNameEntrySlotAdvance * 2,
-                           kNameEntryCursorBoxH)) {
-            throw std::runtime_error("name-entry cursor did not advance to slot 2");
-        }
+        rejectIf(recordStore_.pending().name != "ab" || twoSlot != 2 ||
+                 twoFrame.hash == oneFrame.hash || twoCursorPixels == 0 ||
+                 !frameInspector_.regionChanged(onePixels, gameRenderer_.nameEntrySlotX(1) - 1,
+                                kNameEntrySlotY - 2, kNameEntrySlotAdvance * 2,
+                                kNameEntryCursorBoxH),
+                 "name-entry cursor did not advance to slot 2");
 
         onKey(SDLK_BACKSPACE, running);
         FrameInspection backspaceFrame =
@@ -6746,10 +6338,9 @@ public:
             gameRenderer_.nameEntrySlotX(backspaceSlot) - 1, kNameEntrySlotY - 2,
             kNameEntryCursorBoxW, kNameEntryCursorBoxH,
             kNameEntryCursorBackground);
-        if (recordStore_.pending().name != "a" || backspaceSlot != 1 ||
-            backspaceCursorPixels == 0 || backspaceFrame.hash != oneFrame.hash) {
-            throw std::runtime_error("name-entry cursor did not return after Backspace");
-        }
+        rejectIf(recordStore_.pending().name != "a" || backspaceSlot != 1 ||
+                 backspaceCursorPixels == 0 || backspaceFrame.hash != oneFrame.hash,
+                 "name-entry cursor did not return after Backspace");
 
         std::cout << "record_name_entry_cursor=ok"
                   << " empty_slot=" << emptySlot
@@ -6772,9 +6363,8 @@ public:
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry || !recordStore_.pending().name.empty()) {
-            throw std::runtime_error("record name repeat fixture did not open name entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || !recordStore_.pending().name.empty(),
+                 "record name repeat fixture did not open name entry");
 
         bool running = true;
         pushKeyDown(SDLK_A);
@@ -6805,17 +6395,14 @@ public:
         processEvents(running);
         bool ignoredRepeatEscape = ui_.snapshot().page == MenuPage::NameEntry &&
                                    recordStore_.pending().name == "a b";
-        if (!ignoredRepeatEnter || !ignoredRepeatEscape) {
-            throw std::runtime_error("repeated name-entry commit/cancel key was accepted");
-        }
+        rejectIf(!ignoredRepeatEnter || !ignoredRepeatEscape, "repeated name-entry commit/cancel key was accepted");
 
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
         auto reloaded = loadRecords(path);
-        if (ui_.snapshot().page != MenuPage::Main || reloaded.empty() ||
-            reloaded[0].score != 999999u || reloaded[0].name != "a b") {
-            throw std::runtime_error("name-entry repeat record did not commit");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || reloaded.empty() ||
+                 reloaded[0].score != 999999u || reloaded[0].name != "a b",
+                 "name-entry repeat record did not commit");
 
         std::cout << "record_name_entry_repeat=ok"
                   << " repeated_space=1"
@@ -6837,10 +6424,9 @@ public:
         acknowledgeEndRunForFixture();
         recordStore_.setPendingNameForFixture("FAIL");
         finalizePendingRecord();
-        if (ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().score != 999999u ||
-            recordStore_.pending().name != "FAIL") {
-            throw std::runtime_error("record save failure discarded pending entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().score != 999999u ||
+                 recordStore_.pending().name != "FAIL",
+                 "record save failure discarded pending entry");
 
         std::filesystem::path retryPath = std::filesystem::path(path).parent_path()
                                              .parent_path() /
@@ -6852,11 +6438,10 @@ public:
         saveRecords(recordStore_.path(), recordStore_.records());
         finalizePendingRecord();
         auto reloaded = loadRecords(recordStore_.path());
-        if (ui_.snapshot().page != MenuPage::Main || recordStore_.hasPendingRecord() ||
-            !recordStore_.pending().name.empty() || reloaded.empty() ||
-            reloaded[0].score != 999999u || reloaded[0].name != "FAIL") {
-            throw std::runtime_error("record save retry did not commit pending entry");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || recordStore_.hasPendingRecord() ||
+                 !recordStore_.pending().name.empty() || reloaded.empty() ||
+                 reloaded[0].score != 999999u || reloaded[0].name != "FAIL",
+                 "record save retry did not commit pending entry");
         std::cout << "record_save_failure=ok pending_preserved=999999"
                   << " retry_committed=1 name=" << reloaded[0].name << '\n';
     }
@@ -7014,17 +6599,14 @@ public:
         int startLevel = levelIndex_;
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("completion prerequisites did not complete level");
-        }
+        rejectIf(!isComplete(), "completion prerequisites did not complete level");
         for (int i = 0; i <= 100; ++i) {
             updateLevelCompletion();
         }
         int completionLevel = levelIndex_ + 1;
-        if (levelIndex_ != startLevel + 1 || ui_.snapshot().menu || recordStore_.pending().score != 0 ||
-            ui_.snapshot().page == MenuPage::NameEntry) {
-            throw std::runtime_error("mid-game completion entered end-flow records");
-        }
+        rejectIf(levelIndex_ != startLevel + 1 || ui_.snapshot().menu || recordStore_.pending().score != 0 ||
+                 ui_.snapshot().page == MenuPage::NameEntry,
+                 "mid-game completion entered end-flow records");
 
         playerCount_ = 1;
         score_ = 999997u;
@@ -7032,31 +6614,26 @@ public:
         levelIndex_ = 2;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
-            recordStore_.pending().score != 999997u || recordStore_.pending().level != 3 ||
-            recordStore_.pending().player != 1 || lives_ != 2 || lives2_ != 2 ||
-            levelIndex_ != 0) {
-            throw std::runtime_error("single-player qualifying game-over state mismatch");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
+                 recordStore_.pending().score != 999997u || recordStore_.pending().level != 3 ||
+                 recordStore_.pending().player != 1 || lives_ != 2 || lives2_ != 2 ||
+                 levelIndex_ != 0,
+                 "single-player qualifying game-over state mismatch");
         recordStore_.setPendingNameForFixture("one");
         finalizePendingRecord();
-        if (!containsRecord(999997u, "one")) {
-            throw std::runtime_error("single-player record was not committed");
-        }
+        rejectIf(!containsRecord(999997u, "one"), "single-player record was not committed");
 
         score_ = 1u;
         score2_ = 0;
         levelIndex_ = 0;
         beginGameOver();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || recordStore_.pending().score != 0 ||
-            recordStore_.pending().level != 0 || !recordStore_.pending().name.empty()) {
-            throw std::runtime_error("non-qualifying game-over did not show terminal state");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || recordStore_.pending().score != 0 ||
+                 recordStore_.pending().level != 0 || !recordStore_.pending().name.empty(),
+                 "non-qualifying game-over did not show terminal state");
         bool running = true;
         onKey(SDLK_RETURN, running);
-        if (ui_.snapshot().page != MenuPage::Main || score_ != 0 || score2_ != 0) {
-            throw std::runtime_error("game-over confirm did not clear score state");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || score_ != 0 || score2_ != 0,
+                 "game-over confirm did not clear score state");
 
         recordStore_.replaceRecords(baselineRecords);
         saveRecords(recordStore_.path(), recordStore_.records());
@@ -7065,10 +6642,9 @@ public:
         score2_ = 0;
         levelIndex_ = 2;
         beginGameOver();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || recordStore_.pending().score != 0 ||
-            recordStore_.pending().level != 0 || !recordStore_.pending().name.empty()) {
-            throw std::runtime_error("equal-cutoff fixture bypassed Game Over");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || recordStore_.pending().score != 0 ||
+                 recordStore_.pending().level != 0 || !recordStore_.pending().name.empty(),
+                 "equal-cutoff fixture bypassed Game Over");
         if (!recordStore_.scoreQualifies(score_)) throw std::runtime_error("equal cutoff did not qualify");
         acknowledgeEndRunForFixture();
         if (ui_.snapshot().page != MenuPage::NameEntry || !recordStore_.hasPendingRecord())
@@ -7082,16 +6658,13 @@ public:
         levelIndex_ = 4;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
-            recordStore_.pending().score != 999998u || recordStore_.pending().level != 5 ||
-            recordStore_.pending().player != 2) {
-            throw std::runtime_error("player 2 qualifying score was not prompted");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::NameEntry ||
+                 recordStore_.pending().score != 999998u || recordStore_.pending().level != 5 ||
+                 recordStore_.pending().player != 2,
+                 "player 2 qualifying score was not prompted");
         recordStore_.setPendingNameForFixture("two");
         finalizePendingRecord();
-        if (!containsRecord(999998u, "two")) {
-            throw std::runtime_error("player 2 record was not committed");
-        }
+        rejectIf(!containsRecord(999998u, "two"), "player 2 record was not committed");
 
         playerCount_ = 2;
         score_ = 999996u;
@@ -7099,22 +6672,19 @@ public:
         levelIndex_ = 5;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 1 ||
-            recordStore_.pending().score != 999996u) {
-            throw std::runtime_error("two-player double qualifier did not start with player 1");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 1 ||
+                 recordStore_.pending().score != 999996u,
+                 "two-player double qualifier did not start with player 1");
         recordStore_.setPendingNameForFixture("cat");
         finalizePendingRecord();
-        if (ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 2 ||
-            recordStore_.pending().score != 999995u) {
-            throw std::runtime_error("two-player double qualifier did not continue to player 2");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 2 ||
+                 recordStore_.pending().score != 999995u,
+                 "two-player double qualifier did not continue to player 2");
         recordStore_.setPendingNameForFixture("dog");
         finalizePendingRecord();
-        if (ui_.snapshot().page != MenuPage::Main || score_ != 0 || score2_ != 0 ||
-            !containsRecord(999996u, "cat") || !containsRecord(999995u, "dog")) {
-            throw std::runtime_error("two-player queued records did not finish cleanly");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || score_ != 0 || score2_ != 0 ||
+                 !containsRecord(999996u, "cat") || !containsRecord(999995u, "dog"),
+                 "two-player queued records did not finish cleanly");
 
         recordStore_.replaceRecords(baselineRecords);
         saveRecords(recordStore_.path(), recordStore_.records());
@@ -7127,17 +6697,15 @@ public:
         levelIndex_ = 4;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 1 ||
-            recordStore_.pending().score != score_) {
-            throw std::runtime_error("threshold re-check did not start with player 1");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry || recordStore_.pending().player != 1 ||
+                 recordStore_.pending().score != score_,
+                 "threshold re-check did not start with player 1");
         uint32_t recheckP2Score = score2_;
         recordStore_.setPendingNameForFixture("top");
         finalizePendingRecord();
-        if (ui_.snapshot().page != MenuPage::Main || recordStore_.hasPendingRecord() ||
-            containsScore(recheckP2Score)) {
-            throw std::runtime_error("player 2 was not re-checked after player 1 insert");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main || recordStore_.hasPendingRecord() ||
+                 containsScore(recheckP2Score),
+                 "player 2 was not re-checked after player 1 insert");
 
         playerCount_ = 1;
         resetLevel(static_cast<int>(levels_.size()) - 1);
@@ -7149,11 +6717,10 @@ public:
         for (int i = 0; i <= 100; ++i) {
             updateLevelCompletion();
         }
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::CompletedGame ||
-            ui_.snapshot().lastEndReason != EndReason::CompletedGame || levelIndex_ != 0 ||
-            recordStore_.pending().score != 0) {
-            throw std::runtime_error("final level completion did not enter completed-game flow");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::CompletedGame ||
+                 ui_.snapshot().lastEndReason != EndReason::CompletedGame || levelIndex_ != 0 ||
+                 recordStore_.pending().score != 0,
+                 "final level completion did not enter completed-game flow");
 
         auto finalRecords = loadRecords(recordStore_.path());
         std::cout << "end_flow_records=ok completion_level=" << completionLevel
@@ -7175,28 +6742,23 @@ public:
         score2_ = 2u;
         levelIndex_ = 3;
         beginGameOver();
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver ||
-            ui_.snapshot().lastEndReason != EndReason::GameOver ||
-            recordStore_.pending().score != 0 || score_ != 1u || score2_ != 2u) {
-            throw std::runtime_error("game-over frame fixture entered wrong state");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver ||
+                 ui_.snapshot().lastEndReason != EndReason::GameOver ||
+                 recordStore_.pending().score != 0 || score_ != 1u || score2_ != 2u,
+                 "game-over frame fixture entered wrong state");
         FrameInspection gameOverFrame = inspectRenderedFrame("end-flow-game-over");
-        if (gameOverFrame.hash == mainFrame.hash ||
-            !frameInspector_.regionHasVariation(70, 68, 190, 112)) {
-            throw std::runtime_error("game-over frame did not render title/scores");
-        }
+        rejectIf(gameOverFrame.hash == mainFrame.hash ||
+                 !frameInspector_.regionHasVariation(70, 68, 190, 112),
+                 "game-over frame did not render title/scores");
 
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main ||
-            score_ != 0 || score2_ != 0) {
-            throw std::runtime_error("game-over confirm did not clear scores");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main ||
+                 score_ != 0 || score2_ != 0,
+                 "game-over confirm did not clear scores");
         FrameInspection afterGameOverFrame =
             inspectRenderedFrame("end-flow-after-game-over");
-        if (afterGameOverFrame.hash == gameOverFrame.hash) {
-            throw std::runtime_error("game-over confirm did not redraw menu");
-        }
+        rejectIf(afterGameOverFrame.hash == gameOverFrame.hash, "game-over confirm did not redraw menu");
 
         playerCount_ = 1;
         resetLevel(static_cast<int>(levels_.size()) - 1);
@@ -7205,35 +6767,28 @@ public:
         damageRequiredTilesForSmoke();
         score_ = 1u;
         score2_ = 0;
-        if (!isComplete() || !isFinalLevel()) {
-            throw std::runtime_error("completed-game frame fixture did not satisfy final level");
-        }
+        rejectIf(!isComplete() || !isFinalLevel(), "completed-game frame fixture did not satisfy final level");
         for (int i = 0; i <= 100; ++i) {
             updateLevelCompletion();
         }
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::CompletedGame ||
-            ui_.snapshot().lastEndReason != EndReason::CompletedGame ||
-            recordStore_.pending().score != 0 || levelIndex_ != 0 || score_ != 1u) {
-            throw std::runtime_error("final-level completion did not show completed-game page");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::CompletedGame ||
+                 ui_.snapshot().lastEndReason != EndReason::CompletedGame ||
+                 recordStore_.pending().score != 0 || levelIndex_ != 0 || score_ != 1u,
+                 "final-level completion did not show completed-game page");
         FrameInspection completedFrame =
             inspectRenderedFrame("end-flow-completed-game");
-        if (completedFrame.hash == gameOverFrame.hash ||
-            completedFrame.hash == afterGameOverFrame.hash ||
-            !frameInspector_.regionHasVariation(50, 54, 230, 120)) {
-            throw std::runtime_error("completed-game frame did not render distinct text");
-        }
+        rejectIf(completedFrame.hash == gameOverFrame.hash ||
+                 completedFrame.hash == afterGameOverFrame.hash ||
+                 !frameInspector_.regionHasVariation(50, 54, 230, 120),
+                 "completed-game frame did not render distinct text");
 
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main || score_ != 0) {
-            throw std::runtime_error("completed-game confirm did not clear score");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main || score_ != 0,
+                 "completed-game confirm did not clear score");
         FrameInspection finalMenuFrame =
             inspectRenderedFrame("end-flow-final-menu");
-        if (finalMenuFrame.hash == completedFrame.hash) {
-            throw std::runtime_error("completed-game confirm did not redraw menu");
-        }
+        rejectIf(finalMenuFrame.hash == completedFrame.hash, "completed-game confirm did not redraw menu");
 
         std::cout << "end_flow_frame_flow=ok"
                   << " game_over_scores=1,2"
@@ -7390,9 +6945,7 @@ public:
         auto expectScore = [&](BonusType type, uint32_t expectedScore) {
             uint32_t before = score_;
             applyBonus(type, collector, energy, inventory);
-            if (score_ != before + expectedScore) {
-                throw std::runtime_error("bonus score table mismatch");
-            }
+            rejectIf(score_ != before + expectedScore, "bonus score table mismatch");
         };
 
         std::array<std::array<int, 2>, 7> spriteScores{{
@@ -7401,9 +6954,8 @@ public:
         }};
         for (int i = 0; i < static_cast<int>(spriteScores.size()); ++i) {
             BonusType type = static_cast<BonusType>(i);
-            if (bonusSpriteIndex(type) != spriteScores[static_cast<size_t>(i)][0]) {
-                throw std::runtime_error("bonus sprite table mismatch");
-            }
+            rejectIf(bonusSpriteIndex(type) != spriteScores[static_cast<size_t>(i)][0],
+                     "bonus sprite table mismatch");
         }
 
         score_ = 0;
@@ -7429,10 +6981,9 @@ public:
         const uint32_t rainSeed = randomSeed_;
         const size_t rainActors = sharedActorCount();
         expectScore(BonusType::JollyCloud, 2000);
-        if (!bonusDrops_.empty() || bonusRainTicks_ != 46 || randomSeed_ != rainSeed ||
-            sharedActorCount() != rainActors) {
-            throw std::runtime_error("jolly cloud grant did not arm the deferred map producer");
-        }
+        rejectIf(!bonusDrops_.empty() || bonusRainTicks_ != 46 || randomSeed_ != rainSeed ||
+                 sharedActorCount() != rainActors,
+                 "jolly cloud grant did not arm the deferred map producer");
 
         bonusDrops_.clear();
         bonusDrops_.shrink_to_fit();
@@ -7444,9 +6995,7 @@ public:
         bonusDrops_.shrink_to_fit();
         updateBonusDrops();
         applyPendingBonus(player_, energy_, bombInventory_, 1);
-        if (!bonusDrops_.empty() || bonusRainTicks_ != 46) {
-            throw std::runtime_error("jolly cloud collection did not defer map rain");
-        }
+        rejectIf(!bonusDrops_.empty() || bonusRainTicks_ != 46, "jolly cloud collection did not defer map rain");
 
         // These isolated contact cases bypass the normal post-display reset.
         playerContacts_.pickups.fill(0);
@@ -7466,14 +7015,12 @@ public:
         sharedDrop.type = BonusType::FirstAid;
         bonusDrops_.push_back(sharedDrop);
         updateBonusDrops();
-        if (energy_ != 50 || energy2_ != 50 || playerContacts_.pickups != std::array<uint8_t, 2>{{2, 2}}) {
-            throw std::runtime_error("shared bonus was not independently deferred for both players");
-        }
+        rejectIf(energy_ != 50 || energy2_ != 50 || playerContacts_.pickups != std::array<uint8_t, 2>{{2, 2}},
+                 "shared bonus was not independently deferred for both players");
         applyPendingBonus(player_, energy_, bombInventory_, 1);
         applyPendingBonus(player2_, energy2_, bombInventory2_, 2);
-        if (energy_ != 100 || energy2_ != 100 || !bonusDrops_.empty()) {
-            throw std::runtime_error("shared bonus was not awarded to both touching players");
-        }
+        rejectIf(energy_ != 100 || energy2_ != 100 || !bonusDrops_.empty(),
+                 "shared bonus was not awarded to both touching players");
         playerCount_ = 1;
 
         score_ = 0;
@@ -7482,11 +7029,10 @@ public:
         inventory.selected = BombType::Super;
         randomSeed_ = 0x1234abcd;
         expectScore(BonusType::YellowBombBox, 3000);
-        if (inventory.counts[0] != 200 || inventory.counts[1] <= 0 ||
-            inventory.counts[2] <= 0 || inventory.counts[3] != 0 ||
-            inventory.selected != BombType::Super) {
-            throw std::runtime_error("yellow bomb box did not grant normal set");
-        }
+        rejectIf(inventory.counts[0] != 200 || inventory.counts[1] <= 0 ||
+                 inventory.counts[2] <= 0 || inventory.counts[3] != 0 ||
+                 inventory.selected != BombType::Super,
+                 "yellow bomb box did not grant normal set");
 
         score_ = 0;
         inventory = {};
@@ -7494,11 +7040,10 @@ public:
         inventory.selected = BombType::Super;
         randomSeed_ = 0x1234abcd;
         expectScore(BonusType::GreenBombBox, 1000);
-        if (inventory.counts[0] != 200 || inventory.counts[1] <= 0 ||
-            inventory.counts[2] <= 0 || inventory.counts[3] <= 0 ||
-            inventory.selected != BombType::Super) {
-            throw std::runtime_error("green bomb box did not grant super set");
-        }
+        rejectIf(inventory.counts[0] != 200 || inventory.counts[1] <= 0 ||
+                 inventory.counts[2] <= 0 || inventory.counts[3] <= 0 ||
+                 inventory.selected != BombType::Super,
+                 "green bomb box did not grant super set");
 
         score_ = 0;
         expectScore(BonusType::BigDiamond, 5000);
@@ -7513,16 +7058,14 @@ public:
         bonusDrops_.push_back(soundDrop);
         updateBonusDrops();
         applyPendingBonus(collector, energy, inventory, 1);
-        if (!sound_.latch().active || sound_.latch().latchedOffset != kBonusPickupSoundCursor ||
-            sound_.latch().currentSelector != kBonusPickupSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("bonus pickup did not queue recovered sound cursor");
-        }
+        rejectIf(!sound_.latch().active || sound_.latch().latchedOffset != kBonusPickupSoundCursor ||
+                 sound_.latch().currentSelector != kBonusPickupSoundPriority ||
+                 sound_.latch().directSweep,
+                 "bonus pickup did not queue recovered sound cursor");
         pumpSoundLatch();
-        if (sound_.latch().active || sound_.lastPumped().offset != kBonusPickupSoundCursor ||
-            sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-            throw std::runtime_error("bonus pickup sound cursor did not pump");
-        }
+        rejectIf(sound_.latch().active || sound_.lastPumped().offset != kBonusPickupSoundCursor ||
+                 sound_.lastPumped().selector != kBonusPickupSoundPriority,
+                 "bonus pickup sound cursor did not pump");
         std::cout << "bonuses=ok sprites=" << spriteScores.size()
                   << " rain=" << bonusDrops_.size()
                   << " sound_cursor=" << std::showbase << std::hex
@@ -7651,9 +7194,7 @@ public:
         uint16_t topScore = 0;
         for (size_t i = 0; i < expectedScores.size(); ++i) {
             const uint16_t score = image.word(kScoreTableGhidraOffset + i * 2);
-            if (score != expectedScores[i]) {
-                throw std::runtime_error("bonus reward score table changed");
-            }
+            rejectIf(score != expectedScores[i], "bonus reward score table changed");
             if (i != 0) scoreList << ',';
             scoreList << score;
             scoreSum += score;
@@ -7666,19 +7207,15 @@ public:
         for (size_t i = 0; i < expectedSpriteIndices.size(); ++i) {
             BonusType type = static_cast<BonusType>(i);
             const int spriteIndex = bonusSpriteIndex(type);
-            if (spriteIndex != expectedSpriteIndices[i]) {
-                throw std::runtime_error("bonus reward sprite mapping changed");
-            }
-            if (spriteIndex < 0 ||
-                spriteIndex >= static_cast<int>(sprites_.sprites.size())) {
-                throw std::runtime_error("bonus reward sprite index out of bounds");
-            }
+            rejectIf(spriteIndex != expectedSpriteIndices[i], "bonus reward sprite mapping changed");
+            rejectIf(spriteIndex < 0 ||
+                     spriteIndex >= static_cast<int>(sprites_.sprites.size()),
+                     "bonus reward sprite index out of bounds");
             const Sprite& sprite = sprites_.sprites[static_cast<size_t>(spriteIndex)];
-            if (sprite.width <= 0 || sprite.height <= 0 ||
-                sprite.pixels.size() !=
-                    static_cast<size_t>(sprite.width) * static_cast<size_t>(sprite.height)) {
-                throw std::runtime_error("bonus reward sprite payload changed");
-            }
+            rejectIf(sprite.width <= 0 || sprite.height <= 0 ||
+                     sprite.pixels.size() !=
+                         static_cast<size_t>(sprite.width) * static_cast<size_t>(sprite.height),
+                     "bonus reward sprite payload changed");
             if (i != 0) spriteList << ',';
             spriteList << spriteIndex;
             ++spriteInBounds;
@@ -7702,9 +7239,7 @@ public:
 
     void debugMonsterSpriteTableModel() {
         load();
-        if (sprites_.sprites.size() != 91) {
-            throw std::runtime_error("BOMOMIMK sprite count changed");
-        }
+        rejectIf(sprites_.sprites.size() != 91, "BOMOMIMK sprite count changed");
 
         struct SpriteMetrics {
             int width = 0;
@@ -7713,9 +7248,8 @@ public:
         };
 
         auto metricsFor = [&](int index) {
-            if (index < 0 || index >= static_cast<int>(sprites_.sprites.size())) {
-                throw std::runtime_error("monster sprite table index out of bounds");
-            }
+            rejectIf(index < 0 || index >= static_cast<int>(sprites_.sprites.size()),
+                     "monster sprite table index out of bounds");
             const Sprite& sprite = sprites_.sprites[static_cast<size_t>(index)];
             SpriteMetrics metrics;
             metrics.width = sprite.width;
@@ -7761,13 +7295,12 @@ public:
         const std::array<int, 2> kind2 = monsterFrameRange(2);
         const std::array<int, 2> kind3 = monsterFrameRange(3);
         const std::array<int, 2> kind4 = monsterFrameRange(4);
-        if (kind1Left != std::array<int, 2>{43, 44} ||
-            kind1Right != std::array<int, 2>{45, 46} ||
-            kind2 != std::array<int, 2>{39, 41} ||
-            kind3 != std::array<int, 2>{49, 51} ||
-            kind4 != std::array<int, 2>{53, 55}) {
-            throw std::runtime_error("monster normal frame ranges changed");
-        }
+        rejectIf(kind1Left != std::array<int, 2>{43, 44} ||
+                 kind1Right != std::array<int, 2>{45, 46} ||
+                 kind2 != std::array<int, 2>{39, 41} ||
+                 kind3 != std::array<int, 2>{49, 51} ||
+                 kind4 != std::array<int, 2>{53, 55},
+                 "monster normal frame ranges changed");
 
         constexpr std::array<uint16_t, 7> kRewardScores{{
             2000, 1000, 1500, 2000, 3000, 1000, 5000,
@@ -7775,9 +7308,7 @@ public:
         std::vector<int> rewardFrames;
         for (int i = 0; i < static_cast<int>(kRewardScores.size()); ++i) {
             int spriteIndex = bonusSpriteIndex(static_cast<BonusType>(i));
-            if (spriteIndex != 61 + i) {
-                throw std::runtime_error("monster reward sprite table changed");
-            }
+            rejectIf(spriteIndex != 61 + i, "monster reward sprite table changed");
             rewardFrames.push_back(spriteIndex);
         }
 
@@ -7900,18 +7431,12 @@ public:
         const std::array<int, 7> expectedNonzero{31, 41, 29, 30, 33, 41, 44};
         const std::array<uint8_t, 7> expectedXor{
             0x83, 0x08, 0x53, 0x80, 0xd0, 0xda, 0x5e};
-        if (rawBytes.size() != kExpectedGranPayloadSize) {
-            throw std::runtime_error("GRAN.MST raw size mismatch");
-        }
+        rejectIf(rawBytes.size() != kExpectedGranPayloadSize, "GRAN.MST raw size mismatch");
 
         const auto& rawPayload = rawBank.payload();
         const auto& jsonPayload = jsonBank.payload();
-        if (rawPayload != rawBytes) {
-            throw std::runtime_error("GRAN.MST raw loader payload mismatch");
-        }
-        if (jsonPayload != rawPayload) {
-            throw std::runtime_error("GRAN.MST raw/json payload mismatch");
-        }
+        rejectIf(rawPayload != rawBytes, "GRAN.MST raw loader payload mismatch");
+        rejectIf(jsonPayload != rawPayload, "GRAN.MST raw/json payload mismatch");
         auto joinedInts = [](const auto& values) {
             std::ostringstream oss;
             for (size_t i = 0; i < values.size(); ++i) {
@@ -7946,21 +7471,19 @@ public:
                 if (byte != 0) ++nonzero;
                 xorValue = static_cast<uint8_t>(xorValue ^ byte);
             }
-            if (byteSum != expectedSums[i] ||
-                weightedSum != expectedWeightedSums[i] ||
-                nonzero != expectedNonzero[i] ||
-                xorValue != expectedXor[i]) {
-                throw std::runtime_error("GRAN.MST record fingerprint mismatch");
-            }
+            rejectIf(byteSum != expectedSums[i] ||
+                     weightedSum != expectedWeightedSums[i] ||
+                     nonzero != expectedNonzero[i] ||
+                     xorValue != expectedXor[i],
+                     "GRAN.MST record fingerprint mismatch");
             totalSum += byteSum;
             totalWeightedSum += weightedSum;
             totalNonzero += nonzero;
             totalXor = static_cast<uint8_t>(totalXor ^ xorValue);
         }
-        if (totalSum != 12560 || totalWeightedSum != 337318 ||
-            totalNonzero != 249 || totalXor != 0x0c) {
-            throw std::runtime_error("GRAN.MST aggregate fingerprint mismatch");
-        }
+        rejectIf(totalSum != 12560 || totalWeightedSum != 337318 ||
+                 totalNonzero != 249 || totalXor != 0x0c,
+                 "GRAN.MST aggregate fingerprint mismatch");
         std::cout << "gran_raw_roundtrip=ok raw_size=" << rawBytes.size()
                   << " record_size=" << rawBank.recordSize
                   << " raw_records=" << rawBank.recordCount()
@@ -8057,10 +7580,9 @@ public:
         need(extraCount * kExtraRecordStride, "extra records");
         const size_t extrasBase = pos;
         pos += extraCount * kExtraRecordStride;
-        if (recordCount != 7 || extraCount != 6 || pos != granBytes.size() ||
-            granBytes.size() != 399) {
-            throw std::runtime_error("GRAN.MST recovered layout mismatch");
-        }
+        rejectIf(recordCount != 7 || extraCount != 6 || pos != granBytes.size() ||
+                 granBytes.size() != 399,
+                 "GRAN.MST recovered layout mismatch");
 
         load();
         std::ostringstream spriteList;
@@ -8068,10 +7590,9 @@ public:
         std::ostringstream typeList;
         for (size_t i = 0; i < recordCount; ++i) {
             const uint8_t spriteIndex = granBytes[spritesBase + i];
-            if (spriteIndex < 39 || spriteIndex > 55 ||
-                spriteIndex >= sprites_.sprites.size()) {
-                throw std::runtime_error("GRAN.MST sprite byte outside monster frame range");
-            }
+            rejectIf(spriteIndex < 39 || spriteIndex > 55 ||
+                     spriteIndex >= sprites_.sprites.size(),
+                     "GRAN.MST sprite byte outside monster frame range");
             const uint8_t typeByte = granBytes[recordsBase + i * kActorRecordStride + 3];
             const int dx = static_cast<int16_t>(
                 le16(granBytes, pairsBase + i * 4));
@@ -8087,24 +7608,18 @@ public:
                     granBytes, recordsBase + i * kActorRecordStride + 0x0e);
                 const uint16_t reserved = le16(
                     granBytes, recordsBase + i * kActorRecordStride + 0x10);
-                if (serial != i || reserved != 0) {
-                    throw std::runtime_error("GRAN.MST segment serial fields changed");
-                }
+                rejectIf(serial != i || reserved != 0, "GRAN.MST segment serial fields changed");
             }
             spriteList << static_cast<int>(spriteIndex);
             pairList << dx << ':' << dy;
             typeList << "0x" << std::hex << std::setw(2) << std::setfill('0')
                      << static_cast<int>(typeByte) << std::dec << std::setfill(' ');
         }
-        if (granBytes[recordsBase + 3] != 0x10) {
-            throw std::runtime_error("GRAN.MST head record type byte changed");
-        }
+        rejectIf(granBytes[recordsBase + 3] != 0x10, "GRAN.MST head record type byte changed");
         for (size_t i = 0; i < extraCount; ++i) {
             const uint8_t visualA = granBytes[extrasBase + i * kExtraRecordStride];
             const uint8_t visualB = granBytes[extrasBase + i * kExtraRecordStride + 1];
-            if (visualA != 4 || visualB > 6) {
-                throw std::runtime_error("GRAN.MST extra visual link bytes changed");
-            }
+            rejectIf(visualA != 4 || visualB > 6, "GRAN.MST extra visual link bytes changed");
         }
 
         std::cout << "gran_static_consumer_model=ok"
@@ -8272,9 +7787,7 @@ public:
 
         load();
         resetLevel(6);
-        if (levelIndex_ != 6 || !bossPresent_) {
-            throw std::runtime_error("port did not build the level-7 boss");
-        }
+        rejectIf(levelIndex_ != 6 || !bossPresent_, "port did not build the level-7 boss");
         int portSegments = 0, portHead = 0;
         int portHeadVisual = -1;
         int portHeadLives = -1;
@@ -8424,10 +7937,7 @@ public:
                   << (structureMatch ? 1 : 0)
                   << " boss_segment_motion_confirmed="
                   << (linkParamsMatch ? 1 : 0) << '\n';
-        if (!match) {
-            throw std::runtime_error(
-                "boss model does not match original runtime evidence");
-        }
+        rejectIf(!match, "boss model does not match original runtime evidence");
     }
 
     // Verify the port's RNG is bit-identical to the original's Turbo Pascal
@@ -8457,10 +7967,7 @@ public:
         constexpr size_t runtimeBase = 0x9200;
         requireRuntime(runtimeBase + 0x13a8, kRandomEntry, "entry");
         requireRuntime(runtimeBase + 0x13f7, kAdvance, "advance");
-        if (image.word(runtimeBase + 0x142d) != 0x8405) {
-            throw std::runtime_error(
-                "Turbo Random multiplier word changed");
-        }
+        rejectIf(image.word(runtimeBase + 0x142d) != 0x8405, "Turbo Random multiplier word changed");
 
         randomSeed_ = 0;
         std::cout << "turbo_random=ok seq100_from0=";
@@ -8528,10 +8035,9 @@ public:
         // the semantic table.
         load();
         resetLevel(6);
-        if (levelIndex_ != 6 || !bossPresent_ || monsters_.size() != 7 ||
-            bossLinks_.size() != 6) {
-            throw std::runtime_error("boss model decode did not produce the boss");
-        }
+        rejectIf(levelIndex_ != 6 || !bossPresent_ || monsters_.size() != 7 ||
+                 bossLinks_.size() != 6,
+                 "boss model decode did not produce the boss");
         int springLinks = 0;
         int orbitLinks = 0;
         for (const BossMotionLink& link : bossLinks_) {
@@ -8552,9 +8058,7 @@ public:
                       << static_cast<int>(monster.animFrame);
             if (monster.behavior == 6) head = &monster;
         }
-        if (!head) {
-            throw std::runtime_error("boss model decode missing head");
-        }
+        rejectIf(!head, "boss model decode missing head");
         std::cout << "gran_boss_model=ok"
                   << " selector=1000:2c90"
                   << " level7_bank=prova.spr"
@@ -8607,15 +8111,12 @@ public:
 
         int p1GateRefs = image.count("7b 1b");
         int p2GateRefs = image.count("80 1b");
-        if (p1GateRefs != 7 || p2GateRefs != 7) {
-            throw std::runtime_error("input fire key gate reference count changed");
-        }
-        if (!isPlayer1FireKey(SDLK_N) || !isPlayer1FireKey(SDLK_SPACE) ||
-            !isPlayer1FireKey(SDLK_RCTRL) || isPlayer1FireKey(SDLK_KP_0) ||
-            !isPlayer2FireKey(SDLK_KP_0) || !isPlayer2FireKey(SDLK_INSERT) ||
-            isPlayer2FireKey(SDLK_N)) {
-            throw std::runtime_error("SDL fire key compatibility mapping changed");
-        }
+        rejectIf(p1GateRefs != 7 || p2GateRefs != 7, "input fire key gate reference count changed");
+        rejectIf(!isPlayer1FireKey(SDLK_N) || !isPlayer1FireKey(SDLK_SPACE) ||
+                 !isPlayer1FireKey(SDLK_RCTRL) || isPlayer1FireKey(SDLK_KP_0) ||
+                 !isPlayer2FireKey(SDLK_KP_0) || !isPlayer2FireKey(SDLK_INSERT) ||
+                 isPlayer2FireKey(SDLK_N),
+                 "SDL fire key compatibility mapping changed");
 
         std::cout << "input_fire_key_model=ok"
                   << " image_base=0x0770"
@@ -8674,9 +8175,8 @@ public:
         pumpSoundLatch();
         uint16_t objectivePumpedCursor = sound_.lastPumped().offset;
         uint8_t objectivePumpedPriority = sound_.lastPumped().selector;
-        if (sound_.compatibilityAttempts().size() != 1) {
-            throw std::runtime_error("objective pickup compatibility sound call count mismatch");
-        }
+        rejectIf(sound_.compatibilityAttempts().size() != 1,
+                 "objective pickup compatibility sound call count mismatch");
         CompatibilitySoundAttempt objectiveAttempt = sound_.compatibilityAttempts().front();
         if (std::string(objectiveHook.hook) != "objective_pickup" ||
             objectiveAttempt.index != objectiveHook.index ||
@@ -8710,17 +8210,13 @@ public:
             sound_.compatibilityAttempts().size() == 1 &&
             sameSoundLatch(sound_.latch(), objectiveLoudLatch);
         clearSoundLatch();
-        if (!objectiveHighSeedRejected) {
-            throw std::runtime_error("objective pickup compatibility sound ignored latch priority");
-        }
+        rejectIf(!objectiveHighSeedRejected, "objective pickup compatibility sound ignored latch priority");
 
         sound_.setCompatibilityTracing(false);
         resetLevel(0);
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("level-complete compatibility fixture is incomplete");
-        }
+        rejectIf(!isComplete(), "level-complete compatibility fixture is incomplete");
 
         sound_.setCompatibilityTracing(true);
         sound_.clearCompatibilityAttempts();
@@ -8740,20 +8236,17 @@ public:
         uint16_t levelPumpedCursor = sound_.lastPumped().offset;
         uint8_t levelPumpedPriority = sound_.lastPumped().selector;
         size_t callsFirstTick = sound_.compatibilityAttempts().size();
-        if (callsFirstTick != 1) {
-            throw std::runtime_error("level-complete compatibility sound call count mismatch");
-        }
+        rejectIf(callsFirstTick != 1, "level-complete compatibility sound call count mismatch");
         CompatibilitySoundAttempt levelAttempt = sound_.compatibilityAttempts().front();
-        if (std::string(levelHook.hook) != "level_complete" ||
-            levelAttempt.index != levelHook.index ||
-            levelAttempt.cursor != levelHook.capturedCursor ||
-            !levelSeedLatch.active ||
-            !levelLatchAccepted ||
-            levelPumpedCursor != levelHook.capturedCursor ||
-            levelPumpedPriority != levelHook.capturedPriority ||
-            sound_.latch().active) {
-            throw std::runtime_error("level-complete compatibility sound route mismatch");
-        }
+        rejectIf(std::string(levelHook.hook) != "level_complete" ||
+                 levelAttempt.index != levelHook.index ||
+                 levelAttempt.cursor != levelHook.capturedCursor ||
+                 !levelSeedLatch.active ||
+                 !levelLatchAccepted ||
+                 levelPumpedCursor != levelHook.capturedCursor ||
+                 levelPumpedPriority != levelHook.capturedPriority ||
+                 sound_.latch().active,
+                 "level-complete compatibility sound route mismatch");
 
         sound_.clearCompatibilityAttempts();
         int completionTicksAfterFirst = 0;
@@ -8762,9 +8255,8 @@ public:
             ++completionTicksAfterFirst;
         }
         size_t repeatCalls = sound_.compatibilityAttempts().size();
-        if (repeatCalls != 0 || levelIndex_ != startLevel + 1) {
-            throw std::runtime_error("level-complete compatibility sound repeat/advance mismatch");
-        }
+        rejectIf(repeatCalls != 0 || levelIndex_ != startLevel + 1,
+                 "level-complete compatibility sound repeat/advance mismatch");
 
         // Completion banner behind a louder pending request: rejected, exactly
         // like the objective pickup, so the captured priority is live here too.
@@ -8773,9 +8265,7 @@ public:
         resetLevel(0);
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("level-complete latch-priority fixture is incomplete");
-        }
+        rejectIf(!isComplete(), "level-complete latch-priority fixture is incomplete");
         sound_.clearCompatibilityAttempts();
         clearSoundLatch();
         latchSoundRequest(kMenuChoiceSoundCursor, kCompatibilityLatchRejectionSeedPriority);
@@ -8787,9 +8277,7 @@ public:
             sameSoundLatch(sound_.latch(), levelLoudLatch);
         sound_.setCompatibilityTracing(false);
         clearSoundLatch();
-        if (!levelHighSeedRejected) {
-            throw std::runtime_error("level-complete compatibility sound ignored latch priority");
-        }
+        rejectIf(!levelHighSeedRejected, "level-complete compatibility sound ignored latch priority");
 
         std::cout << "remaining_sound_compat_hooks=ok"
                   << " live_hooks=2"
@@ -8834,43 +8322,38 @@ public:
         levelIndex_ = 0;
         beginGameOver();
         acknowledgeEndRunForFixture();
-        if (ui_.snapshot().page != MenuPage::NameEntry ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kRecordNamePromptSoundCursor ||
-            sound_.latch().currentSelector != kRecordNamePromptSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("record name prompt sound request mismatch");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::NameEntry ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kRecordNamePromptSoundCursor ||
+                 sound_.latch().currentSelector != kRecordNamePromptSoundPriority ||
+                 sound_.latch().directSweep,
+                 "record name prompt sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kRecordNamePromptSoundCursor ||
-            sound_.lastPumped().selector != kRecordNamePromptSoundPriority) {
-            throw std::runtime_error("record name prompt sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kRecordNamePromptSoundCursor ||
+                 sound_.lastPumped().selector != kRecordNamePromptSoundPriority,
+                 "record name prompt sound pump mismatch");
 
         bool running = true;
         onKey(SDLK_O, running);
         onKey(SDLK_K, running);
         onKey(SDLK_RETURN, running);
-        if (ui_.snapshot().page != MenuPage::Main ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kRecordNameCommitSoundCursor ||
-            sound_.latch().currentSelector != kRecordNameCommitSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("record name commit sound request mismatch");
-        }
+        rejectIf(ui_.snapshot().page != MenuPage::Main ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kRecordNameCommitSoundCursor ||
+                 sound_.latch().currentSelector != kRecordNameCommitSoundPriority ||
+                 sound_.latch().directSweep,
+                 "record name commit sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kRecordNameCommitSoundCursor ||
-            sound_.lastPumped().selector != kRecordNameCommitSoundPriority) {
-            throw std::runtime_error("record name commit sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kRecordNameCommitSoundCursor ||
+                 sound_.lastPumped().selector != kRecordNameCommitSoundPriority,
+                 "record name commit sound pump mismatch");
 
         auto reloaded = loadRecords(recordStore_.path());
-        if (reloaded.empty() || reloaded[0].score != 999999u ||
-            reloaded[0].name != "ok") {
-            throw std::runtime_error("record name sound route did not commit record");
-        }
+        rejectIf(reloaded.empty() || reloaded[0].score != 999999u ||
+                 reloaded[0].name != "ok",
+                 "record name sound route did not commit record");
 
         std::cout << "record_name_sound=ok"
                   << " prompt_cursor=" << hex4(kRecordNamePromptSoundCursor)
@@ -8892,23 +8375,20 @@ public:
         sound_.restorePlaybackForFixture({sound_.lastPumped().record, 0, 0});
 
         bool running = true;
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main) {
-            throw std::runtime_error("records page sound route did not start in menu");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Main,
+                 "records page sound route did not start in menu");
         onKey(SDLK_R, running);
-        if (!running || !ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Records ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kMenuChoiceSoundCursor ||
-            sound_.latch().currentSelector != kMenuChoiceSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("records page sound request mismatch");
-        }
+        rejectIf(!running || !ui_.snapshot().menu || ui_.snapshot().page != MenuPage::Records ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kMenuChoiceSoundCursor ||
+                 sound_.latch().currentSelector != kMenuChoiceSoundPriority ||
+                 sound_.latch().directSweep,
+                 "records page sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
-            sound_.lastPumped().selector != kMenuChoiceSoundPriority) {
-            throw std::runtime_error("records page sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kMenuChoiceSoundCursor ||
+                 sound_.lastPumped().selector != kMenuChoiceSoundPriority,
+                 "records page sound pump mismatch");
 
         std::cout << "records_page_sound=ok"
                   << " cursor=" << hex4(kMenuChoiceSoundCursor)
@@ -8931,38 +8411,33 @@ public:
         for (uint8_t tick = 0; tick < kWeaponSwitchHoldTicks - 1; ++tick) {
             updateWeaponSwitch(bombInventory_, weaponSwitchHoldTicks_, true);
         }
-        if (weaponSwitchHoldTicks_ != kWeaponSwitchHoldTicks - 1 ||
-            bombInventory_.selected != BombType::Small || sound_.latch().active) {
-            throw std::runtime_error("short weapon-switch chord changed state");
-        }
+        rejectIf(weaponSwitchHoldTicks_ != kWeaponSwitchHoldTicks - 1 ||
+                 bombInventory_.selected != BombType::Small || sound_.latch().active,
+                 "short weapon-switch chord changed state");
         updateWeaponSwitch(bombInventory_, weaponSwitchHoldTicks_, false);
-        if (weaponSwitchHoldTicks_ != 0 ||
-            bombInventory_.selected != BombType::Small || sound_.latch().active) {
-            throw std::runtime_error("short weapon-switch release was not ignored");
-        }
+        rejectIf(weaponSwitchHoldTicks_ != 0 ||
+                 bombInventory_.selected != BombType::Small || sound_.latch().active,
+                 "short weapon-switch release was not ignored");
 
         for (uint8_t tick = 0; tick < kWeaponSwitchHoldTicks; ++tick) {
             updateWeaponSwitch(bombInventory_, weaponSwitchHoldTicks_, true);
         }
-        if (weaponSwitchHoldTicks_ != kWeaponSwitchHoldTicks ||
-            bombInventory_.selected != BombType::Small || sound_.latch().active) {
-            throw std::runtime_error("held weapon-switch chord triggered before release");
-        }
+        rejectIf(weaponSwitchHoldTicks_ != kWeaponSwitchHoldTicks ||
+                 bombInventory_.selected != BombType::Small || sound_.latch().active,
+                 "held weapon-switch chord triggered before release");
         updateWeaponSwitch(bombInventory_, weaponSwitchHoldTicks_, false);
-        if (weaponSwitchHoldTicks_ != 0 ||
-            bombInventory_.selected != BombType::Medium ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kWeaponSwitchSoundCursor ||
-            sound_.latch().currentSelector != kWeaponSwitchSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("weapon-switch release state or sound mismatch");
-        }
+        rejectIf(weaponSwitchHoldTicks_ != 0 ||
+                 bombInventory_.selected != BombType::Medium ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kWeaponSwitchSoundCursor ||
+                 sound_.latch().currentSelector != kWeaponSwitchSoundPriority ||
+                 sound_.latch().directSweep,
+                 "weapon-switch release state or sound mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kWeaponSwitchSoundCursor ||
-            sound_.lastPumped().selector != kWeaponSwitchSoundPriority) {
-            throw std::runtime_error("weapon-switch sound cursor did not pump");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kWeaponSwitchSoundCursor ||
+                 sound_.lastPumped().selector != kWeaponSwitchSoundPriority,
+                 "weapon-switch sound cursor did not pump");
 
         std::cout << "weapon_switch_sound=ok"
                   << " hold_ticks=" << static_cast<int>(kWeaponSwitchHoldTicks)
@@ -8984,11 +8459,10 @@ public:
         const size_t beforeBombs = bombs_.size();
         const int beforeSmallBombs = bombInventory_.counts[0];
         placeBombAt(player_, bombInventory_, 1);
-        if (bombs_.size() != beforeBombs + 1 ||
-            bombInventory_.counts[0] != beforeSmallBombs - 1 ||
-            sound_.requestAttemptCount() != 0 || sound_.latch().active) {
-            throw std::runtime_error("placement unexpectedly requested a sound");
-        }
+        rejectIf(bombs_.size() != beforeBombs + 1 ||
+                 bombInventory_.counts[0] != beforeSmallBombs - 1 ||
+                 sound_.requestAttemptCount() != 0 || sound_.latch().active,
+                 "placement unexpectedly requested a sound");
 
         // 1000:557B belongs to fracture, after the magnitude delta exceeds 63.
         const int cell = 2 * level_.width + 2;
@@ -9000,18 +8474,16 @@ public:
         collapseQueue_.push_back(record);
         updateCollapseRecords();
         sound_.setRequestAttemptCounting(false);
-        if (!collapseQueue_.empty() || sound_.requestAttemptCount() != 1 ||
-            !sound_.latch().active || !sound_.latch().directSweep ||
-            sound_.latch().latchedOffset != kCollapseFractureSoundCursor ||
-            sound_.latch().currentSelector != kCollapseFractureSoundPriority) {
-            throw std::runtime_error("collapse fracture sound request mismatch");
-        }
+        rejectIf(!collapseQueue_.empty() || sound_.requestAttemptCount() != 1 ||
+                 !sound_.latch().active || !sound_.latch().directSweep ||
+                 sound_.latch().latchedOffset != kCollapseFractureSoundCursor ||
+                 sound_.latch().currentSelector != kCollapseFractureSoundPriority,
+                 "collapse fracture sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kCollapseFractureSoundCursor ||
-            sound_.lastPumped().selector != kCollapseFractureSoundPriority) {
-            throw std::runtime_error("collapse fracture sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kCollapseFractureSoundCursor ||
+                 sound_.lastPumped().selector != kCollapseFractureSoundPriority,
+                 "collapse fracture sound pump mismatch");
         std::cout << "bomb_place_sound=ok placed=1 placement_requests=0 fracture_cursor="
                   << hex4(kCollapseFractureSoundCursor)
                   << " priority=" << static_cast<int>(kCollapseFractureSoundPriority)
@@ -9032,33 +8504,30 @@ public:
         sound_.restoreRequestForFixture(0x0024, 2);
         const SoundLatch genericLatch = sound_.latch();
         enterMonsterDeath(monster);
-        if (monster.behavior != 2 ||
-            monster.stateTimer != kMonsterDeathVisibleTicks + 1 ||
-            !monster.deathRewardPending || !bonusDrops_.empty() ||
-            !sameSoundLatch(sound_.latch(), genericLatch) ||
-            sound_.requestCursor() != 0x0024 || sound_.requestSelector() != 2) {
-            throw std::runtime_error("generic corpse entry unexpectedly requested sound");
-        }
+        rejectIf(monster.behavior != 2 ||
+                 monster.stateTimer != kMonsterDeathVisibleTicks + 1 ||
+                 !monster.deathRewardPending || !bonusDrops_.empty() ||
+                 !sameSoundLatch(sound_.latch(), genericLatch) ||
+                 sound_.requestCursor() != 0x0024 || sound_.requestSelector() != 2,
+                 "generic corpse entry unexpectedly requested sound");
         ActiveMonster head;
         head.kind = 0x1e;
         head.behavior = 6;
         head.bossGroup = 1;
         bossDeathChain(head);
-        if (head.kind != 0x0e || head.behavior != 2 || head.stateTimer != 0x3c ||
-            !bossDefeated_ || !sound_.latch().active ||
-            sound_.requestCursor() != kMonsterDeathSoundCursor ||
-            sound_.requestSelector() != kMonsterDeathSoundPriority ||
-            sound_.latch().latchedOffset != kMonsterDeathSoundCursor ||
-            sound_.latch().currentSelector != kMonsterDeathSoundPriority ||
-            sound_.latch().directSweep) {
-            throw std::runtime_error("monster death sound request mismatch");
-        }
+        rejectIf(head.kind != 0x0e || head.behavior != 2 || head.stateTimer != 0x3c ||
+                 !bossDefeated_ || !sound_.latch().active ||
+                 sound_.requestCursor() != kMonsterDeathSoundCursor ||
+                 sound_.requestSelector() != kMonsterDeathSoundPriority ||
+                 sound_.latch().latchedOffset != kMonsterDeathSoundCursor ||
+                 sound_.latch().currentSelector != kMonsterDeathSoundPriority ||
+                 sound_.latch().directSweep,
+                 "monster death sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active ||
-            sound_.lastPumped().offset != kMonsterDeathSoundCursor ||
-            sound_.lastPumped().selector != kMonsterDeathSoundPriority) {
-            throw std::runtime_error("monster death sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active ||
+                 sound_.lastPumped().offset != kMonsterDeathSoundCursor ||
+                 sound_.lastPumped().selector != kMonsterDeathSoundPriority,
+                 "monster death sound pump mismatch");
         std::cout << "monster_death_sound=ok cursor="
                   << hex4(kMonsterDeathSoundCursor)
                   << " priority=" << static_cast<int>(kMonsterDeathSoundPriority)
@@ -9074,34 +8543,30 @@ public:
 
         clearSoundLatch();
         bool lowAccepted = requestBombObjectScoreSound(false);
-        if (!lowAccepted || !sound_.latch().active ||
-            sound_.latch().currentSelector != kBombObjectSoundPriority ||
-            sound_.latch().latchedOffset != kBombObjectDefaultSoundCursor) {
-            throw std::runtime_error("low bomb-object sound request mismatch");
-        }
+        rejectIf(!lowAccepted || !sound_.latch().active ||
+                 sound_.latch().currentSelector != kBombObjectSoundPriority ||
+                 sound_.latch().latchedOffset != kBombObjectDefaultSoundCursor,
+                 "low bomb-object sound request mismatch");
         pumpSoundLatch();
-        if (sound_.latch().active || sound_.lastPumped().offset != kBombObjectDefaultSoundCursor ||
-            sound_.lastPumped().selector != kBombObjectSoundPriority) {
-            throw std::runtime_error("low bomb-object sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active || sound_.lastPumped().offset != kBombObjectDefaultSoundCursor ||
+                 sound_.lastPumped().selector != kBombObjectSoundPriority,
+                 "low bomb-object sound pump mismatch");
 
         clearSoundLatch();
         bool highAccepted = requestBombObjectScoreSound(true);
-        if (!highAccepted || !sound_.latch().active ||
-            sound_.latch().currentSelector != kBombObjectSoundPriority ||
-            sound_.latch().latchedOffset != kBombObjectHighSoundCursor) {
-            throw std::runtime_error("high bomb-object sound request mismatch");
-        }
+        rejectIf(!highAccepted || !sound_.latch().active ||
+                 sound_.latch().currentSelector != kBombObjectSoundPriority ||
+                 sound_.latch().latchedOffset != kBombObjectHighSoundCursor,
+                 "high bomb-object sound request mismatch");
 
         clearSoundLatch();
         bool explosionAccepted = requestSoundOffset(explosionSoundOffset(1),
                                                     explosionSoundSelector(1));
         bool suppressed = !requestBombObjectScoreSound(true);
-        if (!explosionAccepted || !suppressed || !sound_.latch().active ||
-            sound_.latch().currentSelector != explosionSoundSelector(1) ||
-            sound_.latch().latchedOffset != explosionSoundOffset(1)) {
-            throw std::runtime_error("bomb-object sound did not yield to explosion priority");
-        }
+        rejectIf(!explosionAccepted || !suppressed || !sound_.latch().active ||
+                 sound_.latch().currentSelector != explosionSoundSelector(1) ||
+                 sound_.latch().latchedOffset != explosionSoundOffset(1),
+                 "bomb-object sound did not yield to explosion priority");
 
         std::cout << "bomb_object_sound=ok low_cursor=" << std::showbase << std::hex
                   << kBombObjectDefaultSoundCursor
@@ -9123,48 +8588,42 @@ public:
         clearSoundLatch();
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (energy_ != 99 || playerDead_ || lives_ != 3 ||
-            damageCooldown_ != 0 || !sound_.latch().active ||
-            sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("player damage sound request mismatch");
-        }
+        rejectIf(energy_ != 99 || playerDead_ || lives_ != 3 ||
+                 damageCooldown_ != 0 || !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDamageSoundPriority,
+                 "player damage sound request mismatch");
         int nonlethalEnergy = energy_;
         pumpSoundLatch();
-        if (sound_.latch().active || sound_.lastPumped().offset != kPlayerDamageSoundCursor ||
-            sound_.lastPumped().selector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("player damage sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active || sound_.lastPumped().offset != kPlayerDamageSoundCursor ||
+                 sound_.lastPumped().selector != kPlayerDamageSoundPriority,
+                 "player damage sound pump mismatch");
 
         clearSoundLatch();
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
         bool secondDamageAccepted = energy_ == 98 && sound_.latch().active &&
                                     sound_.latch().latchedOffset == kPlayerDamageSoundCursor;
-        if (!secondDamageAccepted) {
-            throw std::runtime_error("player damage sound did not accept second hit");
-        }
+        rejectIf(!secondDamageAccepted, "player damage sound did not accept second hit");
         int secondEnergy = energy_;
 
         clearSoundLatch();
         bool smallExplosionAccepted = requestSoundOffset(explosionSoundOffset(1),
                                                          explosionSoundSelector(1));
         bool damageRefreshedSamePriority = requestPlayerDamageSound();
-        if (!smallExplosionAccepted || !damageRefreshedSamePriority ||
-            !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("player damage sound same-priority latch mismatch");
-        }
+        rejectIf(!smallExplosionAccepted || !damageRefreshedSamePriority ||
+                 !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDamageSoundPriority,
+                 "player damage sound same-priority latch mismatch");
 
         clearSoundLatch();
         bool mediumExplosionAccepted = requestSoundOffset(explosionSoundOffset(2),
                                                           explosionSoundSelector(2));
         bool higherPriorityBlocked = !requestPlayerDamageSound();
-        if (!mediumExplosionAccepted || !higherPriorityBlocked || !sound_.latch().active ||
-            sound_.latch().latchedOffset != explosionSoundOffset(2) ||
-            sound_.latch().currentSelector != explosionSoundSelector(2)) {
-            throw std::runtime_error("player damage sound priority block mismatch");
-        }
+        rejectIf(!mediumExplosionAccepted || !higherPriorityBlocked || !sound_.latch().active ||
+                 sound_.latch().latchedOffset != explosionSoundOffset(2) ||
+                 sound_.latch().currentSelector != explosionSoundSelector(2),
+                 "player damage sound priority block mismatch");
 
         clearSoundLatch();
         energy_ = 0;
@@ -9174,17 +8633,15 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (energy_ != 100 || !playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
-            reentryTimer_ != kReentryTicks || !sound_.latch().active ||
-            sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
-            throw std::runtime_error("player death sound did not replace hurt sound");
-        }
+        rejectIf(energy_ != 100 || !playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
+                 reentryTimer_ != kReentryTicks || !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDeathSoundPriority,
+                 "player death sound did not replace hurt sound");
         pumpSoundLatch();
-        if (sound_.latch().active || sound_.lastPumped().offset != kPlayerDeathSoundCursor ||
-            sound_.lastPumped().selector != kPlayerDeathSoundPriority) {
-            throw std::runtime_error("player death sound pump mismatch");
-        }
+        rejectIf(sound_.latch().active || sound_.lastPumped().offset != kPlayerDeathSoundCursor ||
+                 sound_.lastPumped().selector != kPlayerDeathSoundPriority,
+                 "player death sound pump mismatch");
 
         std::cout << "player_damage_sound=ok nonlethal_energy=" << nonlethalEnergy
                   << " second_energy=" << secondEnergy
@@ -9384,14 +8841,13 @@ public:
         DrainResult stateTwo = drain(100, 4, true);
         DrainResult underflow = drain(1, 2, false);
 
-        if (p1.energy != 97 || p1.hurtRequests != 1 || p1.deathDispatch ||
-            p2.energy != 98 || p2.hurtRequests != 1 || p2.deathDispatch ||
-            zero.energy != 100 || zero.hurtRequests != 0 || zero.deathDispatch ||
-            stateTwo.energy != 100 || stateTwo.hurtRequests != 1 ||
-            stateTwo.deathDispatch || underflow.energy != 255 ||
-            underflow.hurtRequests != 1 || !underflow.deathDispatch) {
-            throw std::runtime_error("original damage counter model mismatch");
-        }
+        rejectIf(p1.energy != 97 || p1.hurtRequests != 1 || p1.deathDispatch ||
+                 p2.energy != 98 || p2.hurtRequests != 1 || p2.deathDispatch ||
+                 zero.energy != 100 || zero.hurtRequests != 0 || zero.deathDispatch ||
+                 stateTwo.energy != 100 || stateTwo.hurtRequests != 1 ||
+                 stateTwo.deathDispatch || underflow.energy != 255 ||
+                 underflow.hurtRequests != 1 || !underflow.deathDispatch,
+                 "original damage counter model mismatch");
 
         load();
         playerCount_ = 2;
@@ -9410,13 +8866,12 @@ public:
         queuePlayerDamage(2);
         queuePlayerDamage(2);
         drainPlayerDamageCounters();
-        if (energy_ != 97 || energy2_ != 98 || playerContacts_.hits[0] != 0 ||
-            playerContacts_.hits[1] != 0 || playerDead_ || player2Dead_ ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("live damage counter drain mismatch");
-        }
+        rejectIf(energy_ != 97 || energy2_ != 98 || playerContacts_.hits[0] != 0 ||
+                 playerContacts_.hits[1] != 0 || playerDead_ || player2Dead_ ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDamageSoundPriority,
+                 "live damage counter drain mismatch");
 
         clearSoundLatch();
         energy_ = 1;
@@ -9425,25 +8880,23 @@ public:
         deathStateTimer_ = 0;
         queuePlayerDamage(1, 2);
         drainPlayerDamageCounters();
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
-            throw std::runtime_error("live damage counter underflow mismatch");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
+                 deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDeathSoundPriority,
+                 "live damage counter underflow mismatch");
 
         clearSoundLatch();
         energy_ = 100;
         playerDead_ = true;
         queuePlayerDamage(1, 4);
         drainPlayerDamageCounters();
-        if (energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
-            !sound_.latch().active ||
-            sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("live state-2 damage counter mismatch");
-        }
+        rejectIf(energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
+                 !sound_.latch().active ||
+                 sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDamageSoundPriority,
+                 "live state-2 damage counter mismatch");
 
         std::cout << "original_damage_counters=ok p1_hits=3 p1_energy="
                   << static_cast<int>(p1.energy)
@@ -9475,37 +8928,33 @@ public:
         clearSoundLatch();
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            reentryTimer_ != kReentryTicks ||
-            deathStateTimer_ != kDeathStateTicks ||
-            player_.vx != 0.0f || player_.vy != 0.0f || player_.grounded ||
-            !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
-            throw std::runtime_error("player state-2 death fields mismatch");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
+                 reentryTimer_ != kReentryTicks ||
+                 deathStateTimer_ != kDeathStateTicks ||
+                 player_.vx != 0.0f || player_.vy != 0.0f || player_.grounded ||
+                 !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDeathSoundPriority,
+                 "player state-2 death fields mismatch");
         pumpSoundLatch();
         gameplayReplay_.tryReenterPlayer(1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            reentryTimer_ != kReentryTicks ||
-            deathStateTimer_ != kDeathStateTicks || damageCooldown_ != 0) {
-            throw std::runtime_error("player state-2 early reentry was accepted");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
+                 reentryTimer_ != kReentryTicks ||
+                 deathStateTimer_ != kDeathStateTicks || damageCooldown_ != 0,
+                 "player state-2 early reentry was accepted");
         for (int i = 0; i < 59; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         gameplayReplay_.tryReenterPlayer(1);
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
-            deathStateTimer_ != 1) {
-            throw std::runtime_error("player state-2 59-tick gate mismatch");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
+                 deathStateTimer_ != 1,
+                 "player state-2 59-tick gate mismatch");
         gameplayReplay_.updateReentry(1);
         gameplayReplay_.tryReenterPlayer(1);
-        if (playerDead_ || lives_ != 2 || energy_ != 100 ||
-            reentryTimer_ != 0 || deathStateTimer_ != 0 ||
-            damageCooldown_ != 0 || player_.vx != 0.0f ||
-            player_.vy != 0.0f || player_.grounded) {
-            throw std::runtime_error("player state-2 reentry clear mismatch");
-        }
+        rejectIf(playerDead_ || lives_ != 2 || energy_ != 100 ||
+                 reentryTimer_ != 0 || deathStateTimer_ != 0 ||
+                 damageCooldown_ != 0 || player_.vx != 0.0f ||
+                 player_.vy != 0.0f || player_.grounded,
+                 "player state-2 reentry clear mismatch");
 
         playerCount_ = 2;
         lives_ = 3;
@@ -9517,18 +8966,16 @@ public:
         deathStateTimer2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
-        if (ui_.snapshot().menu || playerDead_ || !player2Dead_ || lives_ != 3 || lives2_ != 1 ||
-            !pendingLifeLoss2_ || energy2_ != 100 || reentryTimer2_ != kReentryTicks ||
-            deathStateTimer2_ != kDeathStateTicks) {
-            throw std::runtime_error("player 2 zero-life state-2 fields mismatch");
-        }
+        rejectIf(ui_.snapshot().menu || playerDead_ || !player2Dead_ || lives_ != 3 || lives2_ != 1 ||
+                 !pendingLifeLoss2_ || energy2_ != 100 || reentryTimer2_ != kReentryTicks ||
+                 deathStateTimer2_ != kDeathStateTicks,
+                 "player 2 zero-life state-2 fields mismatch");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(2);
         }
-        if (ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || pendingLifeLoss2_ ||
-            deathStateTimer2_ != 0 || reentryTimer2_ != 0) {
-            throw std::runtime_error("player 2 zero-life state-2 timer mismatch");
-        }
+        rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || pendingLifeLoss2_ ||
+                 deathStateTimer2_ != 0 || reentryTimer2_ != 0,
+                 "player 2 zero-life state-2 timer mismatch");
 
         std::cout << "player_state2_death_fields=ok reentry_dead=1"
                   << " reentry_lives_during_countdown=3 reentry_lives_after=2"
@@ -9562,11 +9009,10 @@ public:
                 int gateObservations = 0;
                 const auto seedBeforeDeath = randomSeed_;
                 debugDeathGateObserver_ = [&](uint8_t observedMarker) {
-                    if (observedMarker != marker || reentryGate_ != gate || playerDead_ || player2Dead_ ||
-                        randomSeed_ != seedBeforeDeath || energy != 100 ||
-                        (collected_ + remainingObjectiveTiles() >= level_.requiredBonus) != gate) {
-                        throw std::runtime_error("read-only death gate boundary");
-                    }
+                    rejectIf(observedMarker != marker || reentryGate_ != gate || playerDead_ || player2Dead_ ||
+                             randomSeed_ != seedBeforeDeath || energy != 100 ||
+                             (collected_ + remainingObjectiveTiles() >= level_.requiredBonus) != gate,
+                             "read-only death gate boundary");
                     ++gateObservations;
                 };
                 beginPlayerDeath(player, energy, lives, dead, timer, static_cast<uint8_t>(marker));
@@ -9580,19 +9026,16 @@ public:
                     gameplayReplay_.updateReentry(static_cast<uint8_t>(marker));
                 }
                 gameplayReplay_.tryReenterPlayer(static_cast<uint8_t>(marker));
-                if (!dead || timer != 1 || lives != 1 || supply.counts != std::array<int, 4>{1, 2, 0, 7}) {
-                    throw std::runtime_error("early fire or inventory restoration");
-                }
+                rejectIf(!dead || timer != 1 || lives != 1 || supply.counts != std::array<int, 4>{1, 2, 0, 7},
+                         "early fire or inventory restoration");
                 gameplayReplay_.updateReentry(static_cast<uint8_t>(marker));
-                if (lives != 0 || supply.counts != std::array<int, 4>{100, 10, 2, 7} ||
-                    supply.selected != BombType::Super || player.singlePixelSprite == gate) {
-                    throw std::runtime_error("expiry inventory/descriptor mismatch");
-                }
+                rejectIf(lives != 0 || supply.counts != std::array<int, 4>{100, 10, 2, 7} ||
+                         supply.selected != BombType::Super || player.singlePixelSprite == gate,
+                         "expiry inventory/descriptor mismatch");
                 reentryFire1_ = reentryFire2_ = true;
                 gameplayReplay_.tryReenterPlayer(static_cast<uint8_t>(marker));
-                if (dead == gate || reentryGate_ != gate || (gate && (reentryFire1_ || reentryFire2_))) {
-                    throw std::runtime_error("latched gate changed during waiting");
-                }
+                rejectIf(dead == gate || reentryGate_ != gate || (gate && (reentryFire1_ || reentryFire2_)),
+                         "latched gate changed during waiting");
             }
         }
         lives_ = lives2_ = 1; resetLevel(0); ui_.setMenu(false);
@@ -9752,10 +9195,9 @@ public:
             }
             pushKeyDown(count == 1 ? SDLK_1 : SDLK_2);
             processEvents(running);
-            if (ui_.snapshot().menu || !levelFlow_.intro().active || playerCount_ != count ||
-                lives_ != 2 || lives2_ != 2) {
-                throw std::runtime_error("menu start reserve count");
-            }
+            rejectIf(ui_.snapshot().menu || !levelFlow_.intro().active || playerCount_ != count ||
+                     lives_ != 2 || lives2_ != 2,
+                     "menu start reserve count");
             pushKeyDown(SDLK_RETURN);
             processEvents(running);
             // The first key latches the skip. The intro only accepts a fresh
@@ -9787,25 +9229,21 @@ public:
                     damagePlayer(player, energy, lives, dead, timer, cooldown, marker);
                     for (int tick = 1; tick < 60; ++tick) {
                         updatePlayerReentryPrepass(controls);
-                        if (ui_.snapshot().menu || !dead || lives != 3 - death || timer != 60 - tick) {
-                            throw std::runtime_error("reserve consumed before countdown expiry");
-                        }
+                        rejectIf(ui_.snapshot().menu || !dead || lives != 3 - death || timer != 60 - tick,
+                                 "reserve consumed before countdown expiry");
                     }
                     updatePlayerReentryPrepass(controls);
                     const bool ended = death == 3 && order == count - 1;
                     if (ended) {
-                        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver ||
-                            ui_.snapshot().lastEndReason != EndReason::GameOver || lives_ != 2 || lives2_ != 2) {
-                            throw std::runtime_error("third death did not end/reset the run");
-                        }
+                        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver ||
+                                 ui_.snapshot().lastEndReason != EndReason::GameOver || lives_ != 2 || lives2_ != 2,
+                                 "third death did not end/reset the run");
                     } else {
-                        if (ui_.snapshot().menu || lives != 2 - death || dead != (death == 3)) {
-                            throw std::runtime_error("reserve expiry/reentry mismatch");
-                        }
+                        rejectIf(ui_.snapshot().menu || lives != 2 - death || dead != (death == 3),
+                                 "reserve expiry/reentry mismatch");
                         updatePlayerReentryPrepass(controls);
-                        if (lives != 2 - death || dead != (death == 3) || ui_.snapshot().menu) {
-                            throw std::runtime_error("duplicate loss or out-player reentry");
-                        }
+                        rejectIf(lives != 2 - death || dead != (death == 3) || ui_.snapshot().menu,
+                                 "duplicate loss or out-player reentry");
                         inspectHud(prefix + "-p" + std::to_string(marker) + "-death-" + std::to_string(death));
                     }
                 }
@@ -9824,10 +9262,9 @@ public:
 
         std::array<uint8_t, 7> bytes = initialize(4, 6, 8, 12);
         const std::array<uint8_t, 7> expected{12, 12, 8, 6, 6, 4, 1};
-        if (bytes != expected || bytes[0] != bytes[1] ||
-            bytes[3] != bytes[4] || bytes[6] != 1) {
-            throw std::runtime_error("original state-2 animation init mismatch");
-        }
+        rejectIf(bytes != expected || bytes[0] != bytes[1] ||
+                 bytes[3] != bytes[4] || bytes[6] != 1,
+                 "original state-2 animation init mismatch");
 
         std::cout << "original_state2_animation_init=ok actor_offset=0x16"
                   << " bytes=12,12,8,6,6,4,1"
@@ -9864,13 +9301,12 @@ public:
         AnimationCursor disabled{8, 8, 9, 9, 1, 0, 1};
         tick(disabled);
 
-        if (mode1FirstFrame != 0x73 || mode1After5 != 0x74 ||
-            wrap.current != 0x72 || wrap.counter != 0 ||
-            pingpongSequence != std::array<uint8_t, 4>{4, 3, 2, 3} ||
-            pingpong.step != 1 || mode3.packed() != backup.packed() ||
-            disabled.current != 8 || disabled.counter != 9) {
-            throw std::runtime_error("original state-2 animation advance mismatch");
-        }
+        rejectIf(mode1FirstFrame != 0x73 || mode1After5 != 0x74 ||
+                 wrap.current != 0x72 || wrap.counter != 0 ||
+                 pingpongSequence != std::array<uint8_t, 4>{4, 3, 2, 3} ||
+                 pingpong.step != 1 || mode3.packed() != backup.packed() ||
+                 disabled.current != 8 || disabled.counter != 9,
+                 "original state-2 animation advance mismatch");
 
         std::cout << "original_state2_animation_advance=ok"
                   << " death_start=0x72 death_end=0x79 delay=3"
@@ -9901,11 +9337,10 @@ public:
                 const auto expected = mode == 0 ? std::array<uint8_t, 7>{{9, 6, 9, 0, 0, 0, 1}}
                                                 : restored[sample];
                 const uint8_t sprite = mode == 0 ? 68 : static_cast<uint8_t>(expected[0] - 1);
-                if (actor.animation.packed() != expected || actor.animationBackup.packed() != backup.packed() ||
-                    actor.spriteIndex != sprite || actor.timer != 64 - (sample + 2) / 2 ||
-                    actor.x != 192 || actor.y != 88 || actor.fracX || actor.fracY || actor.vx8 || actor.vy8) {
-                    throw std::runtime_error("original transient animation backup mismatch");
-                }
+                rejectIf(actor.animation.packed() != expected || actor.animationBackup.packed() != backup.packed() ||
+                         actor.spriteIndex != sprite || actor.timer != 64 - (sample + 2) / 2 ||
+                         actor.x != 192 || actor.y != 88 || actor.fracX || actor.fracY || actor.vx8 || actor.vy8,
+                         "original transient animation backup mismatch");
             }
         }
         std::cout << "transient_animation_backup_original=ok cases=2 updates=12 production_updater=1 "
@@ -9943,18 +9378,15 @@ public:
         for (uint8_t frame = kState2VisualStartFrame;
              frame <= kState2VisualEndFrame; ++frame) {
             State2VisualRow row;
-            if (!originalState2VisualRow(frame, row)) {
-                throw std::runtime_error("state-2 visual row missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, row), "state-2 visual row missing");
             const uint8_t expectedSpriteIndex =
                 static_cast<uint8_t>(kFirstSpriteIndexByte +
                                      (frame - kState2VisualStartFrame));
-            if (row.row0 != kDrawOffsetXByte ||
-                row.row1 != kDrawOffsetYByte ||
-                row.row2 != kStableRow2Byte ||
-                row.row3 != expectedSpriteIndex) {
-                throw std::runtime_error("state-2 visual row field candidates changed");
-            }
+            rejectIf(row.row0 != kDrawOffsetXByte ||
+                     row.row1 != kDrawOffsetYByte ||
+                     row.row2 != kStableRow2Byte ||
+                     row.row3 != expectedSpriteIndex,
+                     "state-2 visual row field candidates changed");
             if (frame != kState2VisualStartFrame) {
                 rows << ';';
                 row0Sequence << ',';
@@ -9973,10 +9405,9 @@ public:
 
         State2VisualRow before;
         State2VisualRow after;
-        if (originalState2VisualRow(0x49, before) ||
-            originalState2VisualRow(0x50, after)) {
-            throw std::runtime_error("state-2 visual row range guard mismatch");
-        }
+        rejectIf(originalState2VisualRow(0x49, before) ||
+                 originalState2VisualRow(0x50, after),
+                 "state-2 visual row range guard mismatch");
 
         std::cout << "original_state2_visual_row_model=ok"
                   << " frame_range=0x4a..0x4f"
@@ -10015,9 +9446,8 @@ public:
         };
 
         auto metricsFor = [&](int index) {
-            if (index < 0 || index >= static_cast<int>(sprites_.sprites.size())) {
-                throw std::runtime_error("state-2 visual sprite index out of range");
-            }
+            rejectIf(index < 0 || index >= static_cast<int>(sprites_.sprites.size()),
+                     "state-2 visual sprite index out of range");
             const Sprite& sprite = sprites_.sprites[static_cast<size_t>(index)];
             SpriteMetrics metrics;
             metrics.width = sprite.width;
@@ -10061,9 +9491,7 @@ public:
         for (uint8_t frame = kState2VisualStartFrame;
              frame <= kState2VisualEndFrame; ++frame) {
             State2VisualRow row;
-            if (!originalState2VisualRow(frame, row)) {
-                throw std::runtime_error("state-2 visual row missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, row), "state-2 visual row missing");
             int row3Index = static_cast<int>(row.row3);
             int cursorIndex = static_cast<int>(frame);
             SpriteMetrics row3 = metricsFor(row3Index);
@@ -10142,9 +9570,8 @@ public:
             return inspection;
         };
         auto renderSpritePreview = [&](int spriteIndex, const std::string& file) {
-            if (spriteIndex < 0 || spriteIndex >= static_cast<int>(sprites_.sprites.size())) {
-                throw std::runtime_error("state-2 visual preview sprite index out of range");
-            }
+            rejectIf(spriteIndex < 0 || spriteIndex >= static_cast<int>(sprites_.sprites.size()),
+                     "state-2 visual preview sprite index out of range");
             std::fill(fb_.begin(), fb_.end(), argb(palette_, 0));
             canvas_.resetClip();
             const Sprite& sprite = sprites_.sprites[static_cast<size_t>(spriteIndex)];
@@ -10164,9 +9591,7 @@ public:
              frame <= kState2VisualEndFrame; ++frame) {
             PreviewFrame preview;
             preview.visualFrame = frame;
-            if (!originalState2VisualRow(frame, preview.row)) {
-                throw std::runtime_error("state-2 visual preview row missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, preview.row), "state-2 visual preview row missing");
             preview.row3Sprite = static_cast<int>(preview.row.row3);
             preview.cursorSprite = static_cast<int>(frame);
             if (frame == kState2VisualStartFrame) {
@@ -10295,9 +9720,7 @@ public:
         for (uint8_t frame = kState2VisualStartFrame;
              frame <= kState2VisualEndFrame; ++frame) {
             State2VisualRow row;
-            if (!originalState2VisualRow(frame, row)) {
-                throw std::runtime_error("state-2 visual game preview row missing");
-            }
+            rejectIf(!originalState2VisualRow(frame, row), "state-2 visual game preview row missing");
             GamePreviewFrame preview;
             preview.visualFrame = frame;
             preview.currentSprite = static_cast<int>(row.row3);
@@ -10437,10 +9860,9 @@ public:
                       << anchor.region;
         }
 
-        if (spawnerAnchors != 2 || branchAnchors != 2 ||
-            integrationAnchors != 2) {
-            throw std::runtime_error("behavior-4 static anchor summary changed");
-        }
+        rejectIf(spawnerAnchors != 2 || branchAnchors != 2 ||
+                 integrationAnchors != 2,
+                 "behavior-4 static anchor summary changed");
 
         std::cout << "behavior4_static_model=ok"
                   << " image_base=0x0770"
@@ -10562,10 +9984,9 @@ public:
         image.require(0x3d31, sharedTail, "forward lane-write shared tail");
         image.require(0x3ec5, sharedTail, "reverse lane-write shared tail");
 
-        if (forwardSites != 2 || reverseSites != 2 || collapseSites != 2 ||
-            debrisSites != 2 || jumpOverDebris != 2 || debrisMarkerSetups != 2) {
-            throw std::runtime_error("lane-write static summary changed");
-        }
+        rejectIf(forwardSites != 2 || reverseSites != 2 || collapseSites != 2 ||
+                 debrisSites != 2 || jumpOverDebris != 2 || debrisMarkerSetups != 2,
+                 "lane-write static summary changed");
 
         std::cout << "lane_write_static_model=ok"
                   << " image_base=0x0770"
@@ -10692,15 +10113,14 @@ public:
         image.require(kGate5Exit, "80 7e cf 05 75 03 e9 e1 01",
                      "actor gate5 exit snippet");
 
-        if (rel8Target(kGate6Skip) != kGate6SkipTarget ||
-            image.relativeTarget(kScannerCallsite) != kScannerEntry ||
-            image.relativeTarget(kGate6IntegrationJump) != kSharedIntegration ||
-            rel8Target(kGate5IntegrationSkip) != kGate5IntegrationSkipTarget ||
-            image.relativeTarget(kGate5IntegrationJump) != kSharedIntegration ||
-            rel8Target(kGate5ExitSkip) != kGate5ExitSkipTarget ||
-            image.relativeTarget(kGate5ExitJump) != kActorUpdateEnd) {
-            throw std::runtime_error("actor/contact static branch target changed");
-        }
+        rejectIf(rel8Target(kGate6Skip) != kGate6SkipTarget ||
+                 image.relativeTarget(kScannerCallsite) != kScannerEntry ||
+                 image.relativeTarget(kGate6IntegrationJump) != kSharedIntegration ||
+                 rel8Target(kGate5IntegrationSkip) != kGate5IntegrationSkipTarget ||
+                 image.relativeTarget(kGate5IntegrationJump) != kSharedIntegration ||
+                 rel8Target(kGate5ExitSkip) != kGate5ExitSkipTarget ||
+                 image.relativeTarget(kGate5ExitJump) != kActorUpdateEnd,
+                 "actor/contact static branch target changed");
 
         std::vector<std::pair<uint16_t, uint8_t>> gates;
         for (uint16_t offset = kActorUpdateStart; offset < kActorUpdateEnd - 3; ++offset) {
@@ -10715,9 +10135,7 @@ public:
             {kGate5Integration, 0x05},
             {kGate5Exit, 0x05},
         };
-        if (gates != expectedGates) {
-            throw std::runtime_error("actor/contact bp-31h gate list changed");
-        }
+        rejectIf(gates != expectedGates, "actor/contact bp-31h gate list changed");
 
         std::vector<uint16_t> scannerCalls;
         std::vector<uint16_t> integrationJumps;
@@ -10730,11 +10148,10 @@ public:
                 integrationJumps.push_back(offset);
             }
         }
-        if (scannerCalls != std::vector<uint16_t>{kScannerCallsite} ||
-            integrationJumps !=
-                (std::vector<uint16_t>{kGate6IntegrationJump, kGate5IntegrationJump})) {
-            throw std::runtime_error("actor/contact call or integration jump list changed");
-        }
+        rejectIf(scannerCalls != std::vector<uint16_t>{kScannerCallsite} ||
+                 integrationJumps !=
+                     (std::vector<uint16_t>{kGate6IntegrationJump, kGate5IntegrationJump}),
+                 "actor/contact call or integration jump list changed");
 
         std::ostringstream gateList;
         for (size_t i = 0; i < gates.size(); ++i) {
@@ -11598,9 +11015,7 @@ public:
             level_.tiles[cell + 1] = static_cast<uint8_t>(probe.right);
             player_.x = 24; player_.y = static_cast<float>(probe.y);
             updateWaitingPlayerPlacement(player_);
-            if (player_.y != probe.expected || player_.x != 24) {
-                throw std::runtime_error("original waiting placement mismatch");
-            }
+            rejectIf(player_.y != probe.expected || player_.x != 24, "original waiting placement mismatch");
         }
         std::cout << "original_state2_effect_placement=ok cases=14 production=1"
                   << " solid_range=1..76 left_unbounded=1 right_floor=24 wrap16=1\n";
@@ -11615,29 +11030,24 @@ public:
         damageCooldown_ = 0;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
-            reentryTimer_ != kReentryTicks) {
-            throw std::runtime_error("player return-active death setup mismatch");
-        }
+        rejectIf(!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
+                 reentryTimer_ != kReentryTicks,
+                 "player return-active death setup mismatch");
         gameplayReplay_.tryReenterPlayer(1);
-        if (!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
-            reentryTimer_ != kReentryTicks || damageCooldown_ != 0) {
-            throw std::runtime_error("player return-active immediate gate mismatch");
-        }
+        rejectIf(!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
+                 reentryTimer_ != kReentryTicks || damageCooldown_ != 0,
+                 "player return-active immediate gate mismatch");
         for (int i = 0; i < 59; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         gameplayReplay_.tryReenterPlayer(1);
-        if (!playerDead_ || deathStateTimer_ != 1) {
-            throw std::runtime_error("player return-active 59-tick gate mismatch");
-        }
+        rejectIf(!playerDead_ || deathStateTimer_ != 1, "player return-active 59-tick gate mismatch");
         gameplayReplay_.updateReentry(1);
         gameplayReplay_.tryReenterPlayer(1);
-        if (playerDead_ || energy_ != 100 || lives_ != 2 ||
-            deathStateTimer_ != 0 || reentryTimer_ != 0 ||
-            damageCooldown_ != 0) {
-            throw std::runtime_error("player return-active gate restore mismatch");
-        }
+        rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 ||
+                 deathStateTimer_ != 0 || reentryTimer_ != 0 ||
+                 damageCooldown_ != 0,
+                 "player return-active gate restore mismatch");
 
         playerCount_ = 2;
         lives_ = 3;
@@ -11649,19 +11059,17 @@ public:
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
                      damageCooldown2_, 2);
         gameplayReplay_.tryReenterPlayer(2);
-        if (!player2Dead_ || deathStateTimer2_ != kDeathStateTicks ||
-            damageCooldown2_ != 0) {
-            throw std::runtime_error("player 2 immediate gate mismatch");
-        }
+        rejectIf(!player2Dead_ || deathStateTimer2_ != kDeathStateTicks ||
+                 damageCooldown2_ != 0,
+                 "player 2 immediate gate mismatch");
         for (int i = 0; i < 60; ++i) {
             gameplayReplay_.updateReentry(2);
         }
         gameplayReplay_.tryReenterPlayer(2);
-        if (player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
-            deathStateTimer2_ != 0 || reentryTimer2_ != 0 ||
-            damageCooldown2_ != 0) {
-            throw std::runtime_error("player 2 gate restore mismatch");
-        }
+        rejectIf(player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
+                 deathStateTimer2_ != 0 || reentryTimer2_ != 0 ||
+                 damageCooldown2_ != 0,
+                 "player 2 gate restore mismatch");
 
         lives_ = 3;
         lives2_ = 1;
@@ -11675,10 +11083,9 @@ public:
             gameplayReplay_.updateReentry(2);
         }
         gameplayReplay_.tryReenterPlayer(2);
-        if (ui_.snapshot().menu || playerDead_ || player2Dead_ || lives2_ != 0 ||
-            deathStateTimer2_ != 0) {
-            throw std::runtime_error("player 2 zero-reserve reentry mismatch");
-        }
+        rejectIf(ui_.snapshot().menu || playerDead_ || player2Dead_ || lives2_ != 0 ||
+                 deathStateTimer2_ != 0,
+                 "player 2 zero-reserve reentry mismatch");
         energy2_ = 0;
         damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
         for (int i = 0; i < 60; ++i) gameplayReplay_.updateReentry(2);
@@ -11692,9 +11099,8 @@ public:
                                 damageCooldown2_ == p2DamageCooldownBefore &&
                                 energy2_ == p2EnergyBefore;
         bool p1AliveAfterP2Out = !playerDead_ && lives_ > 0 && !ui_.snapshot().menu;
-        if (!p2OutStaysDead || !p2ReenterBlocked || !p1AliveAfterP2Out) {
-            throw std::runtime_error("player 2 zero-life fallback boundary mismatch");
-        }
+        rejectIf(!p2OutStaysDead || !p2ReenterBlocked || !p1AliveAfterP2Out,
+                 "player 2 zero-life fallback boundary mismatch");
 
         lives_ = 0;
         energy_ = 0;
@@ -11703,18 +11109,15 @@ public:
         pendingLifeLoss_ = false;
         damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
                      damageCooldown_, 1);
-        if (!playerDead_ || !pendingLifeLoss_ ||
-            deathStateTimer_ != kDeathStateTicks || lives_ != 0) {
-            throw std::runtime_error("player 1 final-life state-2 setup mismatch");
-        }
+        rejectIf(!playerDead_ || !pendingLifeLoss_ ||
+                 deathStateTimer_ != kDeathStateTicks || lives_ != 0,
+                 "player 1 final-life state-2 setup mismatch");
         for (int i = 0; i < 60; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         bool bothOutGameover = ui_.snapshot().menu && ui_.snapshot().page == MenuPage::GameOver &&
                                ui_.snapshot().lastEndReason == EndReason::GameOver;
-        if (!bothOutGameover) {
-            throw std::runtime_error("both-out state-2 game-over mismatch");
-        }
+        rejectIf(!bothOutGameover, "both-out state-2 game-over mismatch");
 
         std::cout << "player_state2_return_active=ok p1_death_timer=60"
                   << " p1_after_59=1 p1_after_60=0"
@@ -11738,21 +11141,19 @@ public:
         int reachability = 0;
         if (!fixturePath.empty()) {
             const lezac::diagnostics::EvidenceFields req(fixturePath);
-            if (req("ds79b9_fallback_original") != "level1" ||
-                req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
-                req("counter_offset") != "0x79b9" ||
-                req("fallback_path") != "1000:7ef8..7f2a") {
-                throw std::runtime_error("ds79b9 fallback fixture header mismatch");
-            }
+            rejectIf(req("ds79b9_fallback_original") != "level1" ||
+                     req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
+                     req("counter_offset") != "0x79b9" ||
+                     req("fallback_path") != "1000:7ef8..7f2a",
+                     "ds79b9 fallback fixture header mismatch");
             // The counter must go from 0 (before) to a positive value (after)
             // with the final life lost (lives 1 -> 0).
-            if (std::stoi(req("before_counter")) != 0 ||
-                std::stoi(req("after_counter")) < 1 ||
-                std::stoi(req("before_lives")) != 1 ||
-                std::stoi(req("after_lives")) != 0 ||
-                req("original_reachability") != "1") {
-                throw std::runtime_error("ds79b9 fallback fixture does not show reachability");
-            }
+            rejectIf(std::stoi(req("before_counter")) != 0 ||
+                     std::stoi(req("after_counter")) < 1 ||
+                     std::stoi(req("before_lives")) != 1 ||
+                     std::stoi(req("after_lives")) != 0 ||
+                     req("original_reachability") != "1",
+                     "ds79b9 fallback fixture does not show reachability");
             reachability = 1;
         }
         std::cout << " original_reachability=" << reachability << "\n";
@@ -11762,9 +11163,7 @@ public:
         load();
         constexpr size_t kGranProfileStride = 3;
         constexpr size_t kGranProfileGroupsPerRecord = kGranRecordSize / kGranProfileStride;
-        if (kGranRecordSize % kGranProfileStride != 0) {
-            throw std::runtime_error("GRAN.MST record is not divisible by profile stride");
-        }
+        rejectIf(kGranRecordSize % kGranProfileStride != 0, "GRAN.MST record is not divisible by profile stride");
 
         auto hexByte = [](uint8_t value) {
             std::ostringstream oss;
@@ -11902,9 +11301,8 @@ public:
             0x4005, 0x401e, 0x4036, 0x403c, 0x4066, 0x409f, 0x4041};
         const std::array<uint16_t, 7> expectedFieldB{
             0x0042, 0x0189, 0x02e3, 0x01b3, 0x03dc, 0x0aa4, 0x014a};
-        if (rawLevels.size() != jsonLevels.size() || rawLevels.size() != expectedOffsets.size()) {
-            throw std::runtime_error("raw level count did not match JSON levels");
-        }
+        rejectIf(rawLevels.size() != jsonLevels.size() || rawLevels.size() != expectedOffsets.size(),
+                 "raw level count did not match JSON levels");
 
         auto hexWordList = [](const auto& words) {
             std::ostringstream oss;
@@ -11943,11 +11341,10 @@ public:
                 throw std::runtime_error("raw level " + std::to_string(i + 1) +
                                          " embedded field words changed");
             }
-            if (raw.fieldB != static_cast<uint16_t>(countPhysicalDamageProgressCells(raw.wordLayer)) ||
-                raw.startingDestructibleTiles != static_cast<int>(raw.fieldB) ||
-                json.startingDestructibleTiles != static_cast<int>(json.fieldB)) {
-                throw std::runtime_error("raw level physical damage count mismatch");
-            }
+            rejectIf(raw.fieldB != static_cast<uint16_t>(countPhysicalDamageProgressCells(raw.wordLayer)) ||
+                     raw.startingDestructibleTiles != static_cast<int>(raw.fieldB) ||
+                     json.startingDestructibleTiles != static_cast<int>(json.fieldB),
+                     "raw level physical damage count mismatch");
             for (const auto& spawner : raw.monsterSpawners) {
                 ++kindCounts[spawner.monsterKind];
                 ++behaviorCounts[spawner.spawnArg];
@@ -11959,24 +11356,21 @@ public:
             totalFieldB += raw.fieldB;
         }
 
-        if (totalCells != 47700 || totalSpawners != 15 ||
-            totalPortals != 21 || totalTriggers != 3) {
-            throw std::runtime_error("raw level aggregate counts changed");
-        }
-        if (rawLevels[0].width != 60 || rawLevels[0].height != 33 ||
-            rawLevels[0].tileEncodedSize != 609 ||
-            rawLevels[0].wordEncodedSize != 570 ||
-            rawLevels[5].monsterSpawners.size() != 4 ||
-            rawLevels[5].tileTriggers.size() != 2 ||
-            !rawLevels[6].monsterSpawners.empty() ||
-            rawLevels[6].tileTriggers.size() != 1) {
-            throw std::runtime_error("raw level fixture assertions changed");
-        }
-        if (kindCounts[1] != 7 || kindCounts[2] != 2 ||
-            kindCounts[3] != 3 || kindCounts[4] != 3 ||
-            behaviorCounts[3] != 9 || behaviorCounts[4] != 6) {
-            throw std::runtime_error("raw spawner kind/behavior counts changed");
-        }
+        rejectIf(totalCells != 47700 || totalSpawners != 15 ||
+                 totalPortals != 21 || totalTriggers != 3,
+                 "raw level aggregate counts changed");
+        rejectIf(rawLevels[0].width != 60 || rawLevels[0].height != 33 ||
+                 rawLevels[0].tileEncodedSize != 609 ||
+                 rawLevels[0].wordEncodedSize != 570 ||
+                 rawLevels[5].monsterSpawners.size() != 4 ||
+                 rawLevels[5].tileTriggers.size() != 2 ||
+                 !rawLevels[6].monsterSpawners.empty() ||
+                 rawLevels[6].tileTriggers.size() != 1,
+                 "raw level fixture assertions changed");
+        rejectIf(kindCounts[1] != 7 || kindCounts[2] != 2 ||
+                 kindCounts[3] != 3 || kindCounts[4] != 3 ||
+                 behaviorCounts[3] != 9 || behaviorCounts[4] != 6,
+                 "raw spawner kind/behavior counts changed");
 
         std::cout << "level_raw_roundtrip=ok levels=" << rawLevels.size()
                   << " cells=" << totalCells
@@ -12016,13 +11410,12 @@ public:
             int rawFieldB = static_cast<int>(level_.fieldB);
             int required = static_cast<int>(level_.requiredDestruction);
             int threshold = (required * denominator + 99) / 100;
-            if (denominator != rawFieldB ||
-                denominator != expectedFieldB[i] ||
-                required != expectedRequired[i] ||
-                level_.requiredBonus != expectedBonus[i] ||
-                threshold != expectedThresholds[i]) {
-                throw std::runtime_error("level completion denominator fixture changed");
-            }
+            rejectIf(denominator != rawFieldB ||
+                     denominator != expectedFieldB[i] ||
+                     required != expectedRequired[i] ||
+                     level_.requiredBonus != expectedBonus[i] ||
+                     threshold != expectedThresholds[i],
+                     "level completion denominator fixture changed");
             collected_ = level_.requiredBonus - 1;
             destroyed_ = static_cast<uint16_t>(threshold);
             if (isComplete()) {
@@ -12036,21 +11429,17 @@ public:
             }
             ++blockedBeforeThreshold;
             destroyed_ = static_cast<uint16_t>(threshold);
-            if (!isComplete()) {
-                throw std::runtime_error("level did not complete at fieldB threshold");
-            }
+            rejectIf(!isComplete(), "level did not complete at fieldB threshold");
             ++completedAtThreshold;
             destroyed_ = static_cast<uint16_t>(denominator);
-            if (destructionPercent() != 100 || !isComplete()) {
-                throw std::runtime_error("level destruction percent did not saturate at fieldB");
-            }
+            rejectIf(destructionPercent() != 100 || !isComplete(),
+                     "level destruction percent did not saturate at fieldB");
             totalFieldB += denominator;
         }
 
-        if (blockedBeforeThreshold != 7 || blockedBeforeBonus != 7 || completedAtThreshold != 7 ||
-            totalFieldB != 5675) {
-            throw std::runtime_error("level completion denominator summary changed");
-        }
+        rejectIf(blockedBeforeThreshold != 7 || blockedBeforeBonus != 7 || completedAtThreshold != 7 ||
+                 totalFieldB != 5675,
+                 "level completion denominator summary changed");
         std::cout << "level_completion_denominator=ok"
                   << " levels=" << expectedFieldB.size()
                   << " fieldB_denominators=" << joinInts(expectedFieldB)
@@ -12078,9 +11467,7 @@ public:
         size_t altFf = countPixels(altSprites_, 0xff);
         size_t fontFf = countPixels(fontSprites_, 0xff);
         size_t totalFf = primaryFf + altFf + fontFf;
-        if (totalFf == 0) {
-            throw std::runtime_error("sprite banks no longer exercise 0xff transparency");
-        }
+        rejectIf(totalFf == 0, "sprite banks no longer exercise 0xff transparency");
         std::cout << "sprite_transparency=ok zero_only=1 ff_pixels=" << totalFf
                   << " primary=" << primaryFf
                   << " prova=" << altFf
@@ -12277,11 +11664,10 @@ public:
                         << ",last:" << lastWidth << 'x' << lastHeight;
         }
 
-        if (totalRawBytes != 46843 || totalSprites != 250 || totalPixels != 46340 ||
-            totalZero != 21396 || totalFf != 369 ||
-            globalMaxWidth != 48 || globalMaxHeight != 20) {
-            throw std::runtime_error("raw sprite aggregate layout changed");
-        }
+        rejectIf(totalRawBytes != 46843 || totalSprites != 250 || totalPixels != 46340 ||
+                 totalZero != 21396 || totalFf != 369 ||
+                 globalMaxWidth != 48 || globalMaxHeight != 20,
+                 "raw sprite aggregate layout changed");
 
         std::cout << "sprite_layout_static_model=ok banks=" << banks.size()
                   << " raw_bytes=" << totalRawBytes
@@ -12324,16 +11710,12 @@ public:
                 uint8_t index = sprite.pixels[static_cast<size_t>(y) * sprite.width + x];
                 uint32_t got = pixelAt(x0 + x, y0 + y);
                 if (index == 0) {
-                    if (got != kSentinel) {
-                        throw std::runtime_error("drawSprite overwrote a transparent zero pixel");
-                    }
+                    rejectIf(got != kSentinel, "drawSprite overwrote a transparent zero pixel");
                     ++skippedZero;
                     ++backgroundPreserved;
                     continue;
                 }
-                if (got != argb(palette_, index)) {
-                    throw std::runtime_error("drawSprite did not draw an indexed pixel");
-                }
+                rejectIf(got != argb(palette_, index), "drawSprite did not draw an indexed pixel");
                 ++drawn;
                 if (index == 0xff) ++ffVisible;
             }
@@ -12342,9 +11724,7 @@ public:
         int outsidePreserved = 0;
         for (std::array<int, 2> pos : {std::array<int, 2>{x0 - 1, y0},
                                        std::array<int, 2>{x0 + sprite.width, y0 + 1}}) {
-            if (pixelAt(pos[0], pos[1]) != kSentinel) {
-                throw std::runtime_error("drawSprite wrote outside sprite bounds");
-            }
+            rejectIf(pixelAt(pos[0], pos[1]) != kSentinel, "drawSprite wrote outside sprite bounds");
             ++outsidePreserved;
         }
 
@@ -12471,29 +11851,22 @@ public:
             }
             prevx = m.x;
         }
-        if (minx != 67 || maxx != 452) {
-            throw std::runtime_error("level-1 walker turn points changed");
-        }
-        if (rightTurns < 1 || leftTurns < 1) {
-            throw std::runtime_error("level-1 walker did not patrol");
-        }
+        rejectIf(minx != 67 || maxx != 452, "level-1 walker turn points changed");
+        rejectIf(rightTurns < 1 || leftTurns < 1, "level-1 walker did not patrol");
         // Rank 4: dec-then-test countdown, reload 0x5A on spawn only.
-        if (firstSpawnTick != 255 || secondSpawnTick != 345 ||
-            secondSpawnTick - firstSpawnTick != 90) {
-            throw std::runtime_error("level-1 spawner timing changed");
-        }
+        rejectIf(firstSpawnTick != 255 || secondSpawnTick != 345 ||
+                 secondSpawnTick - firstSpawnTick != 90,
+                 "level-1 spawner timing changed");
         // Rank 6: hotspot 6, spawn fall 168->175, resting visual y 174.
-        if (walkerHotspot != 6 || spawnVisualY != 168 || minVisualY != 168 ||
-            maxVisualY != 175 || lastVisualY != 174 || fallTicks != 7) {
-            throw std::runtime_error("level-1 walker vertical hotspot model changed");
-        }
+        rejectIf(walkerHotspot != 6 || spawnVisualY != 168 || minVisualY != 168 ||
+                 maxVisualY != 175 || lastVisualY != 174 || fallTicks != 7,
+                 "level-1 walker vertical hotspot model changed");
         // Rank 9: period-4 cadence phase-locked to the spawn tick, spawn
         // frame 44, flips entering the new pair's high member.
-        if (spawnFrame != 44 || animChanges < 300 ||
-            animChangesMod4 != animChanges || pairFlips < 4 ||
-            pairFlipsEnterHigh != pairFlips) {
-            throw std::runtime_error("level-1 walker animation cadence changed");
-        }
+        rejectIf(spawnFrame != 44 || animChanges < 300 ||
+                 animChangesMod4 != animChanges || pairFlips < 4 ||
+                 pairFlipsEnterHigh != pairFlips,
+                 "level-1 walker animation cadence changed");
         std::cout << "walker_turn_points=ok left_x=" << minx
                   << " right_x=" << maxx
                   << " right_turns=" << rightTurns
@@ -12810,9 +12183,7 @@ public:
 
     void debugLaneBlendArithmetic() {
         auto divide = [](int32_t numerator, int32_t denominator) -> int32_t {
-            if (denominator == 0) {
-                throw std::runtime_error("lane blend diagnostic divide by zero sample");
-            }
+            rejectIf(denominator == 0, "lane blend diagnostic divide by zero sample");
             return numerator / denominator;
         };
         auto word = [](int32_t value) -> uint16_t {
@@ -12874,52 +12245,44 @@ public:
         }
         ActiveMonster& monster = monsters_.front();
         size_t spawnerIndex = monster.spawnerIndex;
-        if (spawnerIndex >= spawnerStates_.size() ||
-            spawnerStates_[spawnerIndex].availableSlots != initialSlots - 1 ||
-            spawnerStates_[spawnerIndex].remaining != initialRemaining - 1) {
-            throw std::runtime_error("monster spawn did not reserve a live slot");
-        }
+        rejectIf(spawnerIndex >= spawnerStates_.size() ||
+                 spawnerStates_[spawnerIndex].availableSlots != initialSlots - 1 ||
+                 spawnerStates_[spawnerIndex].remaining != initialRemaining - 1,
+                 "monster spawn did not reserve a live slot");
 
         randomSeed_ = 0x90e25b93u;
         enterMonsterDeath(monster);
-        if (spawnerStates_[spawnerIndex].availableSlots != initialSlots ||
-            monster.stateTimer != kMonsterDeathVisibleTicks + 1 ||
-            !monster.deathRewardPending || !bonusDrops_.empty() ||
-            randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error("monster death did not immediately return live slot");
-        }
+        rejectIf(spawnerStates_[spawnerIndex].availableSlots != initialSlots ||
+                 monster.stateTimer != kMonsterDeathVisibleTicks + 1 ||
+                 !monster.deathRewardPending || !bonusDrops_.empty() ||
+                 randomSeed_ != 0x90e25b93u,
+                 "monster death did not immediately return live slot");
         const int initializedTimer = monster.stateTimer;
         updateMonsters(0.0f);
         ++logicTick_;
-        if (monsters_.size() != 1 ||
-            monsters_.front().stateTimer != kMonsterDeathVisibleTicks ||
-            !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-            throw std::runtime_error(
-                "monster death first visible timer changed");
-        }
+        rejectIf(monsters_.size() != 1 ||
+                 monsters_.front().stateTimer != kMonsterDeathVisibleTicks ||
+                 !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                 "monster death first visible timer changed");
         for (int frame = 1; frame < kMonsterDeathVisibleTicks; ++frame) {
             updateMonsters(0.0f);
             ++logicTick_;
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    kMonsterDeathVisibleTicks - frame ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "monster slot corpse playback timing changed");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().stateTimer !=
+                         kMonsterDeathVisibleTicks - frame ||
+                     !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                     "monster slot corpse playback timing changed");
         }
         updateMonsters(0.0f);
         ++logicTick_;
-        if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            randomSeed_ != 0x0a08326du ||
-            spawnerStates_[spawnerIndex].availableSlots != initialSlots) {
-            throw std::runtime_error("monster removal did not return live slot");
-        }
+        rejectIf(!monsters_.empty() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 randomSeed_ != 0x0a08326du ||
+                 spawnerStates_[spawnerIndex].availableSlots != initialSlots,
+                 "monster removal did not return live slot");
         updateMonsters(0.0f);
-        if (spawnerStates_[spawnerIndex].availableSlots != initialSlots) {
-            throw std::runtime_error("monster live slot was returned more than once");
-        }
+        rejectIf(spawnerStates_[spawnerIndex].availableSlots != initialSlots,
+                 "monster live slot was returned more than once");
         std::cout << "monster_slots=ok initial_slots=" << initialSlots
                   << " returned_immediate=1"
                   << " death_timer_initialized=" << initializedTimer
@@ -12934,17 +12297,13 @@ public:
         int carryPos = 10;
         uint8_t carryFrac = 250;
         integrateAxis8_8(carryPos, carryFrac, 0x000a);
-        if (carryPos != 11 || carryFrac != 4) {
-            throw std::runtime_error("8.8 positive carry integration changed");
-        }
+        rejectIf(carryPos != 11 || carryFrac != 4, "8.8 positive carry integration changed");
 
         int negativePos = 10;
         uint8_t negativeFrac = 0;
         integrateAxis8_8(negativePos, negativeFrac, static_cast<int16_t>(0xffff));
         integrateAxis8_8(negativePos, negativeFrac, static_cast<int16_t>(0xffff));
-        if (negativePos != 9 || negativeFrac != 254) {
-            throw std::runtime_error("8.8 negative fractional integration changed");
-        }
+        rejectIf(negativePos != 9 || negativeFrac != 254, "8.8 negative fractional integration changed");
 
         prepareMonsterMotionDebugLevel(false);
         ActiveMonster walker;
@@ -12964,10 +12323,9 @@ public:
         // The spawn-default sprite set is the LEFT pair (rank 9): both
         // captured spawns show frame 44, the left pair's high member, so
         // vx == 0 maps to {43,44}, not the right pair.
-        if (walker.vx8 != 0 || walker.vy8 != 0 ||
-            walker.animStart != 43 || walker.animEnd != 44) {
-            throw std::runtime_error("behavior 3 initialization changed");
-        }
+        rejectIf(walker.vx8 != 0 || walker.vy8 != 0 ||
+                 walker.animStart != 43 || walker.animEnd != 44,
+                 "behavior 3 initialization changed");
 
         // Free fall, seed-on-landing and ground snap, driven through the LIVE
         // updateMonsters tail (edge scan -> updateMonsterMotion -> recovered
@@ -12994,10 +12352,9 @@ public:
         // 11 airborne ticks: vx never seeded (bottom clear), vy accrues exactly
         // 0x40 per tick to 11 * 0x40 = 0x2c0, and the 8.8 fraction carries the
         // walker from y = 8 to y = 24 with fracY = 0x80 left over.
-        if (fallZeroDx != 11 || fallVy != 0x02c0 || monsters_.front().y != 24 ||
-            monsters_.front().fracY != 0x80) {
-            throw std::runtime_error("behavior 3 free fall changed");
-        }
+        rejectIf(fallZeroDx != 11 || fallVy != 0x02c0 || monsters_.front().y != 24 ||
+                 monsters_.front().fracY != 0x80,
+                 "behavior 3 free fall changed");
         updateMonsters(0.0f);                       // the landing tick
         const ActiveMonster landed = monsters_.front();
         // Landing: bottom is set, so gravity is skipped, vy is zeroed and the
@@ -13006,10 +12363,9 @@ public:
         // the fall (clearing it drops the level-1 lockstep to 1355/2370) -- and
         // the same tick is the first one to seed vx from ai0, which moves the
         // walker exactly 1 px.
-        if (landed.vy8 != 0 || landed.y != 24 || (landed.y & 7) != 0 ||
-            landed.fracY != 0x80 || landed.vx8 != 0x0100 || landed.x != 41) {
-            throw std::runtime_error("behavior 3 landing changed");
-        }
+        rejectIf(landed.vy8 != 0 || landed.y != 24 || (landed.y & 7) != 0 ||
+                 landed.fracY != 0x80 || landed.vx8 != 0x0100 || landed.x != 41,
+                 "behavior 3 landing changed");
 
         // The native scan caches (y >> 3) + 2 before landing. Masking y to
         // its tile boundary preserves that row, including off-grid landings.
@@ -13032,12 +12388,10 @@ public:
         const int misalignedFallY = monsters_.front().y;
         updateMonsters(0.0f);                       // the landing tick
         const ActiveMonster misalignedLanded = monsters_.front();
-        if (misalignedFallY != 31 || (misalignedFallY & 7) != 7) {
-            throw std::runtime_error("misaligned landing fixture no longer lands off-grid");
-        }
-        if (misalignedLanded.y != 24 || misalignedLanded.vx8 != 0x0100) {
-            throw std::runtime_error("behavior 3 misaligned landing reversed on a continuing floor");
-        }
+        rejectIf(misalignedFallY != 31 || (misalignedFallY & 7) != 7,
+                 "misaligned landing fixture no longer lands off-grid");
+        rejectIf(misalignedLanded.y != 24 || misalignedLanded.vx8 != 0x0100,
+                 "behavior 3 misaligned landing reversed on a continuing floor");
 
         prepareMonsterMotionDebugLevel(true);
         monsters_.clear();
@@ -13056,11 +12410,10 @@ public:
         // The ledge reversal still fires, and because the bottom flag is set
         // the shared tail applies NO gravity: vy stays 0 where the old model
         // added 0x40 every tick even while grounded.
-        if (ledgeWalker.vx8 != -0x0100 || ledgeWalker.vy8 != 0 ||
-            ledgeWalker.x != 39 || ledgeWalker.fracX != 0 ||
-            ledgeWalker.animStart != 43 || ledgeWalker.animEnd != 44) {
-            throw std::runtime_error("behavior 3 ledge turn changed");
-        }
+        rejectIf(ledgeWalker.vx8 != -0x0100 || ledgeWalker.vy8 != 0 ||
+                 ledgeWalker.x != 39 || ledgeWalker.fracX != 0 ||
+                 ledgeWalker.animStart != 43 || ledgeWalker.animEnd != 44,
+                 "behavior 3 ledge turn changed");
 
         const std::array<std::array<int, 4>, 16> ledgeCases{{
             {{0x25, 0x25, 256, 256}}, {{0x25, 0x25, -256, -256}},
@@ -13084,10 +12437,9 @@ public:
             monsters_.push_back(candidate);
             updateMonsters(0.0f);
             const auto& result = monsters_.front();
-            if (result.vx8 != probe[3] || result.vy8 != 0 || result.y != 24 ||
-                result.x != 40 + probe[3] / 256) {
-                throw std::runtime_error("walker ledge tile-class or direction rule differs");
-            }
+            rejectIf(result.vx8 != probe[3] || result.vy8 != 0 || result.y != 24 ||
+                     result.x != 40 + probe[3] / 256,
+                     "walker ledge tile-class or direction rule differs");
         }
 
         prepareMonsterMotionDebugLevel(false);
@@ -13102,22 +12454,19 @@ public:
         flyer.ai1 = 0x0200;
         flyer.ai2 = 100;
         initializeMonsterMotion(flyer);
-        if (flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 0 ||
-            flyer.animStart != 39 || flyer.animEnd != 41) {
-            throw std::runtime_error("behavior 4 stationary initialization changed");
-        }
+        rejectIf(flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 0 ||
+                 flyer.animStart != 39 || flyer.animEnd != 41,
+                 "behavior 4 stationary initialization changed");
         logicTick_ = 6;
         updateMonsterMotion(flyer, 0.0f);
-        if (flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 1) {
-            throw std::runtime_error("behavior4 steered before global gate");
-        }
+        rejectIf(flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 1,
+                 "behavior4 steered before global gate");
         logicTick_ = 7;
         updateMonsterMotion(flyer, 0.0f);
         logicTick_ = 8;
         updateMonsterMotion(flyer, 0.0f);
-        if (flyer.motionTimer != 6 || flyer.vx8 != 0x0200 || flyer.vy8 != 0) {
-            throw std::runtime_error("behavior 4 global modulo tick changed");
-        }
+        rejectIf(flyer.motionTimer != 6 || flyer.vx8 != 0x0200 || flyer.vy8 != 0,
+                 "behavior 4 global modulo tick changed");
 
         std::cout << "monster_motion_model=ok"
                   << " carry_pos=" << carryPos
@@ -13157,39 +12506,33 @@ public:
         // expectedSprite is DS:[0x77 + kind*2 + dir] for the monster being
         // finished: kind 1 pairs on the sign of vx, kinds 2/3/4 do not.
         auto finishFrontCorpse = [&](size_t dropsBefore, int expectedSprite) {
-            if (monsters_.size() != 1 ||
-                monsters_.front().behavior != 2 ||
-                monsters_.front().stateTimer !=
-                    kMonsterDeathVisibleTicks + 1 ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) != expectedSprite ||
-                !monsters_.front().deathRewardPending ||
-                bonusDrops_.size() != dropsBefore ||
-                randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "direct monster death initialization mismatch");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().behavior != 2 ||
+                     monsters_.front().stateTimer !=
+                         kMonsterDeathVisibleTicks + 1 ||
+                     gameRenderer_.monsterSpriteIndex(monsters_.front()) != expectedSprite ||
+                     !monsters_.front().deathRewardPending ||
+                     bonusDrops_.size() != dropsBefore ||
+                     randomSeed_ != 0x90e25b93u,
+                     "direct monster death initialization mismatch");
 
             updateMonsters(0.0f);
             ++logicTick_;
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer != kMonsterDeathVisibleTicks ||
-                bonusDrops_.size() != dropsBefore ||
-                randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "direct monster death first visible frame mismatch");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().stateTimer != kMonsterDeathVisibleTicks ||
+                     bonusDrops_.size() != dropsBefore ||
+                     randomSeed_ != 0x90e25b93u,
+                     "direct monster death first visible frame mismatch");
             for (int frame = 1; frame < kMonsterDeathVisibleTicks; ++frame) {
                 updateMonsters(0.0f);
                 ++logicTick_;
-                if (monsters_.size() != 1 ||
-                    monsters_.front().stateTimer !=
-                        kMonsterDeathVisibleTicks - frame ||
-                    gameRenderer_.monsterSpriteIndex(monsters_.front()) != expectedSprite ||
-                    bonusDrops_.size() != dropsBefore ||
-                    randomSeed_ != 0x90e25b93u) {
-                    throw std::runtime_error(
-                        "direct monster corpse playback mismatch");
-                }
+                rejectIf(monsters_.size() != 1 ||
+                         monsters_.front().stateTimer !=
+                             kMonsterDeathVisibleTicks - frame ||
+                         gameRenderer_.monsterSpriteIndex(monsters_.front()) != expectedSprite ||
+                         bonusDrops_.size() != dropsBefore ||
+                         randomSeed_ != 0x90e25b93u,
+                         "direct monster corpse playback mismatch");
             }
             ActiveMonster handoff = monsters_.front();
             updateTimedActorMotion(handoff.x, handoff.y, handoff.vx8, handoff.vy8,
@@ -13224,17 +12567,15 @@ public:
         std::vector<std::array<int, 2>> tiles{{{10, 11}}};
 
         damageMonstersInExplosion(tiles, BombType::Small);
-        if (monsters_[0].behavior == 2 || monsters_[0].hp != 2 ||
-            !bonusDrops_.empty()) {
-            throw std::runtime_error("small bomb ignored monster hit points");
-        }
+        rejectIf(monsters_[0].behavior == 2 || monsters_[0].hp != 2 ||
+                 !bonusDrops_.empty(),
+                 "small bomb ignored monster hit points");
 
         randomSeed_ = 0x90e25b93u;
         damageMonstersInExplosion(tiles, BombType::Medium);
-        if (monsters_[0].behavior != 2 || monsters_[0].hp != 0 ||
-            !bonusDrops_.empty()) {
-            throw std::runtime_error("medium bomb did not finish damaged monster");
-        }
+        rejectIf(monsters_[0].behavior != 2 || monsters_[0].hp != 0 ||
+                 !bonusDrops_.empty(),
+                 "medium bomb did not finish damaged monster");
         finishFrontCorpse(0, kMonsterCorpseSpriteLeft);
 
         ActiveMonster tough;
@@ -13249,10 +12590,9 @@ public:
         std::vector<std::array<int, 2>> superTiles{{{12, 11}}};
         randomSeed_ = 0x90e25b93u;
         damageMonstersInExplosion(superTiles, BombType::Super);
-        if (monsters_[0].behavior != 2 || monsters_[0].hp != 0 ||
-            bonusDrops_.size() != 1) {
-            throw std::runtime_error("super bomb did not apply full monster damage");
-        }
+        rejectIf(monsters_[0].behavior != 2 || monsters_[0].hp != 0 ||
+                 bonusDrops_.size() != 1,
+                 "super bomb did not apply full monster damage");
         finishFrontCorpse(1, kMonsterImpactSprites[4][0]);
 
         ActiveMonster edge;
@@ -13266,9 +12606,7 @@ public:
         monsters_.push_back(edge);
         std::vector<std::array<int, 2>> edgeTiles{{{10, 11}}, {{11, 11}}};
         damageMonstersInExplosion(edgeTiles, BombType::Small);
-        if (monsters_[0].hp != 1) {
-            throw std::runtime_error("monster blast missed partial overlap");
-        }
+        rejectIf(monsters_[0].hp != 1, "monster blast missed partial overlap");
 
         std::cout << "monster_blast_damage=ok drops=" << bonusDrops_.size()
                   << " corpse_sprite=" << kMonsterCorpseSpriteLeft
@@ -13341,35 +12679,31 @@ public:
                     std::map<std::string, std::string> fields;
                     while (row >> token) {
                         const auto equal = token.find('=');
-                        if (equal == std::string::npos ||
-                            !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second) {
-                            throw std::runtime_error("malformed bomb trace row");
-                        }
+                        rejectIf(equal == std::string::npos ||
+                                 !fields.emplace(token.substr(0, equal), token.substr(equal + 1)).second,
+                                 "malformed bomb trace row");
                     }
                     if (kind == "capture=bomb_fuse_original_v1") {
-                        if (header || std::stoi(fields.at("weapon")) != weapon ||
-                            std::stoi(fields.at("parity")) != parity || fields.at("temp_copy") != "1") {
-                            throw std::runtime_error("bomb trace header mismatch");
-                        }
+                        rejectIf(header || std::stoi(fields.at("weapon")) != weapon ||
+                                 std::stoi(fields.at("parity")) != parity || fields.at("temp_copy") != "1",
+                                 "bomb trace header mismatch");
                         header = true;
                     } else if (kind == "seed") {
                         if (!header || seeded) throw std::runtime_error("unexpected bomb seed");
                         auto raw = bytes(fields.at("raw"), 0x26);
                         previousFrame = std::stoi(fields.at("frame"));
-                        if ((previousFrame & 1) != parity || raw[0] != 12 + weapon || raw[0x15] != 2) {
-                            throw std::runtime_error("bomb constructor identity mismatch");
-                        }
+                        rejectIf((previousFrame & 1) != parity || raw[0] != 12 + weapon || raw[0x15] != 2,
+                                 "bomb constructor identity mismatch");
                         resetLevel(0);
                         ui_.setMenu(false);
                         logicTick_ = static_cast<uint32_t>(previousFrame);
                         if (motionSuite) {
                             int x, y, vx, vy;
-                            if (std::sscanf(fields.at("input").c_str(), "%d,%d,%d,%d", &x, &y, &vx, &vy) != 4 ||
-                                fields.at("approach") != approaches[variant] ||
-                                (variant == 1 && vx >= 0) || (variant == 2 && vx <= 0) ||
-                                (variant == 3 && vy >= 0)) {
-                                throw std::runtime_error("missing original launch input evidence");
-                            }
+                            rejectIf(std::sscanf(fields.at("input").c_str(), "%d,%d,%d,%d", &x, &y, &vx, &vy) != 4 ||
+                                     fields.at("approach") != approaches[variant] ||
+                                     (variant == 1 && vx >= 0) || (variant == 2 && vx <= 0) ||
+                                     (variant == 3 && vy >= 0),
+                                     "missing original launch input evidence");
                             player_.x = static_cast<float>(x);
                             player_.y = static_cast<float>(y);
                             player_.vx8 = static_cast<int16_t>(vx);
@@ -13381,50 +12715,42 @@ public:
                         // after input/gravity have already produced the launch locals.
                         placeBombAt(player_, bombInventory_, 1);
                         originalCounter = raw[2];
-                        if (bombs_.size() != 1 || bombs_[0].fuseTicks != 2 * originalCounter ||
-                            bombInventory_.counts[static_cast<size_t>(weapon - 1)] != 1) {
-                            throw std::runtime_error("port fuse differs from original constructor");
-                        }
+                        rejectIf(bombs_.size() != 1 || bombs_[0].fuseTicks != 2 * originalCounter ||
+                                 bombInventory_.counts[static_cast<size_t>(weapon - 1)] != 1,
+                                 "port fuse differs from original constructor");
                         if (motionSuite) {
                             checkMotion(bombs_.front(), raw, bytes(fields.at("visual"), 8));
-                            if (bombProfile(bombs_.front().type).spriteBase != std::stoi(fields.at("sprite"))) {
-                                throw std::runtime_error("bomb sprite differs from original descriptor");
-                            }
+                            rejectIf(bombProfile(bombs_.front().type).spriteBase != std::stoi(fields.at("sprite")),
+                                     "bomb sprite differs from original descriptor");
                         }
                         seeded = true;
                         inspect("_armed");
                         ui_.setPaused(true);
                         const int timer = bombs_[0].timer;
                         updateWithControls(FrameControls{}, 1.0f / 60.0f);
-                        if (bombs_[0].timer != timer || logicTick_ != static_cast<uint32_t>(previousFrame)) {
-                            throw std::runtime_error("paused bomb advanced");
-                        }
+                        rejectIf(bombs_[0].timer != timer || logicTick_ != static_cast<uint32_t>(previousFrame),
+                                 "paused bomb advanced");
                         ui_.setPaused(false);
                     } else if (kind == "tick") {
-                        if (!seeded || expired || originalCounter <= 0) {
-                            throw std::runtime_error("bomb tick outside live trace");
-                        }
+                        rejectIf(!seeded || expired || originalCounter <= 0, "bomb tick outside live trace");
                         auto raw = bytes(fields.at("raw"), 0x26);
                         const int frame = std::stoi(fields.at("frame"));
-                        if (frame != ((previousFrame + 1) & 0xffff) ||
-                            raw[0] != 12 + weapon || raw[0x15] != 2 ||
-                            raw[2] != originalCounter - (frame & 1)) {
-                            throw std::runtime_error("original bomb trace is not consecutive");
-                        }
+                        rejectIf(frame != ((previousFrame + 1) & 0xffff) ||
+                                 raw[0] != 12 + weapon || raw[0x15] != 2 ||
+                                 raw[2] != originalCounter - (frame & 1),
+                                 "original bomb trace is not consecutive");
                         previousFrame = frame;
                         originalCounter = raw[2];
                         ++logicTick_;
                         updateBombs();
                         if (originalCounter == 0) {
-                            if (!bombs_.empty() || explosionEffects_.empty()) {
-                                throw std::runtime_error("bomb did not explode at original expiry");
-                            }
+                            rejectIf(!bombs_.empty() || explosionEffects_.empty(),
+                                     "bomb did not explode at original expiry");
                             if (motionSuite) {
                                 auto visual = bytes(fields.at("visual"), 8);
-                                if (explosionEffects_.back().x != (le16(visual, 0) + 4) / 8 ||
-                                    explosionEffects_.back().y != le16(visual, 2) / 8) {
-                                    throw std::runtime_error("explosion remained at the bomb placement tile");
-                                }
+                                rejectIf(explosionEffects_.back().x != (le16(visual, 0) + 4) / 8 ||
+                                         explosionEffects_.back().y != le16(visual, 2) / 8,
+                                         "explosion remained at the bomb placement tile");
                             }
                             inspect("_expiry");
                         } else {
@@ -13441,11 +12767,10 @@ public:
                         ++count;
                         ++samples;
                     } else if (kind == "expiry") {
-                        if (!seeded || expired || originalCounter != 0 ||
-                            std::stoi(fields.at("updates")) != count ||
-                            std::stoi(fields.at("frame")) != previousFrame) {
-                            throw std::runtime_error("bomb expiry checkpoint mismatch");
-                        }
+                        rejectIf(!seeded || expired || originalCounter != 0 ||
+                                 std::stoi(fields.at("updates")) != count ||
+                                 std::stoi(fields.at("frame")) != previousFrame,
+                                 "bomb expiry checkpoint mismatch");
                         expired = true;
                     } else {
                         throw std::runtime_error("unknown bomb trace row");
@@ -13531,22 +12856,19 @@ public:
         explosionEffects_.clear();
         int beforeSmallBombs = bombInventory_.counts[0];
         placeBombAt(player_, bombInventory_, 1);
-        if (bombs_.size() != 1 || bombInventory_.counts[0] != beforeSmallBombs - 1) {
-            throw std::runtime_error("bomb placement did not create a timed bomb");
-        }
+        rejectIf(bombs_.size() != 1 || bombInventory_.counts[0] != beforeSmallBombs - 1,
+                 "bomb placement did not create a timed bomb");
 
         int fuseTicks = bombs_[0].timer;
         for (int i = 1; i < fuseTicks; ++i) {
             updateBombs();
-            if (bombs_.size() != 1 || bombs_[0].timer != fuseTicks - i) {
-                throw std::runtime_error("bomb expired before fuse reached zero");
-            }
+            rejectIf(bombs_.size() != 1 || bombs_[0].timer != fuseTicks - i,
+                     "bomb expired before fuse reached zero");
         }
 
         updateBombs();
-        if (!bombs_.empty() || explosionEffects_.empty() || flameRecords_.empty()) {
-            throw std::runtime_error("bomb fuse did not produce an explosion");
-        }
+        rejectIf(!bombs_.empty() || explosionEffects_.empty() || flameRecords_.empty(),
+                 "bomb fuse did not produce an explosion");
         int initialEffects = static_cast<int>(explosionEffects_.size());
         int initialFlames = static_cast<int>(flameRecords_.size());
 
@@ -13568,18 +12890,16 @@ public:
         explosionEffects_.clear();
         pushExpiredPlayerBombs();
         for (int tick = 0; tick < 10 && !playerDead_; ++tick) updateWithControls({}, 0);
-        if (ui_.snapshot().menu || !playerDead_ || lives_ != 0 || !pendingLifeLoss_ ||
-            deathStateTimer_ != kDeathStateTicks || !bombs_.empty() ||
-            flameRecords_.empty() || explosionEffects_.empty()) {
-            throw std::runtime_error("final-life bomb did not enter delayed state-2");
-        }
+        rejectIf(ui_.snapshot().menu || !playerDead_ || lives_ != 0 || !pendingLifeLoss_ ||
+                 deathStateTimer_ != kDeathStateTicks || !bombs_.empty() ||
+                 flameRecords_.empty() || explosionEffects_.empty(),
+                 "final-life bomb did not enter delayed state-2");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(1);
         }
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || !bombs_.empty() ||
-            !flameRecords_.empty() || !explosionEffects_.empty()) {
-            throw std::runtime_error("final-life bomb did not reset after state-2");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || !bombs_.empty() ||
+                 !flameRecords_.empty() || !explosionEffects_.empty(),
+                 "final-life bomb did not reset after state-2");
 
         resetLevel(0);
         ui_.setMenu(false);
@@ -13591,10 +12911,9 @@ public:
         explosionEffects_.clear();
         pushExpiredPlayerBombs();
         for (int tick = 0; tick < kDeathStateTicks + 10 && !ui_.snapshot().menu; ++tick) updateWithControls({}, 0);
-        if (!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || !bombs_.empty() ||
-            !flameRecords_.empty() || !explosionEffects_.empty()) {
-            throw std::runtime_error("stale expired bomb exploded after reset");
-        }
+        rejectIf(!ui_.snapshot().menu || ui_.snapshot().page != MenuPage::GameOver || !bombs_.empty() ||
+                 !flameRecords_.empty() || !explosionEffects_.empty(),
+                 "stale expired bomb exploded after reset");
 
         std::cout << "bomb_fuse=ok fuse=" << fuseTicks
                   << " effects=" << initialEffects
@@ -13675,11 +12994,10 @@ public:
             playerDead_ = true;
             player2Dead_ = true;
 
-            if (static_cast<uint8_t>(tileAt(probe.x, probe.y)) != probe.tile ||
-                wordAt(probe.x, probe.y) != probe.objectWord ||
-                wordAt(probe.x, probe.y - 1) != probe.aboveWord) {
-                throw std::runtime_error("bomb object probe changed before explosion");
-            }
+            rejectIf(static_cast<uint8_t>(tileAt(probe.x, probe.y)) != probe.tile ||
+                     wordAt(probe.x, probe.y) != probe.objectWord ||
+                     wordAt(probe.x, probe.y - 1) != probe.aboveWord,
+                     "bomb object probe changed before explosion");
             if (solidPixel(static_cast<float>(probe.x * kTileSize + 1),
                            static_cast<float>(probe.y * kTileSize + 1))) {
                 throw std::runtime_error("bomb object was not passable before explosion");
@@ -13691,11 +13009,10 @@ public:
                 static_cast<uint16_t>(profile.spriteBase + 1), 0, 0, 0, 0});
             if (!bomb.actorOrder) throw std::runtime_error("object bomb fixture allocation failed");
             explode(bomb);
-            if (tileAt(probe.x, probe.y) != probe.tile || score_ != 0 ||
-                !debrisQueue_.empty() || !collapseQueue_.empty() || flameRecords_.size() != 8 ||
-                explosionEffects_.size() != 1) {
-                throw std::runtime_error("bomb expiry consumed an object before flame playback");
-            }
+            rejectIf(tileAt(probe.x, probe.y) != probe.tile || score_ != 0 ||
+                     !debrisQueue_.empty() || !collapseQueue_.empty() || flameRecords_.size() != 8 ||
+                     explosionEffects_.size() != 1,
+                     "bomb expiry consumed an object before flame playback");
             // Explicit pickup/seeder fixture, independent of flame movement.
             Player collector;
             collector.x = static_cast<float>(probe.x * kTileSize - 4);
@@ -13704,47 +13021,37 @@ public:
 
             uint8_t expectedTile =
                 (probe.objectWord & kDamagedWordBit) != 0 ? 0xff : 0;
-            if (static_cast<uint8_t>(tileAt(probe.x, probe.y)) != expectedTile) {
-                throw std::runtime_error("bomb object consumed to unexpected tile");
-            }
+            rejectIf(static_cast<uint8_t>(tileAt(probe.x, probe.y)) != expectedTile,
+                     "bomb object consumed to unexpected tile");
             if (solidPixel(static_cast<float>(probe.x * kTileSize + 1),
                            static_cast<float>(probe.y * kTileSize + 1))) {
                 throw std::runtime_error("consumed bomb object blocked movement");
             }
             const std::array<int, 12> pickupScores{50, 100, 200, 250, 500, 800, 1000, 1500, 2000, 3000, 5000, 1000};
-            if (score_ != static_cast<uint32_t>(pickupScores.at(probe.tile - 0x67))) {
-                throw std::runtime_error("explicit object pickup did not award its table score");
-            }
-            if (flameRecords_.size() != 8 || explosionEffects_.size() != 1) {
-                throw std::runtime_error("bomb object explosion footprint/effect mismatch");
-            }
-            if (!sound_.latch().active ||
-                sound_.latch().latchedOffset != explosionSoundOffset(1) ||
-                sound_.latch().currentSelector != explosionSoundSelector(1)) {
-                throw std::runtime_error("bomb object explosion sound priority mismatch");
-            }
+            rejectIf(score_ != static_cast<uint32_t>(pickupScores.at(probe.tile - 0x67)),
+                     "explicit object pickup did not award its table score");
+            rejectIf(flameRecords_.size() != 8 || explosionEffects_.size() != 1,
+                     "bomb object explosion footprint/effect mismatch");
+            rejectIf(!sound_.latch().active ||
+                     sound_.latch().latchedOffset != explosionSoundOffset(1) ||
+                     sound_.latch().currentSelector != explosionSoundSelector(1),
+                     "bomb object explosion sound priority mismatch");
 
             uint16_t flaggedAbove = static_cast<uint16_t>(probe.aboveWord | kDamagedWordBit);
-            if (wordAt(probe.x, probe.y - 1) != flaggedAbove) {
-                throw std::runtime_error("bomb object explosion did not flag above word");
-            }
+            rejectIf(wordAt(probe.x, probe.y - 1) != flaggedAbove, "bomb object explosion did not flag above word");
             DamagePhaseLookup forward = resolveDamagePhase(flaggedAbove, false);
             DamagePhaseLookup reverse = resolveDamagePhase(flaggedAbove, true);
-            if (forward.phase != 0 || reverse.phase != 0) {
-                throw std::runtime_error("bomb object default damage phases changed");
-            }
+            rejectIf(forward.phase != 0 || reverse.phase != 0, "bomb object default damage phases changed");
 
             if (expectDebris) {
-                if (debrisQueue_.size() != 1 || !collapseQueue_.empty() ||
-                    destroyed_ != 0 || !forward.debris || !reverse.debris) {
-                    throw std::runtime_error("bomb object high-word routing mismatch");
-                }
+                rejectIf(debrisQueue_.size() != 1 || !collapseQueue_.empty() ||
+                         destroyed_ != 0 || !forward.debris || !reverse.debris,
+                         "bomb object high-word routing mismatch");
                 const DebrisRecord& record = debrisQueue_.front();
                 int expectedIndex = (probe.y - 1) * level_.width + probe.x;
-                if (record.tileIndex != expectedIndex ||
-                    record.flaggedWord != flaggedAbove) {
-                    throw std::runtime_error("bomb object debris record mismatch");
-                }
+                rejectIf(record.tileIndex != expectedIndex ||
+                         record.flaggedWord != flaggedAbove,
+                         "bomb object debris record mismatch");
                 ProbeResult result;
                 result.count = 1;
                 result.word = static_cast<uint16_t>(probe.aboveWord & ~kDamagedWordBit);
@@ -13753,15 +13060,13 @@ public:
                 return result;
             }
 
-            if (collapseQueue_.size() != 1 || !debrisQueue_.empty() ||
-                forward.debris || reverse.debris) {
-                throw std::runtime_error("bomb object low-word routing mismatch");
-            }
+            rejectIf(collapseQueue_.size() != 1 || !debrisQueue_.empty() ||
+                     forward.debris || reverse.debris,
+                     "bomb object low-word routing mismatch");
             const CollapseRecord& record = collapseQueue_.front();
-            if (record.flaggedWord != flaggedAbove || destroyed_ != 0 ||
-                record.count <= 0) {
-                throw std::runtime_error("bomb object collapse record mismatch");
-            }
+            rejectIf(record.flaggedWord != flaggedAbove || destroyed_ != 0 ||
+                     record.count <= 0,
+                     "bomb object collapse record mismatch");
             ProbeResult result;
             result.count = record.count;
             result.startOffsetBytes = record.startOffsetBytes;
@@ -13775,12 +13080,8 @@ public:
 
         Probe collapseProbe;
         Probe debrisProbe;
-        if (!findProbe(false, collapseProbe)) {
-            throw std::runtime_error("no low-word bomb object explosion probe found");
-        }
-        if (!findProbe(true, debrisProbe)) {
-            throw std::runtime_error("no high-word bomb object explosion probe found");
-        }
+        rejectIf(!findProbe(false, collapseProbe), "no low-word bomb object explosion probe found");
+        rejectIf(!findProbe(true, debrisProbe), "no high-word bomb object explosion probe found");
 
         ProbeResult collapse = runProbe(collapseProbe, false);
         ProbeResult debris = runProbe(debrisProbe, true);
@@ -13862,12 +13163,11 @@ public:
             rows.emplace_back(frame, raw);
             return true;
         });
-        if (req("debris_shatter_playback_original") != "level2" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
-            req("rest_interpretation") != "withdrawn_unbounded_slot_scan" ||
-            req("live_bounds_present") != "0") {
-            throw std::runtime_error("shatter playback fixture header mismatch");
-        }
+        rejectIf(req("debris_shatter_playback_original") != "level2" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
+                 req("rest_interpretation") != "withdrawn_unbounded_slot_scan" ||
+                 req("live_bounds_present") != "0",
+                 "shatter playback fixture header mismatch");
         auto byteAt = [](const std::string& hex, size_t i) {
             return static_cast<int>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
         };
@@ -13893,14 +13193,11 @@ public:
         // One glyph per tick: the chain spans exactly as many frames as glyphs.
         const long glyphCount = static_cast<long>(
             std::count(chain.begin(), chain.end(), ',') + 1);
-        if (lastShatterFrame - firstShatterFrame + 1 != glyphCount) {
-            throw std::runtime_error("shatter playback is not one glyph per tick");
-        }
+        rejectIf(lastShatterFrame - firstShatterFrame + 1 != glyphCount,
+                 "shatter playback is not one glyph per tick");
         // The port's stepper must produce that same chain for a non-fragile word.
         const uint16_t word = static_cast<uint16_t>(std::stoul(req("shatter_word"), nullptr, 16));
-        if (word > kDebrisFragileWordFloor) {
-            throw std::runtime_error("fixture word is above the fragile floor");
-        }
+        rejectIf(word > kDebrisFragileWordFloor, "fixture word is above the fragile floor");
         std::string portChain;
         DebrisRecord fragment;
         fragment.flaggedWord = word;
@@ -13950,13 +13247,12 @@ public:
             }
             return line.starts_with("event ");
         });
-        if (req("natural_forward_debris_writeback_original") != "level2" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
-            req("debris_table_offset") != "0x2093" ||
-            req("blend_formula_recovered") != "0" ||
-            req("port_models_blend") != "0") {
-            throw std::runtime_error("natural forward writeback fixture header mismatch");
-        }
+        rejectIf(req("natural_forward_debris_writeback_original") != "level2" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
+                 req("debris_table_offset") != "0x2093" ||
+                 req("blend_formula_recovered") != "0" ||
+                 req("port_models_blend") != "0",
+                 "natural forward writeback fixture header mismatch");
         auto byteAt = [](const std::string& hex, size_t i) {
             return static_cast<int>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
         };
@@ -13995,9 +13291,8 @@ public:
 
     void debugFlyerContactMotionEvidence(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 6400 || lezac::diagnostics::level1::fingerprint(bytes) != "5c0909e8081f8026") {
-            throw std::runtime_error("flyer contact fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 6400 || lezac::diagnostics::level1::fingerprint(bytes) != "5c0909e8081f8026",
+                 "flyer contact fixture bytes changed");
         load();
         resetLevel(0);
         level_.monsterSpawners.clear();
@@ -14012,9 +13307,7 @@ public:
         std::string mismatches;
         for (size_t index = 0; index < 176; ++index) {
             const size_t offset = 64 + index * 36;
-            if (le16(bytes, offset) != index) {
-                throw std::runtime_error("flyer contact case order changed");
-            }
+            rejectIf(le16(bytes, offset) != index, "flyer contact case order changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             const uint8_t mask = bytes[offset + 3], glyph = bytes[offset + 4];
@@ -14058,9 +13351,7 @@ public:
             logicTick_ = le16(bytes, offset + 14);
             randomSeed_ = UINT32_C(0x12345678);
             updateMonsters(0.0f);
-            if (monsters_.size() != 1) {
-                throw std::runtime_error("flyer production replay lost its actor");
-            }
+            rejectIf(monsters_.size() != 1, "flyer production replay lost its actor");
             const auto& actual = monsters_.front();
             if (actual.x != signedWord(offset + 22) || actual.y != signedWord(offset + 24) ||
                 actual.vx8 != signedWord(offset + 26) || actual.vy8 != signedWord(offset + 28) ||
@@ -14077,9 +13368,8 @@ public:
         if (!mismatches.empty()) {
             throw std::runtime_error("flyer production motion differs at cases " + mismatches);
         }
-        if (wrapCases != 8 || farSteering != 16 || nearSteering != 16) {
-            throw std::runtime_error("flyer motion boundary coverage changed");
-        }
+        rejectIf(wrapCases != 8 || farSteering != 16 || nearSteering != 16,
+                 "flyer motion boundary coverage changed");
         std::cout << "flyer_contact_motion=ok cases=176 production_updates=176 kinds=1..8"
                   << " signed_neg_boundaries=" << wrapCases << " far_steering=" << farSteering
                   << " near_steering=" << nearSteering
@@ -14100,14 +13390,12 @@ public:
                 const bool expected = expectedAxis(delta);
                 probe.x = static_cast<float>(origin);
                 probe.y = 37;
-                if (actorTouchesPlayer(probe, actor, 37) != expected) {
-                    throw std::runtime_error("actor/player signed-word x contact differs");
-                }
+                rejectIf(actorTouchesPlayer(probe, actor, 37) != expected,
+                         "actor/player signed-word x contact differs");
                 probe.x = 41;
                 probe.y = static_cast<float>(origin);
-                if (actorTouchesPlayer(probe, 41, actor) != expected) {
-                    throw std::runtime_error("actor/player signed-word y contact differs");
-                }
+                rejectIf(actorTouchesPlayer(probe, 41, actor) != expected,
+                         "actor/player signed-word y contact differs");
                 axisCases += 2;
             }
         }
@@ -14118,10 +13406,9 @@ public:
         size_t corners = 0;
         for (const int dx : deltas) {
             for (const int dy : deltas) {
-                if (actorTouchesPlayer(probe, -dx, -dy) !=
-                    (expectedAxis(dx) && expectedAxis(dy))) {
-                    throw std::runtime_error("actor/player signed-word corner contact differs");
-                }
+                rejectIf(actorTouchesPlayer(probe, -dx, -dy) !=
+                         (expectedAxis(dx) && expectedAxis(dy)),
+                         "actor/player signed-word corner contact differs");
                 ++corners;
             }
         }
@@ -14141,9 +13428,7 @@ public:
         }
         load();
         resetLevel(0);
-        if (level_.width != 60 || level_.height != 33) {
-            throw std::runtime_error("monster writeback original level extent changed");
-        }
+        rejectIf(level_.width != 60 || level_.height != 33, "monster writeback original level extent changed");
         level_.monsterSpawners.clear();
         spawnerStates_.clear();
         playerCount_ = 2;
@@ -14159,9 +13444,7 @@ public:
         std::string mismatches;
         for (size_t index = 0; index < caseCount; ++index) {
             const size_t offset = 64 + index * 32;
-            if (le16(bytes, offset) != index) {
-                throw std::runtime_error("monster writeback case order changed");
-            }
+            rejectIf(le16(bytes, offset) != index, "monster writeback case order changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             ActiveMonster seed;
@@ -14190,9 +13473,7 @@ public:
             logicTick_ = le16(bytes, offset + 14);
             randomSeed_ = UINT32_C(0x12345678);
             updateMonsters(0.0f);
-            if (monsters_.size() != 1) {
-                throw std::runtime_error("monster writeback production replay lost its actor");
-            }
+            rejectIf(monsters_.size() != 1, "monster writeback production replay lost its actor");
             const auto& actual = monsters_.front();
             if (actual.x != signedWord(offset + 16) || actual.y != signedWord(offset + 18) ||
                 actual.vx8 != signedWord(offset + 20) || actual.vy8 != signedWord(offset + 22) ||
@@ -14209,10 +13490,9 @@ public:
             throw std::runtime_error(std::string(wordWrap ? "monster production coordinate-word" : "monster production writeback") +
                                      " differs at cases " + mismatches);
         }
-        if (outside != (wordWrap ? 768 : 112) || positiveWrap != (wordWrap ? 120 : 0) ||
-            negativeWrap != (wordWrap ? 120 : 0)) {
-            throw std::runtime_error("monster out-of-level writeback coverage changed");
-        }
+        rejectIf(outside != (wordWrap ? 768 : 112) || positiveWrap != (wordWrap ? 120 : 0) ||
+                 negativeWrap != (wordWrap ? 120 : 0),
+                 "monster out-of-level writeback coverage changed");
         std::cout << (wordWrap ? "monster_coordinate_word_wrap" : "monster_coordinate_writeback")
                   << "=ok cases=" << caseCount << " production_updates=" << caseCount
                   << " kinds=1..8 profiles=" << (wordWrap ? 6 : 2) << " outside_level=" << outside;
@@ -14223,9 +13503,8 @@ public:
 
     void debugMonsterTileDamage(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 105024 || lezac::diagnostics::level1::fingerprint(bytes) != "de39ea57d77e51de") {
-            throw std::runtime_error("monster tile-damage fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 105024 || lezac::diagnostics::level1::fingerprint(bytes) != "de39ea57d77e51de",
+                 "monster tile-damage fixture bytes changed");
         load();
         resetLevel(0);
         level_.monsterSpawners.clear();
@@ -14249,9 +13528,8 @@ public:
             // Each fixture row owns an independent actor record, including HP.
             actorSlots_.resetForLevel(actorSpriteDescriptor(1));
             const size_t at = 64 + index * 80, actor = at + 34, visual = at + 72;
-            if (le16(bytes, at) != index || bytes[at + 18] != 0) {
-                throw std::runtime_error("monster tile-damage input order/edges changed");
-            }
+            rejectIf(le16(bytes, at) != index || bytes[at + 18] != 0,
+                     "monster tile-damage input order/edges changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             const int profile = bytes[at + 19];
@@ -14334,9 +13612,7 @@ public:
             postOnly += profile == 2;
         }
         if (!mismatches.empty()) throw std::runtime_error("monster production tile damage differs at cases " + mismatches);
-        if (impacts != 552 || fatal != 96 || postOnly != 96) {
-            throw std::runtime_error("monster tile-damage boundary coverage changed");
-        }
+        rejectIf(impacts != 552 || fatal != 96 || postOnly != 96, "monster tile-damage boundary coverage changed");
         lezac::diagnostics::verifyWrappedMonsterTerrain(gameplayReplay_, sound_);
         lezac::diagnostics::verifyWrappedEdgeMasks(gameplayReplay_);
         sound_.setRequestAttemptCounting(false);
@@ -14349,9 +13625,8 @@ public:
 
     void debugWalkerGravityWordEvidence(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 486 || lezac::diagnostics::level1::fingerprint(bytes) != "e000b1d9dfe2e9c5") {
-            throw std::runtime_error("walker gravity fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 486 || lezac::diagnostics::level1::fingerprint(bytes) != "e000b1d9dfe2e9c5",
+                 "walker gravity fixture bytes changed");
         load();
         resetLevel(0);
         level_.monsterSpawners.clear();
@@ -14363,9 +13638,7 @@ public:
         int phaseCases = 0, productionCases = 0, wrapCases = 0, landingCases = 0;
         for (size_t index = 0; index < 32; ++index) {
             const size_t offset = 102 + index * 12;
-            if (bytes[offset] != index) {
-                throw std::runtime_error("walker gravity case order changed");
-            }
+            rejectIf(bytes[offset] != index, "walker gravity case order changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             const bool bottom = bytes[offset + 1] != 0;
@@ -14386,9 +13659,8 @@ public:
             seed.animCursor = seed.animFrame = 44;
             seed.animDelay = 3;
             seed.edges = scanActorEdges(seed.x, seed.y);
-            if (seed.edges.bottom != bottom || seed.edges.top || seed.edges.left || seed.edges.right) {
-                throw std::runtime_error("walker gravity terrain does not reproduce the original edge flags");
-            }
+            rejectIf(seed.edges.bottom != bottom || seed.edges.top || seed.edges.left || seed.edges.right,
+                     "walker gravity terrain does not reproduce the original edge flags");
             const auto expectedVy = signedWord(offset + 4);
             const auto expectedY = signedWord(offset + 8);
             const uint8_t expectedFacing = bytes[offset + 11];
@@ -14413,9 +13685,7 @@ public:
             }
             ++productionCases;
         }
-        if (wrapCases != 2 || landingCases != 10) {
-            throw std::runtime_error("walker gravity boundary coverage changed");
-        }
+        rejectIf(wrapCases != 2 || landingCases != 10, "walker gravity boundary coverage changed");
         std::cout << "walker_gravity_word=ok cases=" << phaseCases
                   << " production_updates=" << productionCases
                   << " word_wrap=" << wrapCases << " landing=" << landingCases
@@ -14424,9 +13694,8 @@ public:
 
     void debugTimedGravityWordEvidence(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 866 || lezac::diagnostics::level1::fingerprint(bytes) != "ef718e96b15caf9d") {
-            throw std::runtime_error("timed gravity fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 866 || lezac::diagnostics::level1::fingerprint(bytes) != "ef718e96b15caf9d",
+                 "timed gravity fixture bytes changed");
         load();
         resetLevel(0);
         level_.monsterSpawners.clear();
@@ -14437,9 +13706,8 @@ public:
         for (size_t index = 0; index < 64; ++index) {
             const size_t offset = 98 + index * 12;
             const uint8_t kind = bytes[offset + 10];
-            if (bytes[offset] != index || kind != 12 + index / 32 || bytes[offset + 11] != 2) {
-                throw std::runtime_error("timed gravity case order/kind changed");
-            }
+            rejectIf(bytes[offset] != index || kind != 12 + index / 32 || bytes[offset + 11] != 2,
+                     "timed gravity case order/kind changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             const bool bottom = bytes[offset + 1] != 0;
@@ -14449,9 +13717,8 @@ public:
             const int expectedY = word(offset + 8);
             const bool landed = bottom && beforeVy > 0;
             const auto edges = scanActorEdges(336, beforeY);
-            if (edges.bottom != bottom || edges.top || edges.left || edges.right) {
-                throw std::runtime_error("timed gravity terrain differs from original edge flags");
-            }
+            rejectIf(edges.bottom != bottom || edges.top || edges.left || edges.right,
+                     "timed gravity terrain differs from original edge flags");
             int x = 336, y = beforeY;
             int16_t vx = 0, vy = beforeVy;
             uint8_t fracX = 0, fracY = 0;
@@ -14523,17 +13790,15 @@ public:
                     inventory.counts.fill(2);
                     reentryFire1_ = reentryFire2_ = true;
                     placeBombAt(player, inventory, owner);
-                    if (bombs_.size() != 1 || inventory.counts[static_cast<size_t>(weapon)] != 1 ||
-                        reentryFire1_ || reentryFire2_) {
-                        throw std::runtime_error("bomb launch scan constructor/latch mismatch");
-                    }
+                    rejectIf(bombs_.size() != 1 || inventory.counts[static_cast<size_t>(weapon)] != 1 ||
+                             reentryFire1_ || reentryFire2_,
+                             "bomb launch scan constructor/latch mismatch");
                     const auto& bomb = bombs_.front();
                     const auto profile = bombProfile(inventory.selected);
-                    if (bomb.owner != owner || bomb.type != inventory.selected || !bomb.moving ||
-                        bomb.pixelX != 40 || bomb.pixelY != 24 || bomb.fracX != 0 || bomb.fracY != 0 ||
-                        bomb.fuseTicks != profile.fuseTicks || bomb.timer != profile.fuseTicks - 1) {
-                        throw std::runtime_error("bomb launch scan nonvelocity state mismatch");
-                    }
+                    rejectIf(bomb.owner != owner || bomb.type != inventory.selected || !bomb.moving ||
+                             bomb.pixelX != 40 || bomb.pixelY != 24 || bomb.fracX != 0 || bomb.fracY != 0 ||
+                             bomb.fuseTicks != profile.fuseTicks || bomb.timer != profile.fuseTicks - 1,
+                             "bomb launch scan nonvelocity state mismatch");
                     append(horizontal, bomb.vx8);
                     append(vertical, bomb.vy8);
                 }
@@ -14563,9 +13828,8 @@ public:
 
     void debugTimedActorWriteback(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 94784 || lezac::diagnostics::level1::fingerprint(bytes) != "8f14c29f203ed0ca") {
-            throw std::runtime_error("timed actor writeback fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 94784 || lezac::diagnostics::level1::fingerprint(bytes) != "8f14c29f203ed0ca",
+                 "timed actor writeback fixture bytes changed");
         load();
         resetLevel(0);
         level_.monsterSpawners.clear();
@@ -14587,9 +13851,8 @@ public:
         for (size_t index = 0; index < 1184; ++index) {
             const size_t at = 64 + index * 80, actor = at + 34, visual = at + 72;
             const int kind = bytes[at + 2], hotspot = bytes[actor + 20];
-            if (le16(bytes, at) != index || (kind != 12 && kind != 13)) {
-                throw std::runtime_error("timed actor writeback case order/kind changed");
-            }
+            rejectIf(le16(bytes, at) != index || (kind != 12 && kind != 13),
+                     "timed actor writeback case order/kind changed");
             std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
             std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
             const std::array<std::array<std::array<int, 2>, 2>, 4> cells{{
@@ -14703,18 +13966,16 @@ public:
 
     void debugDyingPlayerGravityWordEvidence(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 866 || lezac::diagnostics::level1::fingerprint(bytes) != "0a6c54dd68bd46b1") {
-            throw std::runtime_error("dying player gravity fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 866 || lezac::diagnostics::level1::fingerprint(bytes) != "0a6c54dd68bd46b1",
+                 "dying player gravity fixture bytes changed");
         load();
         const auto word = [&](size_t offset) { return static_cast<int16_t>(le16(bytes, offset)); };
         int helperCases = 0, callerCases = 0, wrapCases = 0, landingCases = 0;
         for (size_t index = 0; index < 64; ++index) {
             const size_t offset = 98 + index * 12;
             const uint8_t marker = bytes[offset + 10];
-            if (bytes[offset] != index || marker != 1 + index / 32 || bytes[offset + 11] != 2) {
-                throw std::runtime_error("dying player gravity case order/player changed");
-            }
+            rejectIf(bytes[offset] != index || marker != 1 + index / 32 || bytes[offset + 11] != 2,
+                     "dying player gravity case order/player changed");
             playerCount_ = 2;
             lives_ = lives2_ = 3;
             resetLevel(0);
@@ -14730,9 +13991,8 @@ public:
             const int expectedY = word(offset + 8);
             const bool landed = bottom && beforeVy > 0;
             const auto edges = scanActorEdges(336, beforeY);
-            if (edges.bottom != bottom || edges.top || edges.left || edges.right) {
-                throw std::runtime_error("dying player gravity terrain differs from original edge flags");
-            }
+            rejectIf(edges.bottom != bottom || edges.top || edges.left || edges.right,
+                     "dying player gravity terrain differs from original edge flags");
             Player seed;
             seed.x = 336;
             seed.y = static_cast<float>(beforeY);
@@ -14778,19 +14038,17 @@ public:
 
     void debugActivePlayerGravityWordEvidence(const std::string& fixturePath) {
         const auto bytes = readFile(fixturePath);
-        if (bytes.size() != 448 || lezac::diagnostics::level1::fingerprint(bytes) != "da78ead002469f09") {
-            throw std::runtime_error("active player gravity fixture bytes changed");
-        }
+        rejectIf(bytes.size() != 448 || lezac::diagnostics::level1::fingerprint(bytes) != "da78ead002469f09",
+                 "active player gravity fixture bytes changed");
         load();
         const auto word = [&](size_t offset) { return static_cast<int16_t>(le16(bytes, offset)); };
         int helperCases = 0, callerCases = 0, wrapCases = 0;
         for (size_t index = 0; index < 32; ++index) {
             const size_t offset = 64 + index * 12;
             const uint8_t marker = bytes[offset + 10];
-            if (bytes[offset] != index || marker != 1 + index / 16 || bytes[offset + 11] != marker - 1 ||
-                bytes[offset + 1] != 0) {
-                throw std::runtime_error("active player gravity case order/player changed");
-            }
+            rejectIf(bytes[offset] != index || marker != 1 + index / 16 || bytes[offset + 11] != marker - 1 ||
+                     bytes[offset + 1] != 0,
+                     "active player gravity case order/player changed");
             playerCount_ = 2;
             lives_ = lives2_ = 3;
             resetLevel(0);
@@ -14802,9 +14060,8 @@ public:
             const int beforeY = word(offset + 6), expectedY = word(offset + 8);
             const int16_t beforeVy = word(offset + 2), expectedVy = word(offset + 4);
             const auto edges = scanActorEdges(336, beforeY);
-            if (edges.bottom || edges.top || edges.left || edges.right) {
-                throw std::runtime_error("active player gravity terrain differs from original edge flags");
-            }
+            rejectIf(edges.bottom || edges.top || edges.left || edges.right,
+                     "active player gravity terrain differs from original edge flags");
             Player seed;
             seed.x = 336;
             seed.y = static_cast<float>(beforeY);
@@ -14844,12 +14101,11 @@ public:
         const lezac::diagnostics::EvidenceFields req(fixturePath, [](const std::string& line) {
             return line.starts_with("tick ");
         });
-        if (req("actor_contact_level2_original") != "level2" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
-            req("actor_table_offset") != "0x1bae" ||
-            req("gravity_clamp_exercised") != "0") {
-            throw std::runtime_error("level-2 contact fixture header mismatch");
-        }
+        rejectIf(req("actor_contact_level2_original") != "level2" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
+                 req("actor_table_offset") != "0x1bae" ||
+                 req("gravity_clamp_exercised") != "0",
+                 "level-2 contact fixture header mismatch");
         const int hotspot = std::stoi(req("hotspot_y"));
         const int gravityStep = std::stoi(req("gravity_step"));
         const int speed = std::stoi(req("walker_a_speed"));
@@ -14958,15 +14214,13 @@ public:
             seeds.push_back(rng);
             return true;
         });
-        if (req("behavior4_motion_original") != "level2" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
-            req("actor_table_offset") != "0x1bae" ||
-            req("velocity_selection_recovered") != "1") {
-            throw std::runtime_error("behaviour-4 fixture header mismatch");
-        }
-        if (ticks.size() != static_cast<size_t>(std::stol(req("behavior4_ticks")))) {
-            throw std::runtime_error("behaviour-4 fixture tick count mismatch");
-        }
+        rejectIf(req("behavior4_motion_original") != "level2" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
+                 req("actor_table_offset") != "0x1bae" ||
+                 req("velocity_selection_recovered") != "1",
+                 "behaviour-4 fixture header mismatch");
+        rejectIf(ticks.size() != static_cast<size_t>(std::stol(req("behavior4_ticks"))),
+                 "behaviour-4 fixture tick count mismatch");
         // Re-derive the cadence from the rows rather than trusting the header.
         std::vector<long> changeFrames;
         for (size_t i = 1; i < ticks.size(); ++i) {
@@ -15005,9 +14259,8 @@ public:
         flyer.y = 40;
         refreshMonsterAnimationProfile(flyer);
         initializeMonsterMotion(flyer);
-        if (flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 0) {
-            throw std::runtime_error("behavior4 spawn steered before the shared gate");
-        }
+        rejectIf(flyer.vx8 != 0 || flyer.vy8 != 0 || flyer.motionTimer != 0,
+                 "behavior4 spawn steered before the shared gate");
         logicTick_ = 0;
         updateMonsterMotion(flyer, 0.0f);
         const int seeded = flyer.motionTimer;
@@ -15050,9 +14303,7 @@ public:
         // top-edge clamp (vy == 1) or a -vx/2 bounce off the previous vx.
         const int ai1 = std::stoi(req("velocity_ai1"));
         const int selRange = std::stoi(req("velocity_range"));
-        if (selRange != 2 * ai1) {
-            throw std::runtime_error("fixture velocity range is not 2*ai1");
-        }
+        rejectIf(selRange != 2 * ai1, "fixture velocity range is not 2*ai1");
         int twoDraw = 0, vxFit = 0, vyFit = 0, clampExc = 0, bounceExc = 0;
         for (size_t i = 1; i < ticks.size(); ++i) {
             const uint32_t before = seeds[i - 1];
@@ -15158,10 +14409,7 @@ public:
                 }
             }
         }
-        if (usedLevel < 0) {
-            throw std::runtime_error(
-                "no site where a dissolving fragment enqueues a collapse");
-        }
+        rejectIf(usedLevel < 0, "no site where a dissolving fragment enqueues a collapse");
         // The recovered record starts at rest=0; 1000:552C increments it
         // after motion. A record seeded after this pass would still be zero.
         if (observedRest != 1) {
@@ -15189,9 +14437,8 @@ public:
         namespace storage = lezac::diagnostics::transient_storage;
         const bool physicalStorage = retirementStorage || fractureStorage;
         if (actorCreation && !collapseUpdate) throw std::runtime_error("actor probe requires collapse update");
-        if (physicalStorage && (!collapseUpdate || actorCreation || (retirementStorage && fractureStorage))) {
-            throw std::runtime_error("retirement storage requires a collapse-only update");
-        }
+        rejectIf(physicalStorage && (!collapseUpdate || actorCreation || (retirementStorage && fractureStorage)),
+                 "retirement storage requires a collapse-only update");
         if (collapseLaneHistory && (!fractureStorage || !laneHistory || physicalDebrisUpdate)) {
             throw std::runtime_error("collapse lane history requires an input-only collapse update");
         }
@@ -15215,9 +14462,7 @@ public:
         auto take = [&](size_t count) {
             std::vector<uint8_t> bytes(count);
             input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(count));
-            if (input.gcount() != static_cast<std::streamsize>(count)) {
-                throw std::runtime_error("truncated debris update input");
-            }
+            rejectIf(input.gcount() != static_cast<std::streamsize>(count), "truncated debris update input");
             return bytes;
         };
         const auto header = take(physicalStorage ? 16 : 12);
@@ -15243,9 +14488,8 @@ public:
         }
         const uint32_t cases = le32(header, 8);
         if (cases == 0 || cases > 4096) throw std::runtime_error("invalid debris update case count");
-        if (retirementStorage && (cases != 176 || le32(header, 12) != 12060)) {
-            throw std::runtime_error("invalid retirement storage fixture dimensions");
-        }
+        rejectIf(retirementStorage && (cases != 176 || le32(header, 12) != 12060),
+                 "invalid retirement storage fixture dimensions");
         if (collapseMapBoundary && (cases > 32 || le32(header, 12) != 157806))
             throw std::runtime_error("invalid collapse map boundary dimensions");
         if (fractureStorage && !collapseMapBoundary && (cases != (completeFracturePools ? (laneHistory && !collapseLaneHistory ? 112 : (physicsDispatch ? 4 : (continuousCollapse ? 12 : 96))) : 288) ||
@@ -15314,15 +14558,13 @@ public:
             const size_t debrisCount = le16(parameters, 10), collapseCount = le16(parameters, 12);
             if (debrisClockPhase && (width != 16 || height != 16 || collapseCount || !debrisCount))
                 throw std::runtime_error("unsupported debris clock-phase input");
-            if (width <= 0 || width > 300 || height <= 0 || height > 200 || cells > 16384 ||
-                debrisCount > 1401 || collapseCount > 250) {
-                throw std::runtime_error("invalid debris update dimensions or live counts");
-            }
-            if (physicalStorage && (width != 60 || height != 33 || (!completeFracturePools && debrisCount != 0) ||
-                                    (!collapseLaneHistory && collapseCount == 0) ||
-                                    collapseCount > (completeFracturePools ? 250 : (fractureStorage ? 2 : 3)))) {
-                throw std::runtime_error("unsupported retirement storage input");
-            }
+            rejectIf(width <= 0 || width > 300 || height <= 0 || height > 200 || cells > 16384 ||
+                     debrisCount > 1401 || collapseCount > 250,
+                     "invalid debris update dimensions or live counts");
+            rejectIf(physicalStorage && (width != 60 || height != 33 || (!completeFracturePools && debrisCount != 0) ||
+                                         (!collapseLaneHistory && collapseCount == 0) ||
+                                         collapseCount > (completeFracturePools ? 250 : (fractureStorage ? 2 : 3))),
+                     "unsupported retirement storage input");
             resetLevel(0);
             level_.width = width;
             level_.height = height;
@@ -15405,9 +14647,8 @@ public:
                     actor.x = le16(raw, 38);
                     actor.y = le16(raw, 40);
                     actor.spriteIndex = 73;
-                    if (actor.kind != 0x0b || collapseActorBytes(actor, actorIndex) != raw) {
-                        throw std::runtime_error("unsupported collapse actor seed");
-                    }
+                    rejectIf(actor.kind != 0x0b || collapseActorBytes(actor, actorIndex) != raw,
+                             "unsupported collapse actor seed");
                     actor.actorOrder = claimActorOrder();
                     transientActors_.push_back(actor);
                 }
@@ -15460,9 +14701,8 @@ public:
                     if (physicalDebrisUpdate || !collapseUpdate) updateDebrisRecords();
                     else if (collapseUpdate) updateCollapseRecords();
                 }
-                if (retirementStorage && (!transientActors_.empty() || !debrisQueue_.empty())) {
-                    throw std::runtime_error("retirement fixture unexpectedly created actors or debris");
-                }
+                rejectIf(retirementStorage && (!transientActors_.empty() || !debrisQueue_.empty()),
+                         "retirement fixture unexpectedly created actors or debris");
                 std::vector<uint8_t> result;
                 if (debrisClockPhase) appendWord(result, static_cast<uint16_t>(logicTick_));
                 appendWord(result, static_cast<uint16_t>(randomSeed_));
@@ -15612,9 +14852,8 @@ public:
             const size_t debrisCount = readWord();
             const size_t collapseCount = readWord();
             const size_t contactCount = readByte();
-            if (weight == 0 || reverse > 1 || debrisCount > 1401 || collapseCount > 30 || contactCount > 30) {
-                throw std::runtime_error("invalid collapse contact case dimensions");
-            }
+            rejectIf(weight == 0 || reverse > 1 || debrisCount > 1401 || collapseCount > 30 || contactCount > 30,
+                     "invalid collapse contact case dimensions");
             debrisQueue_.clear();
             collapseQueue_.clear();
             for (size_t i = 0; i < debrisCount; ++i) {
@@ -15676,9 +14915,8 @@ public:
             for (auto word : level_.wordLayer) writeWord(word);
             for (auto tile : level_.tiles) writeByte(tile);
         }
-        if (input.peek() != std::char_traits<char>::eof() || !output) {
-            throw std::runtime_error("collapse contact trailing input or output failure");
-        }
+        rejectIf(input.peek() != std::char_traits<char>::eof() || !output,
+                 "collapse contact trailing input or output failure");
         std::cout << "collapse_contacts_probe=ok cases=" << count << " original_fidelity_claim=0\n";
     }
 
@@ -15724,10 +14962,9 @@ public:
             std::string token;
             while (row >> token) {
                 const auto equals = token.find('=');
-                if (equals == std::string::npos ||
-                    !fields.emplace(token.substr(0, equals), token.substr(equals + 1)).second) {
-                    throw std::runtime_error("invalid impact fixture field");
-                }
+                rejectIf(equals == std::string::npos ||
+                         !fields.emplace(token.substr(0, equals), token.substr(equals + 1)).second,
+                         "invalid impact fixture field");
             }
             const std::string name = fields.at("case");
             auto require = [&](bool condition, const std::string& message) {
@@ -15846,13 +15083,12 @@ public:
             lastHash = inspectRenderedFrame("debris-impact-" + name).hash;
             if (!outDir.empty()) writeArgbPpm(joinPath(outDir, name + ".ppm"), fb_, kScreenW, kScreenH);
         }
-        if (cases.size() != (collapseSuite ? 27u : 9u) ||
-            (collapseSuite && (comparedRecords != 4 || comparedCollapseRecords != 28)) ||
-            (!collapseSuite && (comparedRecords != (restSuite ? 6u : 16u) ||
-                               comparedCollapseRecords != (restSuite ? 0u : 3u))) ||
-            (restSuite && !staleTailExcluded)) {
-            throw std::runtime_error("incomplete original impact fixture");
-        }
+        rejectIf(cases.size() != (collapseSuite ? 27u : 9u) ||
+                 (collapseSuite && (comparedRecords != 4 || comparedCollapseRecords != 28)) ||
+                 (!collapseSuite && (comparedRecords != (restSuite ? 6u : 16u) ||
+                                    comparedCollapseRecords != (restSuite ? 0u : 3u))) ||
+                 (restSuite && !staleTailExcluded),
+                 "incomplete original impact fixture");
         std::cout << (collapseSuite ? "collapse_steps=ok cases=" : restSuite ? "debris_rest=ok cases=" : "debris_impacts=ok cases=") << cases.size()
                   << " debris_records=" << comparedRecords
                   << " collapse_records=" << comparedCollapseRecords
@@ -15875,11 +15111,9 @@ public:
         const int expectedKick = firstDraw - 15;
         const uint16_t expectedSound =
             static_cast<uint16_t>(kDebrisBounceSoundBase + secondDraw);
-        if (firstDraw % 8 == secondDraw &&
-            secondDraw % 0x1e == firstDraw) {
-            throw std::runtime_error(
-                "chosen seed cannot distinguish the two draw orders");
-        }
+        rejectIf(firstDraw % 8 == secondDraw &&
+                 secondDraw % 0x1e == firstDraw,
+                 "chosen seed cannot distinguish the two draw orders");
 
         // A fragment moving down into an occupied cell: the blocked-move
         // branch is the bounce. subY is pre-loaded so the signed 8-bit
@@ -15925,14 +15159,9 @@ public:
         randomSeed_ = kSeed;
         const size_t before = debrisQueue_.size();
         updateDebrisRecords();
-        if (debrisQueue_.size() != before) {
-            throw std::runtime_error("bounce probe fragment did not survive the tick");
-        }
+        rejectIf(debrisQueue_.size() != before, "bounce probe fragment did not survive the tick");
         const DebrisRecord& after = debrisQueue_.front();
-        if (randomSeed_ != s2) {
-            throw std::runtime_error(
-                "bounce drew a different number of RNG values than the two at 4C2B/4C4A");
-        }
+        rejectIf(randomSeed_ != s2, "bounce drew a different number of RNG values than the two at 4C2B/4C4A");
         if (static_cast<int>(after.velocityX) != expectedKick) {
             throw std::runtime_error(
                 "bounce kick " + std::to_string(after.velocityX) +
@@ -15944,9 +15173,7 @@ public:
                 "bounce sound offset did not consume the SECOND draw (expected 0x" +
                 std::to_string(expectedSound) + ")");
         }
-        if (after.velocityY != 0) {
-            throw std::runtime_error("bounce did not clear vy at 4C5F");
-        }
+        rejectIf(after.velocityY != 0, "bounce did not clear vy at 4C5F");
         // Copy out before the queue is reused below -- `after` is a reference
         // into it.
         const int observedKick = after.velocityX;
@@ -15966,9 +15193,7 @@ public:
                 break;
             }
         }
-        if (airborneX < 0) {
-            throw std::runtime_error("no airborne site for the gravity gate probe");
-        }
+        rejectIf(airborneX < 0, "no airborne site for the gravity gate probe");
         debrisQueue_.clear();
         DebrisRecord fall;
         fall.tileIndex = airborneY * level_.width + airborneX;
@@ -15991,10 +15216,9 @@ public:
         }
         debrisQueue_.front().subY = 0;
         updateDebrisRecords();
-        if (debrisQueue_.empty() ||
-            debrisQueue_.front().velocityY != belowGate) {
-            throw std::runtime_error("gravity kept accelerating past the gate");
-        }
+        rejectIf(debrisQueue_.empty() ||
+                 debrisQueue_.front().velocityY != belowGate,
+                 "gravity kept accelerating past the gate");
         std::cout << "debris_bounce_rng=ok"
                   << " draws=2 order=kick_then_sound"
                   << " kick=" << observedKick
@@ -16046,9 +15270,7 @@ public:
                 }
             }
         }
-        if (probeLevel < 0) {
-            throw std::runtime_error("no seedable debris site found");
-        }
+        rejectIf(probeLevel < 0, "no seedable debris site found");
 
         resetLevel(probeLevel);
         clearRunScores();
@@ -16081,24 +15303,17 @@ public:
         queueTileDamage(px, py - 1, 0, 0, true);
 
         // Seed payload (1000:370E debris branch).
-        if (debrisQueue_.size() != 1) {
-            throw std::runtime_error("debris seed did not create one record");
-        }
+        rejectIf(debrisQueue_.size() != 1, "debris seed did not create one record");
         {
             const DebrisRecord& rec = debrisQueue_.front();
-            if (rec.tileIndex != seedIndex || rec.flaggedWord != flaggedSeedWord ||
-                rec.velocityX != 0 || rec.velocityY != 0 || rec.subX != 0 ||
-                rec.subY != 0 || rec.restTicks != 0 || rec.aux != 0 ||
-                rec.lookup != seedGlyph) {
-                throw std::runtime_error("debris seed payload mismatch");
-            }
+            rejectIf(rec.tileIndex != seedIndex || rec.flaggedWord != flaggedSeedWord ||
+                     rec.velocityX != 0 || rec.velocityY != 0 || rec.subX != 0 ||
+                     rec.subY != 0 || rec.restTicks != 0 || rec.aux != 0 ||
+                     rec.lookup != seedGlyph,
+                     "debris seed payload mismatch");
         }
-        if (static_cast<uint8_t>(tileAt(px, py - 1)) != seedGlyph) {
-            throw std::runtime_error("debris seed touched the object plane");
-        }
-        if (wordAt(px, py - 1) != flaggedSeedWord) {
-            throw std::runtime_error("debris seed did not flag the word");
-        }
+        rejectIf(static_cast<uint8_t>(tileAt(px, py - 1)) != seedGlyph, "debris seed touched the object plane");
+        rejectIf(wordAt(px, py - 1) != flaggedSeedWord, "debris seed did not flag the word");
 
         // Eight airborne hover ticks: integrator before gravity, so after n
         // ticks vy = 4n and ysub = 2n(n-1); an airborne non-stepping tick
@@ -16106,11 +15321,10 @@ public:
         for (int n = 1; n <= 8; ++n) {
             updateFlashes();
             const DebrisRecord& rec = debrisQueue_.front();
-            if (debrisQueue_.size() != 1 || rec.tileIndex != seedIndex ||
-                rec.velocityY != 4 * n || rec.subY != 2 * n * (n - 1) ||
-                rec.velocityX != 0 || rec.subX != 0 || rec.restTicks != 1) {
-                throw std::runtime_error("debris hover ladder mismatch");
-            }
+            rejectIf(debrisQueue_.size() != 1 || rec.tileIndex != seedIndex ||
+                     rec.velocityY != 4 * n || rec.subY != 2 * n * (n - 1) ||
+                     rec.velocityX != 0 || rec.subX != 0 || rec.restTicks != 1,
+                     "debris hover ladder mismatch");
         }
 
         // Tick 9: ysub 112 + 32 overflows -> one row step, stamping the
@@ -16121,35 +15335,29 @@ public:
         const int destIndex = seedIndex + width;
         {
             const DebrisRecord& rec = debrisQueue_.front();
-            if (rec.tileIndex != destIndex || rec.velocityY != 36 ||
-                rec.subY != 16 || rec.restTicks != 0) {
-                throw std::runtime_error("debris row step mismatch");
-            }
-            if (level_.tiles[static_cast<size_t>(destIndex)] != seedGlyph ||
-                level_.tiles[static_cast<size_t>(seedIndex)] != 0 ||
-                level_.wordLayer[static_cast<size_t>(destIndex)] !=
-                    flaggedSeedWord ||
-                level_.wordLayer[static_cast<size_t>(seedIndex)] != 0) {
-                throw std::runtime_error("debris row step did not stamp both planes");
-            }
+            rejectIf(rec.tileIndex != destIndex || rec.velocityY != 36 ||
+                     rec.subY != 16 || rec.restTicks != 0,
+                     "debris row step mismatch");
+            rejectIf(level_.tiles[static_cast<size_t>(destIndex)] != seedGlyph ||
+                     level_.tiles[static_cast<size_t>(seedIndex)] != 0 ||
+                     level_.wordLayer[static_cast<size_t>(destIndex)] !=
+                         flaggedSeedWord ||
+                     level_.wordLayer[static_cast<size_t>(seedIndex)] != 0,
+                     "debris row step did not stamp both planes");
             if (cascadeIsDebris) {
-                if (debrisQueue_.size() != 2 || (rec.aux & 0x80) == 0) {
-                    throw std::runtime_error("debris cascade did not seed a record");
-                }
+                rejectIf(debrisQueue_.size() != 2 || (rec.aux & 0x80) == 0, "debris cascade did not seed a record");
                 const DebrisRecord& child = debrisQueue_.back();
                 // The live loop bound is re-read each iteration, so the
                 // cascade child is updated in its own birth tick.
-                if (child.tileIndex != seedIndex - width ||
-                    child.flaggedWord !=
-                        static_cast<uint16_t>(wordTwoAbove | kDamagedWordBit) ||
-                    child.velocityY != 4 || child.restTicks != 1) {
-                    throw std::runtime_error("debris cascade child mismatch");
-                }
+                rejectIf(child.tileIndex != seedIndex - width ||
+                         child.flaggedWord !=
+                             static_cast<uint16_t>(wordTwoAbove | kDamagedWordBit) ||
+                         child.velocityY != 4 || child.restTicks != 1,
+                         "debris cascade child mismatch");
             } else if (expectCascade) {
-                if (collapseQueue_.size() != collapseBefore + 1 ||
-                    (rec.aux & 0x80) == 0) {
-                    throw std::runtime_error("debris cascade did not seed collapse");
-                }
+                rejectIf(collapseQueue_.size() != collapseBefore + 1 ||
+                         (rec.aux & 0x80) == 0,
+                         "debris cascade did not seed collapse");
             } else if (debrisQueue_.size() != 1 || (rec.aux & 0x80) != 0) {
                 throw std::runtime_error("unexpected debris cascade");
             }
@@ -16227,17 +15435,14 @@ public:
                     } else if (countsForDestructionProgress(tile, level_.objectiveTile) &&
                                !isPassableObjectCell(x, y)) {
                         sawSolid = true;
-                        if (!solidPixel(px, py)) {
-                            throw std::runtime_error("solid map tile became passable");
-                        }
+                        rejectIf(!solidPixel(px, py), "solid map tile became passable");
                     }
                 }
             }
         }
 
-        if (!sawBombObject || !sawPortal || !sawSolid) {
-            throw std::runtime_error("passable object coverage did not find required tile types");
-        }
+        rejectIf(!sawBombObject || !sawPortal || !sawSolid,
+                 "passable object coverage did not find required tile types");
 
         resetLevel(0);
         std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
@@ -16248,35 +15453,29 @@ public:
         tileRef(kPassableX + 1, kPassableY) = 0x67;
         tileRef(kPassableX, kPassableY + 1) = 0x6d;
         tileRef(kPassableX + 1, kPassableY + 1) = 0x72;
-        if (collides(static_cast<float>(kPassableX * kTileSize),
-                     static_cast<float>(kPassableY * kTileSize)) ||
-            monsterCollides(kPassableX * kTileSize, kPassableY * kTileSize)) {
-            throw std::runtime_error("passable object footprint blocks movement");
-        }
-        if (!consumeBombObjectTile(kPassableX + 1, kPassableY) ||
-            solidPixel(static_cast<float>((kPassableX + 1) * kTileSize + 1),
-                       static_cast<float>(kPassableY * kTileSize + 1))) {
-            throw std::runtime_error("consumed bomb object tile blocks movement");
-        }
+        rejectIf(collides(static_cast<float>(kPassableX * kTileSize),
+                          static_cast<float>(kPassableY * kTileSize)) ||
+                 monsterCollides(kPassableX * kTileSize, kPassableY * kTileSize),
+                 "passable object footprint blocks movement");
+        rejectIf(!consumeBombObjectTile(kPassableX + 1, kPassableY) ||
+                 solidPixel(static_cast<float>((kPassableX + 1) * kTileSize + 1),
+                            static_cast<float>(kPassableY * kTileSize + 1)),
+                 "consumed bomb object tile blocks movement");
 
         resetLevel(0);
-        if (!isPassableObjectCell(17, 22) ||
-            solidPixel(static_cast<float>(17 * kTileSize + 1),
-                       static_cast<float>(22 * kTileSize + 1))) {
-            throw std::runtime_error("level 1 low-word object tile blocks movement");
-        }
-        if (isPassableObjectCell(53, 23) ||
-            !solidPixel(static_cast<float>(53 * kTileSize + 1),
-                        static_cast<float>(23 * kTileSize + 1))) {
-            throw std::runtime_error("level 1 high-word floor marker became passable");
-        }
+        rejectIf(!isPassableObjectCell(17, 22) ||
+                 solidPixel(static_cast<float>(17 * kTileSize + 1),
+                            static_cast<float>(22 * kTileSize + 1)),
+                 "level 1 low-word object tile blocks movement");
+        rejectIf(isPassableObjectCell(53, 23) ||
+                 !solidPixel(static_cast<float>(53 * kTileSize + 1),
+                             static_cast<float>(23 * kTileSize + 1)),
+                 "level 1 high-word floor marker became passable");
 
         ui_.setMenu(false);
         playerCount_ = 1;
         AutoplayRouteResult route = autoplayLevel1BombRoute();
-        if (route.bombTileX != 24 || route.bombTileY != 21) {
-            throw std::runtime_error("level 1 passable-object route remains blocked");
-        }
+        rejectIf(route.bombTileX != 24 || route.bombTileY != 21, "level 1 passable-object route remains blocked");
 
         std::cout << "passable_objects=ok"
                   << " bomb=1 portal=1 solid=1"
@@ -16307,12 +15506,8 @@ public:
                 if (expectedRewrites == 0) continue;
 
                 int beforeDestroyed = destroyed_;
-                if (!applyTileTrigger(rule.triggerKey)) {
-                    throw std::runtime_error("trigger accounting test did not rewrite tiles");
-                }
-                if (destroyed_ != beforeDestroyed) {
-                    throw std::runtime_error("trigger rewrite changed physical destruction progress");
-                }
+                rejectIf(!applyTileTrigger(rule.triggerKey), "trigger accounting test did not rewrite tiles");
+                rejectIf(destroyed_ != beforeDestroyed, "trigger rewrite changed physical destruction progress");
                 std::cout << "trigger_accounting=ok level=" << (level + 1)
                           << " rewrites=" << expectedRewrites << '\n';
                 return;
@@ -16341,19 +15536,17 @@ public:
                     updatePortalsAndTriggers(player_, portalCooldown, triggerCooldown,
                                              false);
 
-                    if (triggerCooldown != 30 || sound_.requestCursor() != priorCursor ||
-                        !sound_.latch().active ||
-                        sound_.latch().latchedOffset != kTileTriggerSoundCursor ||
-                        sound_.latch().currentSelector != kTileTriggerSoundPriority) {
-                        throw std::runtime_error("trigger sound request mismatch");
-                    }
+                    rejectIf(triggerCooldown != 30 || sound_.requestCursor() != priorCursor ||
+                             !sound_.latch().active ||
+                             sound_.latch().latchedOffset != kTileTriggerSoundCursor ||
+                             sound_.latch().currentSelector != kTileTriggerSoundPriority,
+                             "trigger sound request mismatch");
 
                     pumpSoundLatch();
-                    if (sound_.latch().active ||
-                        sound_.lastPumped().offset != kTileTriggerSoundCursor ||
-                        sound_.lastPumped().selector != kTileTriggerSoundPriority) {
-                        throw std::runtime_error("trigger sound pump mismatch");
-                    }
+                    rejectIf(sound_.latch().active ||
+                             sound_.lastPumped().offset != kTileTriggerSoundCursor ||
+                             sound_.lastPumped().selector != kTileTriggerSoundPriority,
+                             "trigger sound pump mismatch");
 
                     std::cout << "trigger_sound=ok level=" << (level + 1)
                               << " key=" << key
@@ -16396,21 +15589,19 @@ public:
                     updatePortalsAndTriggers(player_, portalCooldown, triggerCooldown,
                                              true);
 
-                    if (portalCooldown != 0 || !portalDownConsumed_[0] || !portalDownConsumed_[1] ||
-                        player_.x != static_cast<float>(destination->x) ||
-                        player_.y != static_cast<float>(destination->y) ||
-                        !sound_.latch().active ||
-                        sound_.latch().latchedOffset != kPortalTeleportSoundCursor ||
-                        sound_.latch().currentSelector != kPortalTeleportSoundPriority) {
-                        throw std::runtime_error("portal sound request mismatch");
-                    }
+                    rejectIf(portalCooldown != 0 || !portalDownConsumed_[0] || !portalDownConsumed_[1] ||
+                             player_.x != static_cast<float>(destination->x) ||
+                             player_.y != static_cast<float>(destination->y) ||
+                             !sound_.latch().active ||
+                             sound_.latch().latchedOffset != kPortalTeleportSoundCursor ||
+                             sound_.latch().currentSelector != kPortalTeleportSoundPriority,
+                             "portal sound request mismatch");
 
                     pumpSoundLatch();
-                    if (sound_.latch().active ||
-                        sound_.lastPumped().offset != kPortalTeleportSoundCursor ||
-                        sound_.lastPumped().selector != kPortalTeleportSoundPriority) {
-                        throw std::runtime_error("portal sound pump mismatch");
-                    }
+                    rejectIf(sound_.latch().active ||
+                             sound_.lastPumped().offset != kPortalTeleportSoundCursor ||
+                             sound_.lastPumped().selector != kPortalTeleportSoundPriority,
+                             "portal sound pump mismatch");
 
                     std::cout << "portal_sound=ok level=" << (level + 1)
                               << " key=" << key
@@ -16458,14 +15649,13 @@ public:
                                              true);
                     updatePortalsAndTriggers(player2_, portalCooldown2_, triggerCooldown2_,
                                              true);
-                    if (player_.x != static_cast<float>(destination->x) ||
-                        player_.y != static_cast<float>(destination->y) ||
-                        player2_.x != static_cast<float>(destination->x) ||
-                        player2_.y != static_cast<float>(destination->y) ||
-                        portalCooldown_ != 0 || portalCooldown2_ != 0 ||
-                        !portalDownConsumed_[0] || !portalDownConsumed_[1]) {
-                        throw std::runtime_error("portal cooldown blocked player 2");
-                    }
+                    rejectIf(player_.x != static_cast<float>(destination->x) ||
+                             player_.y != static_cast<float>(destination->y) ||
+                             player2_.x != static_cast<float>(destination->x) ||
+                             player2_.y != static_cast<float>(destination->y) ||
+                             portalCooldown_ != 0 || portalCooldown2_ != 0 ||
+                             !portalDownConsumed_[0] || !portalDownConsumed_[1],
+                             "portal cooldown blocked player 2");
                     std::cout << "portal_cooldowns=ok level=" << (level + 1)
                               << " key=" << key << '\n';
                     return;
@@ -16482,9 +15672,8 @@ public:
         std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
 
         auto setTile = [&](int x, int y, uint8_t tile) {
-            if (x < 0 || y < 0 || x >= level_.width || y >= level_.height) {
-                throw std::runtime_error("synthetic collision tile outside level bounds");
-            }
+            rejectIf(x < 0 || y < 0 || x >= level_.width || y >= level_.height,
+                     "synthetic collision tile outside level bounds");
             tileRef(x, y) = tile;
         };
         auto makeMonster = [](int x, int y, int16_t vx8, int16_t vy8) {
@@ -16519,11 +15708,10 @@ public:
             throw std::runtime_error("player horizontal fixture starts blocked");
         }
         updatePlayer(player_, {}, 0);
-        if (collides(player_.x, player_.y) ||
-            player_.x != static_cast<float>(kSolidX * kTileSize - 16) ||
-            player_.vx8 != -0x0100 || player_.fracX != 64) {
-            throw std::runtime_error("player horizontal reflection did not retain fractional carry");
-        }
+        rejectIf(collides(player_.x, player_.y) ||
+                 player_.x != static_cast<float>(kSolidX * kTileSize - 16) ||
+                 player_.vx8 != -0x0100 || player_.fracX != 64,
+                 "player horizontal reflection did not retain fractional carry");
 
         constexpr int kFloorX = 10;
         constexpr int kFloorY = 8;
@@ -16534,11 +15722,10 @@ public:
         player_.vy8 = 0x0200;
         player_.fracY = 77;
         updatePlayer(player_, {}, 0);
-        if (collides(player_.x, player_.y) ||
-            player_.y != static_cast<float>(kFloorY * kTileSize - 16) ||
-            !player_.grounded || player_.vy8 != 0 || player_.fracY != 77) {
-            throw std::runtime_error("player ground snap did not retain fractional carry");
-        }
+        rejectIf(collides(player_.x, player_.y) ||
+                 player_.y != static_cast<float>(kFloorY * kTileSize - 16) ||
+                 !player_.grounded || player_.vy8 != 0 || player_.fracY != 77,
+                 "player ground snap did not retain fractional carry");
 
         playerDead_ = true;
         player2Dead_ = true;
@@ -16570,20 +15757,18 @@ public:
             throw std::runtime_error("monster horizontal reflection lost the monster");
         }
         const ActiveMonster monsterH = monsters_.front();
-        if (monsterH.vx8 != -0x0100 ||
-            monsterH.x != kSolidX * kTileSize - 16 ||
-            monsterH.fracX != 0x40 || monsterH.vy8 != 0x0040 ||
-            monsterCollides(monsterH.x, monsterH.y)) {
-            throw std::runtime_error("monster horizontal reflection changed");
-        }
+        rejectIf(monsterH.vx8 != -0x0100 ||
+                 monsterH.x != kSolidX * kTileSize - 16 ||
+                 monsterH.fracX != 0x40 || monsterH.vy8 != 0x0040 ||
+                 monsterCollides(monsterH.x, monsterH.y),
+                 "monster horizontal reflection changed");
         // The halved velocity is what carries the actor clear on the following
         // tick; nothing teleports it out of the wall.
         updateMonsters(0.0f);
         const int monsterHStep2X = monsters_.front().x;
-        if (monsterHStep2X != monsterH.x - 1 ||
-            monsters_.front().vx8 != -0x0100) {
-            throw std::runtime_error("monster horizontal separation changed");
-        }
+        rejectIf(monsterHStep2X != monsterH.x - 1 ||
+                 monsters_.front().vx8 != -0x0100,
+                 "monster horizontal separation changed");
 
         monsters_.clear();
         // Ceiling case. This is the ONLY sub-case that can observe the order of
@@ -16602,17 +15787,15 @@ public:
         monsters_.push_back(makeMonster(kCeilPx, kCeilPy, 0, -0x0100));
         {
             const ActorEdges ceilEdges = scanActorEdges(kCeilPx, kCeilPy);
-            if (!ceilEdges.top || ceilEdges.bottom || ceilEdges.left || ceilEdges.right) {
-                throw std::runtime_error("monster ceiling fixture does not isolate the top edge");
-            }
+            rejectIf(!ceilEdges.top || ceilEdges.bottom || ceilEdges.left || ceilEdges.right,
+                     "monster ceiling fixture does not isolate the top edge");
         }
         updateMonsters(0.0f);
         const int monsterCeilVy = monsters_.front().vy8;
         const int monsterCeilY = monsters_.front().y;
-        if (monsterCeilVy != 1 || monsterCeilY != kCeilPy ||
-            monsters_.front().fracY != 1) {
-            throw std::runtime_error("monster ceiling clamp order changed");
-        }
+        rejectIf(monsterCeilVy != 1 || monsterCeilY != kCeilPy ||
+                 monsters_.front().fracY != 1,
+                 "monster ceiling clamp order changed");
         setTile(kCeilC, kCeilR - 1, 0);
         setTile(kCeilC + 1, kCeilR - 1, 0);
 
@@ -16625,19 +15808,17 @@ public:
         // y must not already be tile-aligned.
         constexpr int kFloorApproachY = kFloorY * kTileSize - 16 + 3;
         monsters_.push_back(makeMonster(kFloorX * kTileSize, kFloorApproachY, 0, 0x0200));
-        if (!scanActorEdges(kFloorX * kTileSize, kFloorApproachY).bottom ||
-            (kFloorApproachY & 7) == 0) {
-            throw std::runtime_error("monster vertical fixture does not exercise the snap");
-        }
+        rejectIf(!scanActorEdges(kFloorX * kTileSize, kFloorApproachY).bottom ||
+                 (kFloorApproachY & 7) == 0,
+                 "monster vertical fixture does not exercise the snap");
         updateMonsters(0.0f);
         const int monsterVY = monsters_.empty() ? -1 : monsters_.front().y;
-        if (monsters_.empty() ||
-            monsterCollides(monsters_.front().x, monsters_.front().y) ||
-            monsterVY != kFloorY * kTileSize - 16 ||
-            (monsterVY & 7) != 0 ||
-            monsters_.front().vy8 != 0) {
-            throw std::runtime_error("monster vertical ground snap changed");
-        }
+        rejectIf(monsters_.empty() ||
+                 monsterCollides(monsters_.front().x, monsters_.front().y) ||
+                 monsterVY != kFloorY * kTileSize - 16 ||
+                 (monsterVY & 7) != 0 ||
+                 monsters_.front().vy8 != 0,
+                 "monster vertical ground snap changed");
 
         monsters_.clear();
         ActiveMonster behavior4X = makeMonster(kSolidX * kTileSize - 14,
@@ -16648,14 +15829,13 @@ public:
         logicTick_ = 1;
         monsters_.push_back(behavior4X);
         updateMonsters(0.0f);
-        if (monsters_.empty() ||
-            monsterCollides(monsters_.front().x, monsters_.front().y) ||
-            monsters_.front().x != kSolidX * kTileSize - 17 ||
-            monsters_.front().vx8 != -0x0200 ||
-            monsters_.front().fracX != 0x40 ||
-            monsters_.front().motionTimer != 6) {
-            throw std::runtime_error("behavior-4 horizontal half reversal failed");
-        }
+        rejectIf(monsters_.empty() ||
+                 monsterCollides(monsters_.front().x, monsters_.front().y) ||
+                 monsters_.front().x != kSolidX * kTileSize - 17 ||
+                 monsters_.front().vx8 != -0x0200 ||
+                 monsters_.front().fracX != 0x40 ||
+                 monsters_.front().motionTimer != 6,
+                 "behavior-4 horizontal half reversal failed");
 
         monsters_.clear();
         ActiveMonster behavior4Y = makeMonster(kFloorX * kTileSize,
@@ -16665,14 +15845,13 @@ public:
         behavior4Y.fracY = 0x80;
         monsters_.push_back(behavior4Y);
         updateMonsters(0.0f);
-        if (monsters_.empty() ||
-            monsterCollides(monsters_.front().x, monsters_.front().y) ||
-            monsters_.front().y != kFloorY * kTileSize - 18 ||
-            monsters_.front().vy8 != -0x0200 ||
-            monsters_.front().fracY != 0x80 ||
-            monsters_.front().motionTimer != 6) {
-            throw std::runtime_error("behavior-4 vertical half reversal failed");
-        }
+        rejectIf(monsters_.empty() ||
+                 monsterCollides(monsters_.front().x, monsters_.front().y) ||
+                 monsters_.front().y != kFloorY * kTileSize - 18 ||
+                 monsters_.front().vy8 != -0x0200 ||
+                 monsters_.front().fracY != 0x80 ||
+                 monsters_.front().motionTimer != 6,
+                 "behavior-4 vertical half reversal failed");
 
         // NOTE: this sub-check still runs the OLD pixel predicate
         // (collides / monsterCollides -> solidPixel -> isPassableObjectCell).
@@ -16686,11 +15865,10 @@ public:
         setTile(kPassableX + 1, kPassableY, 0x45);
         setTile(kPassableX, kPassableY + 1, 0x6d);
         setTile(kPassableX + 1, kPassableY + 1, 0x72);
-        if (collides(static_cast<float>(kPassableX * kTileSize),
-                     static_cast<float>(kPassableY * kTileSize)) ||
-            monsterCollides(kPassableX * kTileSize, kPassableY * kTileSize)) {
-            throw std::runtime_error("passable object footprint blocked movement");
-        }
+        rejectIf(collides(static_cast<float>(kPassableX * kTileSize),
+                          static_cast<float>(kPassableY * kTileSize)) ||
+                 monsterCollides(kPassableX * kTileSize, kPassableY * kTileSize),
+                 "passable object footprint blocked movement");
 
         std::cout << "collision_pushout=ok"
                   << " player_h_clear=1"
@@ -16733,11 +15911,10 @@ public:
             fixtureTicks.emplace_back(frame, index);
             return true;
         });
-        if (req("monster_impact_sprites_original") != "level1" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
-            req("facing") != "right") {
-            throw std::runtime_error("impact sprite fixture header mismatch");
-        }
+        rejectIf(req("monster_impact_sprites_original") != "level1" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f" ||
+                 req("facing") != "right",
+                 "impact sprite fixture header mismatch");
         const int fixtureCorpseSprite = std::stoi(req("corpse_sprite"));
         const int fixtureCorpseTicks = std::stoi(req("corpse_ticks"));
         const int fixtureFirst = std::stoi(req("corpse_first_frame"));
@@ -16747,10 +15924,7 @@ public:
         int heldRows = 0;
         for (const auto& tick : fixtureTicks) {
             if (tick.first >= fixtureFirst && tick.first <= fixtureLast) {
-                if (tick.second != fixtureCorpseSprite) {
-                    throw std::runtime_error(
-                        "fixture corpse window is not a single sprite");
-                }
+                rejectIf(tick.second != fixtureCorpseSprite, "fixture corpse window is not a single sprite");
                 ++heldRows;
             } else if (tick.first == fixtureFirst - 1 &&
                        tick.second == fixtureCorpseSprite) {
@@ -16758,15 +15932,12 @@ public:
                     "fixture corpse sprite already present before the kill");
             }
         }
-        if (heldRows != fixtureCorpseTicks ||
-            fixtureLast - fixtureFirst + 1 != fixtureCorpseTicks) {
-            throw std::runtime_error("fixture corpse tick count inconsistent");
-        }
-        if (fixtureCorpseSprite != kMonsterCorpseSpriteRight ||
-            fixtureCorpseTicks != kMonsterDeathVisibleTicks) {
-            throw std::runtime_error(
-                "port corpse constants disagree with the fixture");
-        }
+        rejectIf(heldRows != fixtureCorpseTicks ||
+                 fixtureLast - fixtureFirst + 1 != fixtureCorpseTicks,
+                 "fixture corpse tick count inconsistent");
+        rejectIf(fixtureCorpseSprite != kMonsterCorpseSpriteRight ||
+                 fixtureCorpseTicks != kMonsterDeathVisibleTicks,
+                 "port corpse constants disagree with the fixture");
 
         load();
         initSdl();
@@ -16816,19 +15987,16 @@ public:
             monster.animFrame = static_cast<uint8_t>(c.animFrame);
             monster.animCursor = static_cast<uint8_t>(c.animFrame);
             monsters_.push_back(monster);
-            if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != c.animFrame) {
-                throw std::runtime_error(
-                    "impact sprite pre-impact frame mismatch");
-            }
+            rejectIf(gameRenderer_.monsterSpriteIndex(monsters_.front()) != c.animFrame,
+                     "impact sprite pre-impact frame mismatch");
 
             FrameControls idle;
             // A sprite-selection unit probe, not a bomb-timing simulation.
             // Continuous original flame fixtures cover the actual fatal path.
             ++logicTick_;
             damageMonster(monsters_.front(), 1, true);
-            if (monsters_.size() != 1 || monsters_.front().behavior != 2) {
-                throw std::runtime_error("impact sprite unit stimulus did not kill");
-            }
+            rejectIf(monsters_.size() != 1 || monsters_.front().behavior != 2,
+                     "impact sprite unit stimulus did not kill");
             const int corpse = gameRenderer_.monsterSpriteIndex(monsters_.front());
             if (corpse != c.expectedSprite) {
                 throw std::runtime_error(
@@ -16841,10 +16009,8 @@ public:
             const int expectedTicks = kMonsterDeathVisibleTicks + static_cast<int>(logicTick_ & 1u);
             int ticks = 1;
             while (!monsters_.empty() && monsters_.front().behavior == 2) {
-                if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != c.expectedSprite) {
-                    throw std::runtime_error(
-                        "corpse sprite changed during playback");
-                }
+                rejectIf(gameRenderer_.monsterSpriteIndex(monsters_.front()) != c.expectedSprite,
+                         "corpse sprite changed during playback");
                 updateWithControls(idle, 1.0f / 60.0f);
                 if (monsters_.empty()) break;
                 ++ticks;
@@ -16896,10 +16062,9 @@ public:
         pushKeyDown(SDLK_N);
         processEvents(running);
         updateWithControls({}, 0);
-        if (bombs_.empty() || bombs_.back().type != BombType::Super ||
-            bombInventory_.counts[3] != superBefore - 1) {
-            throw std::runtime_error("live monster bomb fixture did not place a super bomb");
-        }
+        rejectIf(bombs_.empty() || bombs_.back().type != BombType::Super ||
+                 bombInventory_.counts[3] != superBefore - 1,
+                 "live monster bomb fixture did not place a super bomb");
 
         Bomb placed = bombs_.back();
         bombs_.back().timer = 1;
@@ -16930,10 +16095,8 @@ public:
         // Ten particle draws and two shake draws precede the isolated reward.
         randomSeed_ = 0xa102224fu;
         uint32_t scoreBefore = score_;
-        if (gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44) {
-            throw std::runtime_error(
-                "live monster bomb pre-impact sprite mismatch");
-        }
+        rejectIf(gameRenderer_.monsterSpriteIndex(monsters_.front()) != 44,
+                 "live monster bomb pre-impact sprite mismatch");
         FrameInspection armedFrame = inspectRenderedFrame("monster-bomb-kill-live-armed");
         FrameControls idle;
         int flameUpdates = 0;
@@ -16969,9 +16132,7 @@ public:
             throw std::runtime_error(oss.str());
         }
         FrameInspection deathFrame = inspectRenderedFrame("monster-bomb-kill-live-death");
-        if (deathFrame.hash == armedFrame.hash) {
-            throw std::runtime_error("live monster bomb death frame did not change");
-        }
+        rejectIf(deathFrame.hash == armedFrame.hash, "live monster bomb death frame did not change");
 
         FrameInspection midpointFrame;
         for (int frame = 1; frame < corpseTicks; ++frame) {
@@ -16979,15 +16140,13 @@ public:
             const bool waiting = fallenCollector && logicTick_ >= 42;
             if (playerDead_ != waiting || pendingLifeLoss_ != waiting || lives_ != initialLives)
                 throw std::runtime_error("live reward collector state differs at tick " + std::to_string(logicTick_));
-            if (monsters_.size() != 1 ||
-                monsters_.front().stateTimer !=
-                    corpseTicks - frame ||
-                gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
-                    corpseSprite ||
-                !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u) {
-                throw std::runtime_error(
-                    "live monster bomb corpse playback mismatch");
-            }
+            rejectIf(monsters_.size() != 1 ||
+                     monsters_.front().stateTimer !=
+                         corpseTicks - frame ||
+                     gameRenderer_.monsterSpriteIndex(monsters_.front()) !=
+                         corpseSprite ||
+                     !bonusDrops_.empty() || randomSeed_ != 0x90e25b93u,
+                     "live monster bomb corpse playback mismatch");
             if (frame == 1) inspectRenderedFrame("monster-bomb-kill-live-corpse-first");
             if (monsters_.front().stateTimer ==
                 corpseTicks / 2) {
@@ -16995,26 +16154,20 @@ public:
                     "monster-bomb-kill-live-corpse-midpoint");
             }
         }
-        if (monsters_.front().stateTimer != 1 || midpointFrame.hash == 0) {
-            throw std::runtime_error("live monster bomb corpse timing mismatch");
-        }
+        rejectIf(monsters_.front().stateTimer != 1 || midpointFrame.hash == 0,
+                 "live monster bomb corpse timing mismatch");
         FrameInspection lastCorpseFrame =
             inspectRenderedFrame("monster-bomb-kill-live-corpse-last");
 
         updateWithControls(idle, 1.0f / 60.0f);
-        if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
-            randomSeed_ != 0x0a08326du || score_ != scoreBefore) {
-            throw std::runtime_error(
-                "live monster bomb delayed reward mismatch");
-        }
+        rejectIf(!monsters_.empty() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 bonusSpriteIndex(bonusDrops_.front().type) != 61 ||
+                 randomSeed_ != 0x0a08326du || score_ != scoreBefore,
+                 "live monster bomb delayed reward mismatch");
         FrameInspection rewardFrame =
             inspectRenderedFrame("monster-bomb-kill-live-reward-visible");
-        if (rewardFrame.hash == lastCorpseFrame.hash) {
-            throw std::runtime_error(
-                "live monster bomb reward frame did not change");
-        }
+        rejectIf(rewardFrame.hash == lastCorpseFrame.hash, "live monster bomb reward frame did not change");
 
         const bool sheltered = player_.x == shelterCol * kTileSize && player_.y == shelterRow * kTileSize;
         if (logicTick_ != 63 || playerDead_ != fallenCollector || pendingLifeLoss_ != fallenCollector ||
@@ -17051,19 +16204,14 @@ public:
                       << " marker=11 granted=0 score_delta=0 original_runtime_claim=0 visual_claim=0\n";
             return;
         }
-        if (score_ - scoreBefore != 2000 ||
-            sound_.latch().active ||
-            sound_.lastPumped().offset != kBonusPickupSoundCursor ||
-            sound_.lastPumped().selector != kBonusPickupSoundPriority) {
-            throw std::runtime_error(
-                "live monster bomb reward collection mismatch");
-        }
+        rejectIf(score_ - scoreBefore != 2000 ||
+                 sound_.latch().active ||
+                 sound_.lastPumped().offset != kBonusPickupSoundCursor ||
+                 sound_.lastPumped().selector != kBonusPickupSoundPriority,
+                 "live monster bomb reward collection mismatch");
         FrameInspection collectFrame =
             inspectRenderedFrame("monster-bomb-kill-live-reward-collected");
-        if (collectFrame.hash == rewardFrame.hash) {
-            throw std::runtime_error(
-                "live monster bomb collection frame did not change");
-        }
+        rejectIf(collectFrame.hash == rewardFrame.hash, "live monster bomb collection frame did not change");
 
         std::cout << "monster_bomb_kill_live=ok"
                   << " bomb_type=4 initial_hp=4 seeded_monster=1"
@@ -17168,9 +16316,7 @@ public:
             throw std::runtime_error(oss.str());
         }
         FrameInspection deathFrame = inspectRenderedFrame("player-damage-live-death");
-        if (deathFrame.hash == startFrame.hash) {
-            throw std::runtime_error("live player death frame did not change");
-        }
+        rejectIf(deathFrame.hash == startFrame.hash, "live player death frame did not change");
 
         std::cout << "player_damage_death_live=ok"
                   << " first_energy=" << firstEnergy
@@ -17232,12 +16378,11 @@ public:
         }
 
         drainPlayerDamageCounters();
-        if (playerContacts_.hits[0] != 0 || playerContacts_.hits[1] != 0 ||
-            energy_ != 98 || energy2_ != 99 || playerDead_ || player2Dead_ ||
-            !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("monster contact drain cadence changed");
-        }
+        rejectIf(playerContacts_.hits[0] != 0 || playerContacts_.hits[1] != 0 ||
+                 energy_ != 98 || energy2_ != 99 || playerDead_ || player2Dead_ ||
+                 !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDamageSoundPriority,
+                 "monster contact drain cadence changed");
 
         // Rank 5 box-edge pins: the original contact is |dx| < 10 && |dy| < 10
         // measured centre-to-centre (1000:63C6/63D6), NOT the old 12x16-vs-
@@ -17275,24 +16420,20 @@ public:
         playerContacts_.hits.fill(0);
         monsters_.clear();
         pumpSoundLatch();
-        if (sound_.latch().active || sound_.lastPumped().offset != kPlayerDamageSoundCursor ||
-            sound_.lastPumped().selector != kPlayerDamageSoundPriority) {
-            throw std::runtime_error("monster contact hurt cue did not pump");
-        }
+        rejectIf(sound_.latch().active || sound_.lastPumped().offset != kPlayerDamageSoundCursor ||
+                 sound_.lastPumped().selector != kPlayerDamageSoundPriority,
+                 "monster contact hurt cue did not pump");
         FrameInspection hurtFrame = inspectRenderedFrame("monster-contact-damage-hurt");
-        if (hurtFrame.hash == startFrame.hash) {
-            throw std::runtime_error("monster contact hurt frame did not change");
-        }
+        rejectIf(hurtFrame.hash == startFrame.hash, "monster contact hurt frame did not change");
 
         playerDead_ = true;
         energy_ = 100;
         playerContacts_.hits[0] = 3;
         clearSoundLatch();
         drainPlayerDamageCounters();
-        if (energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
-            !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor) {
-            throw std::runtime_error("state-2 contact damage did not preserve energy with hurt cue");
-        }
+        rejectIf(energy_ != 100 || !playerDead_ || playerContacts_.hits[0] != 0 ||
+                 !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDamageSoundCursor,
+                 "state-2 contact damage did not preserve energy with hurt cue");
 
         playerDead_ = false;
         energy_ = 1;
@@ -17301,12 +16442,11 @@ public:
         deathStateTimer_ = 0;
         clearSoundLatch();
         drainPlayerDamageCounters();
-        if (!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
-            deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
-            !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
-            sound_.latch().currentSelector != kPlayerDeathSoundPriority) {
-            throw std::runtime_error("fatal monster contact did not dispatch death");
-        }
+        rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
+                 deathStateTimer_ != kDeathStateTicks || playerContacts_.hits[0] != 0 ||
+                 !sound_.latch().active || sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
+                 sound_.latch().currentSelector != kPlayerDeathSoundPriority,
+                 "fatal monster contact did not dispatch death");
 
         std::cout << "monster_contact_damage_live=ok"
                   << " p1_pending=2 p2_pending=1"
@@ -17328,46 +16468,38 @@ public:
         playerCount_ = 1;
         constexpr int kObjectX = 17;
         constexpr int kObjectY = 22;
-        if (tileAt(kObjectX, kObjectY) != 0x60 || wordAt(kObjectX, kObjectY) != 1 ||
-            !isPassableObjectCell(kObjectX, kObjectY)) {
-            throw std::runtime_error("level 1 object fixture is not the expected passable cell");
-        }
+        rejectIf(tileAt(kObjectX, kObjectY) != 0x60 || wordAt(kObjectX, kObjectY) != 1 ||
+                 !isPassableObjectCell(kObjectX, kObjectY),
+                 "level 1 object fixture is not the expected passable cell");
         player_ = Player{};
         player_.x = static_cast<float>(kObjectX * kTileSize);
         player_.y = static_cast<float>(kObjectY * kTileSize - 15);
-        if (collides(player_.x, player_.y) ||
-            scanActorEdges(static_cast<int>(player_.x), static_cast<int>(player_.y)).bottom) {
-            throw std::runtime_error("object jump fixture starts blocked");
-        }
+        rejectIf(collides(player_.x, player_.y) ||
+                 scanActorEdges(static_cast<int>(player_.x), static_cast<int>(player_.y)).bottom,
+                 "object jump fixture starts blocked");
         FrameInspection startFrame = inspectRenderedFrame("object-jump-live-start");
 
         FrameControls jump;
         jump.p1Jump = true;
         float startY = player_.y;
         updateWithControls(jump, 1.0f / 60.0f);
-        if (player_.vy8 != 0x40 || player_.y < startY || player_.grounded) {
-            throw std::runtime_error("passable object incorrectly provided jump support");
-        }
+        rejectIf(player_.vy8 != 0x40 || player_.y < startY || player_.grounded,
+                 "passable object incorrectly provided jump support");
         bool reachedFloor = false;
         for (int i = 0; i < 16 && player_.vy8 >= 0; ++i) {
             reachedFloor = scanActorEdges(static_cast<int>(player_.x), static_cast<int>(player_.y)).bottom;
             updateWithControls(jump, 1.0f / 60.0f);
         }
-        if (!reachedFloor || player_.vy8 != kPlayerJumpVelocity8 || player_.grounded) {
-            throw std::runtime_error("held jump did not launch after naturally reaching solid floor");
-        }
+        rejectIf(!reachedFloor || player_.vy8 != kPlayerJumpVelocity8 || player_.grounded,
+                 "held jump did not launch after naturally reaching solid floor");
         int jumpVy = static_cast<int>(std::lround(player_.vy));
         FrameInspection jumpFrame = inspectRenderedFrame("object-jump-live-airborne");
-        if (jumpFrame.hash == startFrame.hash) {
-            throw std::runtime_error("object jump frame did not change");
-        }
+        rejectIf(jumpFrame.hash == startFrame.hash, "object jump frame did not change");
 
         resetLevel(0);
         ui_.setMenu(false);
         AutoplayRouteResult route = autoplayLevel1BombRoute();
-        if (route.bombTileX != 24 || route.bombTileY != 21) {
-            throw std::runtime_error("object collision blocked level 1 bomb route");
-        }
+        rejectIf(route.bombTileX != 24 || route.bombTileY != 21, "object collision blocked level 1 bomb route");
 
         std::cout << "object_collision_jump_live=ok"
                   << " object_cell=" << kObjectX << ',' << kObjectY
@@ -17448,22 +16580,16 @@ public:
         ui_.setMenu(false);
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("level outro debug could not complete level 1");
-        }
+        rejectIf(!isComplete(), "level outro debug could not complete level 1");
         const uint32_t before = score_;
         prepareHudObjectives();
         inspectRenderedFrame("level-outro-before");
         updateLevelCompletion();
-        if (!levelFlow_.outro().active) {
-            throw std::runtime_error("level outro did not activate on completion");
-        }
+        rejectIf(!levelFlow_.outro().active, "level outro did not activate on completion");
         const int expectedBomb = bombInventory_.counts[1] * 100 +
                                  bombInventory_.counts[2] * 500 +
                                  bombInventory_.counts[3] * 2000;
-        if (levelFlow_.outro().bombBonus[0] != expectedBomb) {
-            throw std::runtime_error("level outro bomb bonus mismatch");
-        }
+        rejectIf(levelFlow_.outro().bombBonus[0] != expectedBomb, "level outro bomb bonus mismatch");
         if (!outDir.empty()) std::filesystem::create_directories(outDir);
         const std::vector<OutroSegment> segs = levelOutroSchedule();
         const uint32_t total = segs.back().end;
@@ -17482,20 +16608,14 @@ public:
         renderAt(400, "010_pause");
         renderAt(500 + 9 * kLevelIntroCharacterDelayMs, "020_line1_typing");
         renderAt(total, "030_full");
-        if (!levelFlow_.outro().awaitKey) {
-            throw std::runtime_error("level outro did not reach key wait");
-        }
+        rejectIf(!levelFlow_.outro().awaitKey, "level outro did not reach key wait");
         const uint32_t awarded = score_ - before;
         const int destBonus = levelFlow_.outro().destBonus;
         const uint32_t expected = static_cast<uint32_t>(destBonus + expectedBomb);
-        if (awarded != expected) {
-            throw std::runtime_error("level outro award mismatch");
-        }
+        rejectIf(awarded != expected, "level outro award mismatch");
         bool running = true;
         onKey(SDLK_SPACE, running);
-        if (levelFlow_.outro().active || levelIndex_ != 1) {
-            throw std::runtime_error("level outro key did not advance the level");
-        }
+        rejectIf(levelFlow_.outro().active || levelIndex_ != 1, "level outro key did not advance the level");
         std::cout << "level_outro=ok lines=4 delay_ms="
                   << kLevelIntroCharacterDelayMs
                   << " dest_bonus=" << destBonus
@@ -17832,37 +16952,31 @@ public:
                         "unknown behavior4 tick key: " + key);
                 }
             }
-            if (seen.size() != 22) {
-                throw std::runtime_error("missing behavior4 tick field");
-            }
+            rejectIf(seen.size() != 22, "missing behavior4 tick field");
             ticks.push_back(std::move(tick));
             return true;
         });
-        if (req("behavior4_lockstep_original") != "level3" ||
-            req("schema") != "lezac_original_behavior4_lockstep_v1" ||
-            req("runtime_ds") != "0c8f" || req("temp_copy") != "1" ||
-            req("visual_claim") != "0" || req("target_kind") != "2" ||
-            req("target_behavior") != "4" ||
-            req("target_source_spawner") != "2" ||
-            req("player_position_exogenous") != "seeded_near_only") {
-            throw std::runtime_error("behavior4 lockstep fixture header mismatch");
-        }
+        rejectIf(req("behavior4_lockstep_original") != "level3" ||
+                 req("schema") != "lezac_original_behavior4_lockstep_v1" ||
+                 req("runtime_ds") != "0c8f" || req("temp_copy") != "1" ||
+                 req("visual_claim") != "0" || req("target_kind") != "2" ||
+                 req("target_behavior") != "4" ||
+                 req("target_source_spawner") != "2" ||
+                 req("player_position_exogenous") != "seeded_near_only",
+                 "behavior4 lockstep fixture header mismatch");
         const size_t expectedTicks = static_cast<size_t>(
             std::stoi(req("tick_count")));
         const int expectedNatural = std::stoi(req("natural_tick_count"));
         const int expectedSeeded = std::stoi(req("seeded_tick_count"));
-        if (ticks.size() != expectedTicks || ticks.size() < 2 ||
-            expectedNatural + expectedSeeded != static_cast<int>(ticks.size())) {
-            throw std::runtime_error("behavior4 lockstep tick count mismatch");
-        }
+        rejectIf(ticks.size() != expectedTicks || ticks.size() < 2 ||
+                 expectedNatural + expectedSeeded != static_cast<int>(ticks.size()),
+                 "behavior4 lockstep tick count mismatch");
         int nearDx = 0;
         int nearDy = 0;
         {
             const std::string offset = req("near_offset");
             const size_t comma = offset.find(',');
-            if (comma == std::string::npos) {
-                throw std::runtime_error("behavior4 near offset is malformed");
-            }
+            rejectIf(comma == std::string::npos, "behavior4 near offset is malformed");
             nearDx = std::stoi(offset.substr(0, comma));
             nearDy = std::stoi(offset.substr(comma + 1));
         }
@@ -17877,14 +16991,13 @@ public:
         const uint32_t savedRandomSeed = randomSeed_;
         for (size_t i = 0; i < ticks.size(); ++i) {
             const Behavior4Tick& tick = ticks[i];
-            if (tick.slot != std::stoi(req("target_slot")) || tick.kind != 2 ||
-                tick.behavior != 4 || tick.source != 2 || tick.raw.size() != 76 ||
-                tick.ai0 <= 0 || tick.frame < 0 || tick.frame > 65535 ||
-                tick.x < -32768 || tick.x > 32767 ||
-                tick.y < -32768 || tick.y > 32767 ||
-                tick.fx < 0 || tick.fx > 255 || tick.fy < 0 || tick.fy > 255) {
-                throw std::runtime_error("behavior4 lockstep actor row mismatch");
-            }
+            rejectIf(tick.slot != std::stoi(req("target_slot")) || tick.kind != 2 ||
+                     tick.behavior != 4 || tick.source != 2 || tick.raw.size() != 76 ||
+                     tick.ai0 <= 0 || tick.frame < 0 || tick.frame > 65535 ||
+                     tick.x < -32768 || tick.x > 32767 ||
+                     tick.y < -32768 || tick.y > 32767 ||
+                     tick.fx < 0 || tick.fx > 255 || tick.fy < 0 || tick.fy > 255,
+                     "behavior4 lockstep actor row mismatch");
             std::vector<uint8_t> raw;
             for (size_t offset = 0; offset < tick.raw.size(); offset += 2) {
                 const std::string byte = tick.raw.substr(offset, 2);
@@ -17893,28 +17006,24 @@ public:
                     })) throw std::runtime_error("invalid behavior4 raw byte");
                 raw.push_back(static_cast<uint8_t>(std::stoul(byte, nullptr, 16)));
             }
-            if (raw[0] != tick.kind || raw[1] != tick.visual ||
-                raw[0x15] != tick.behavior || raw[0x14] != tick.hotspotY ||
-                raw[0x24] != tick.hp || raw[0x25] != tick.source ||
-                static_cast<int16_t>(le16(raw, 6)) != tick.vx ||
-                static_cast<int16_t>(le16(raw, 8)) != tick.vy ||
-                le16(raw, 10) != tick.fx || le16(raw, 12) != tick.fy ||
-                le16(raw, 14) != tick.ai0 || le16(raw, 16) != tick.ai1 ||
-                le16(raw, 18) != tick.ai2) {
-                throw std::runtime_error("behavior4 decoded fields disagree with raw actor");
-            }
-            if ((tick.seeded != 0 && tick.seeded != 1) ||
-                tick.phase != (tick.seeded ? "seeded_near" : "natural_far") ||
-                tick.seeded != (i >= static_cast<size_t>(expectedNatural))) {
-                throw std::runtime_error("behavior4 phase sequence mismatch");
-            }
+            rejectIf(raw[0] != tick.kind || raw[1] != tick.visual ||
+                     raw[0x15] != tick.behavior || raw[0x14] != tick.hotspotY ||
+                     raw[0x24] != tick.hp || raw[0x25] != tick.source ||
+                     static_cast<int16_t>(le16(raw, 6)) != tick.vx ||
+                     static_cast<int16_t>(le16(raw, 8)) != tick.vy ||
+                     le16(raw, 10) != tick.fx || le16(raw, 12) != tick.fy ||
+                     le16(raw, 14) != tick.ai0 || le16(raw, 16) != tick.ai1 ||
+                     le16(raw, 18) != tick.ai2,
+                     "behavior4 decoded fields disagree with raw actor");
+            rejectIf((tick.seeded != 0 && tick.seeded != 1) ||
+                     tick.phase != (tick.seeded ? "seeded_near" : "natural_far") ||
+                     tick.seeded != (i >= static_cast<size_t>(expectedNatural)),
+                     "behavior4 phase sequence mismatch");
             if (tick.seeded) ++seededRows;
             else ++naturalRows;
             if (i == 0) continue;
             const Behavior4Tick& prev = ticks[i - 1];
-            if (tick.frame != prev.frame + 1) {
-                throw std::runtime_error("behavior4 lockstep frames are not consecutive");
-            }
+            rejectIf(tick.frame != prev.frame + 1, "behavior4 lockstep frames are not consecutive");
             const int integratedX = prev.x * 256 + prev.fx + tick.vx;
             const int integratedY = prev.y * 256 + prev.fy + tick.vy;
             if ((integratedX >> 8) != tick.x || (integratedX & 0xff) != tick.fx ||
@@ -17961,14 +17070,12 @@ public:
             }
         }
         randomSeed_ = savedRandomSeed;
-        if (naturalRows != expectedNatural || seededRows != expectedSeeded ||
-            farRetargets == 0 || homingRetargets == 0) {
-            throw std::runtime_error("behavior4 lockstep lacks a motion class");
-        }
-        if (ticks.front().frame != std::stoi(req("first_frame")) ||
-            ticks.back().frame != std::stoi(req("last_frame"))) {
-            throw std::runtime_error("behavior4 frame endpoints mismatch");
-        }
+        rejectIf(naturalRows != expectedNatural || seededRows != expectedSeeded ||
+                 farRetargets == 0 || homingRetargets == 0,
+                 "behavior4 lockstep lacks a motion class");
+        rejectIf(ticks.front().frame != std::stoi(req("first_frame")) ||
+                 ticks.back().frame != std::stoi(req("last_frame")),
+                 "behavior4 frame endpoints mismatch");
 
         // Drive the production scan -> behavior-4 update -> common response ->
         // 8.8 integration path one original transition at a time. Natural
@@ -18016,9 +17123,7 @@ public:
             randomSeed_ = prev.seed;
             playerContacts_.hits[0] = 0;
             updateMonsters(0.0f);
-            if (monsters_.size() != 1) {
-                throw std::runtime_error("behavior4 live replay lost actor");
-            }
+            rejectIf(monsters_.size() != 1, "behavior4 live replay lost actor");
             const ActiveMonster& replay = monsters_.front();
             // Other actors can consume the shared RNG between off-gate rows.
             // These captures isolate every target gate, so those transitions
@@ -18166,17 +17271,15 @@ public:
             }
             return false;
         });
-        if (req("boss_lockstep_original") != "level7" || req("runtime_ds") != "0c8f" ||
-            req("visual_claim") != "0" || req("head_behavior") != "6" ||
-            req("gravity_clamp") != "none" ||
-            req("gravity_gate") != "bottom_flag_clear" ||
-            req("motion_link_slot0_is_scalars") != "1") {
-            throw std::runtime_error("boss lockstep fixture header mismatch");
-        }
-        if (ticks.size() != static_cast<size_t>(std::stoi(req("tick_count"))) ||
-            ticks.size() < 2) {
-            throw std::runtime_error("boss lockstep tick count mismatch");
-        }
+        rejectIf(req("boss_lockstep_original") != "level7" || req("runtime_ds") != "0c8f" ||
+                 req("visual_claim") != "0" || req("head_behavior") != "6" ||
+                 req("gravity_clamp") != "none" ||
+                 req("gravity_gate") != "bottom_flag_clear" ||
+                 req("motion_link_slot0_is_scalars") != "1",
+                 "boss lockstep fixture header mismatch");
+        rejectIf(ticks.size() != static_cast<size_t>(std::stoi(req("tick_count"))) ||
+                 ticks.size() < 2,
+                 "boss lockstep tick count mismatch");
 
         // 1. 8.8 integration: position and fraction both replay exactly.
         const int gravityStep = std::stoi(req("gravity_step"));
@@ -18184,22 +17287,17 @@ public:
         for (size_t i = 1; i < ticks.size(); ++i) {
             const BossTick& prev = ticks[i - 1];
             const BossTick& now = ticks[i];
-            if (now.frame != prev.frame + 1) {
-                throw std::runtime_error("boss lockstep frames are not consecutive");
-            }
+            rejectIf(now.frame != prev.frame + 1, "boss lockstep frames are not consecutive");
             int px = prev.x * 256 + prev.fx + now.vx;
             int py = prev.y * 256 + prev.fy + now.vy;
-            if ((px >> 8) != now.x || (px & 0xff) != now.fx ||
-                (py >> 8) != now.y || (py & 0xff) != now.fy) {
-                throw std::runtime_error("boss lockstep 8.8 integration mismatch");
-            }
+            rejectIf((px >> 8) != now.x || (px & 0xff) != now.fx ||
+                     (py >> 8) != now.y || (py & 0xff) != now.fy,
+                     "boss lockstep 8.8 integration mismatch");
             maxAbsVy = std::max(maxAbsVy, std::abs(now.vy));
         }
         // The port used to clamp vy to 0x07ff; the original demonstrably runs
         // past it, so assert the evidence still shows that.
-        if (maxAbsVy <= 0x07ff) {
-            throw std::runtime_error("boss lockstep evidence no longer exceeds the old clamp");
-        }
+        rejectIf(maxAbsVy <= 0x07ff, "boss lockstep evidence no longer exceeds the old clamp");
 
         // 2. Velocity rules. Every transition is gravity, reflection, an RNG
         // assignment, or a hold while the head rests on the bottom flag.
@@ -18215,9 +17313,7 @@ public:
                 continue;
             }
             if (now.vy == prev.vy + gravityStep) {
-                if (now.bottom != 0) {
-                    throw std::runtime_error("boss lockstep gravity applied with bottom flag set");
-                }
+                rejectIf(now.bottom != 0, "boss lockstep gravity applied with bottom flag set");
                 ++gravityTicks;
             } else if (now.vy == -(prev.vy / 2)) {
                 ++reflectTicks;
@@ -18227,9 +17323,8 @@ public:
                 throw std::runtime_error("boss lockstep unexplained vertical velocity change");
             }
         }
-        if (gravityTicks == 0 || reflectTicks == 0 || holdTicks == 0 || rngTicks == 0) {
-            throw std::runtime_error("boss lockstep evidence lacks a velocity class");
-        }
+        rejectIf(gravityTicks == 0 || reflectTicks == 0 || holdTicks == 0 || rngTicks == 0,
+                 "boss lockstep evidence lacks a velocity class");
 
         // 3. RNG firings replayed with the port's own generator.
         const int modulus = std::stoi(req("rng_gate_modulus"));
@@ -18244,67 +17339,49 @@ public:
             const BossTick& prev = ticks[i - 1];
             const BossTick& now = ticks[i];
             if (prev.seed == now.seed) continue;
-            if ((prev.frame % modulus) != 0) {
-                throw std::runtime_error("boss lockstep RNG fired off the 29-tick gate");
-            }
+            rejectIf((prev.frame % modulus) != 0, "boss lockstep RNG fired off the 29-tick gate");
             randomSeed_ = prev.seed;
             randomRangeValue(0, 100);
             const int speed = speedBase + static_cast<int>(randomRangeValue(0, speedRange));
             const int expectedVx = now.vx > 0 ? speed : -speed;
-            if (now.vx != expectedVx) {
-                throw std::runtime_error("boss lockstep horizontal RNG assignment mismatch");
-            }
+            rejectIf(now.vx != expectedVx, "boss lockstep horizontal RNG assignment mismatch");
             if (now.bottom != 0) {
                 const int jump =
                     -(jumpBase + static_cast<int>(randomRangeValue(0, jumpRange)));
-                if (now.vy != jump) {
-                    throw std::runtime_error("boss lockstep jump RNG assignment mismatch");
-                }
+                rejectIf(now.vy != jump, "boss lockstep jump RNG assignment mismatch");
                 ++jumpFirings;
             } else if (now.vy != prev.vy + gravityStep) {
                 throw std::runtime_error("boss lockstep grounded RNG tick skipped gravity");
             }
-            if (randomSeed_ != now.seed) {
-                throw std::runtime_error("boss lockstep RNG seed did not land on the captured value");
-            }
+            rejectIf(randomSeed_ != now.seed, "boss lockstep RNG seed did not land on the captured value");
             ++rngMatched;
         }
         randomSeed_ = savedSeed;
-        if (rngMatched == 0 || jumpFirings == 0) {
-            throw std::runtime_error("boss lockstep evidence lacks RNG firings");
-        }
+        rejectIf(rngMatched == 0 || jumpFirings == 0, "boss lockstep evidence lacks RNG firings");
 
         // 4. Replay the vertical component against the Pascal startup samples.
-        if (req("orbit_horizontal_term") != "none" ||
-            req("orbit_rounding") != "trunc_toward_zero" ||
-            req("orbit_anchor_lag_ticks") != "1") {
-            throw std::runtime_error("boss lockstep orbit header mismatch");
-        }
+        rejectIf(req("orbit_horizontal_term") != "none" ||
+                 req("orbit_rounding") != "trunc_toward_zero" ||
+                 req("orbit_anchor_lag_ticks") != "1",
+                 "boss lockstep orbit header mismatch");
         load();
         resetLevel(6);
-        if (!bossPresent_ || bossLinks_.empty()) {
-            throw std::runtime_error("boss lockstep could not spawn the port boss");
-        }
+        rejectIf(!bossPresent_ || bossLinks_.empty(), "boss lockstep could not spawn the port boss");
         int orbitPhasesMatched = 0;
         int orbitLinksChecked = 0;
         for (const auto& entry : orbits) {
             const OrbitLink& orbit = entry.second;
-            if (orbit.phaseDy.size() != 128 || orbit.radiusY == 0) {
-                throw std::runtime_error("boss lockstep orbit link is incomplete");
-            }
+            rejectIf(orbit.phaseDy.size() != 128 || orbit.radiusY == 0, "boss lockstep orbit link is incomplete");
             for (size_t phase = 0; phase < orbit.phaseDy.size(); ++phase) {
                 const int replay = lezac::core::scaledSine(static_cast<unsigned>(phase),
                                                            static_cast<uint8_t>(orbit.radiusY));
-                if (orbit.phaseDy[phase] - replay != orbit.phaseDy[0]) {
-                    throw std::runtime_error("boss lockstep orbit phase curve mismatch");
-                }
+                rejectIf(orbit.phaseDy[phase] - replay != orbit.phaseDy[0],
+                         "boss lockstep orbit phase curve mismatch");
                 ++orbitPhasesMatched;
             }
             ++orbitLinksChecked;
         }
-        if (orbitLinksChecked == 0) {
-            throw std::runtime_error("boss lockstep evidence lacks orbit links");
-        }
+        rejectIf(orbitLinksChecked == 0, "boss lockstep evidence lacks orbit links");
 
         // 5. Single-transition replay: drive the LIVE updateBossHead(),
         // and through it scanBossHeadEdges() -- plus the same 8.8 integration
@@ -18373,12 +17450,9 @@ public:
         player_.x = savedPlayerX;
         player_.y = savedPlayerY;
         randomSeed_ = savedSeed;
-        if (livePlayed != static_cast<int>(ticks.size()) - 1) {
-            throw std::runtime_error("boss lockstep live replay is incomplete");
-        }
-        if (liveEdgeChecked == 0 || liveEdgeAgreements != liveEdgeChecked) {
-            throw std::runtime_error("boss lockstep live edge scan disagrees with the original");
-        }
+        rejectIf(livePlayed != static_cast<int>(ticks.size()) - 1, "boss lockstep live replay is incomplete");
+        rejectIf(liveEdgeChecked == 0 || liveEdgeAgreements != liveEdgeChecked,
+                 "boss lockstep live edge scan disagrees with the original");
 
         // 6. Single-phase replay for orbit links: drive updateBossLinks() itself
         // at every one of the 128 phases and require its output to equal the
@@ -18394,24 +17468,20 @@ public:
                     break;
                 }
             }
-            if (!live) {
-                throw std::runtime_error("boss lockstep found no port orbit link for the captured one");
-            }
-            if (live->radiusX != 1 || live->offX != orbit.offX || live->radiusY != orbit.radiusY ||
-                live->gain != orbit.gain) {
-                throw std::runtime_error("boss lockstep orbit link parameters differ from the original");
-            }
+            rejectIf(!live, "boss lockstep found no port orbit link for the captured one");
+            rejectIf(live->radiusX != 1 || live->offX != orbit.offX || live->radiusY != orbit.radiusY ||
+                     live->gain != orbit.gain,
+                     "boss lockstep orbit link parameters differ from the original");
             for (size_t phase = 0; phase < orbit.phaseDy.size(); ++phase) {
                 head->x = ticks.front().x;
                 head->y = ticks.front().y;
                 live->phase = static_cast<uint8_t>(
                     (static_cast<int>(phase) - live->gain) & 0x7f);
                 updateBossLinks();
-                if (live->phase != static_cast<uint8_t>(phase) ||
-                    live->outX - head->x != orbit.offX ||
-                    live->outY - head->y != orbit.phaseDy[phase]) {
-                    throw std::runtime_error("boss lockstep live updateBossLinks diverged");
-                }
+                rejectIf(live->phase != static_cast<uint8_t>(phase) ||
+                         live->outX - head->x != orbit.offX ||
+                         live->outY - head->y != orbit.phaseDy[phase],
+                         "boss lockstep live updateBossLinks diverged");
                 ++liveOrbitPhases;
             }
         }
@@ -18549,12 +17619,11 @@ public:
             req("contact_half_extent_y_adjudicated") != "0") {
             throw std::runtime_error("actor contact fixture header mismatch");
         }
-        if (ticks.size() != static_cast<size_t>(std::stoi(req("tick_count"))) ||
-            ticks.size() < 2 ||
-            ticks.front().frame != std::stoi(req("first_frame")) ||
-            ticks.back().frame != std::stoi(req("last_frame"))) {
-            throw std::runtime_error("actor contact tick count mismatch");
-        }
+        rejectIf(ticks.size() != static_cast<size_t>(std::stoi(req("tick_count"))) ||
+                 ticks.size() < 2 ||
+                 ticks.front().frame != std::stoi(req("first_frame")) ||
+                 ticks.back().frame != std::stoi(req("last_frame")),
+                 "actor contact tick count mismatch");
         std::set<int> exogenousSeedFrames;
         {
             std::stringstream frames(req("exogenous_seed_frames"));
@@ -18568,9 +17637,8 @@ public:
 
         load();
         resetLevel(0);
-        if (level_.monsterSpawners.size() != 1 || spawnerStates_.size() != 1) {
-            throw std::runtime_error("actor contact expects the single level-1 spawner");
-        }
+        rejectIf(level_.monsterSpawners.size() != 1 || spawnerStates_.size() != 1,
+                 "actor contact expects the single level-1 spawner");
         const MonsterSpawner& spawner = level_.monsterSpawners[0];
         if (spawner.monsterKind != std::stoi(req("spawner_kind")) ||
             static_cast<int>(spawner.spawnArg) != std::stoi(req("spawner_behavior")) ||
@@ -18640,9 +17708,7 @@ public:
                 const ActiveMonster& m = monsters_[k];
                 // The visual-table slots (2, 3) are stable and ordered by
                 // spawn, exactly like monsters_.
-                if (s.slot != static_cast<int>(k) + 2) {
-                    throw std::runtime_error("actor contact fixture slot order broke");
-                }
+                rejectIf(s.slot != static_cast<int>(k) + 2, "actor contact fixture slot order broke");
                 const int visualY = m.y + static_cast<int>(m.hotspotY);
                 if (m.x != s.x || visualY != s.visualY ||
                     static_cast<int>(m.animFrame) != s.frame) {
@@ -18667,12 +17733,8 @@ public:
             runTick(false);
         }
         compareRow(ticks.front());
-        if (randomSeed_ != ticks.front().seed) {
-            throw std::runtime_error("actor contact warm-up consumed RNG");
-        }
-        if (energy_ != ticks.front().energy) {
-            throw std::runtime_error("actor contact warm-up changed energy");
-        }
+        rejectIf(randomSeed_ != ticks.front().seed, "actor contact warm-up consumed RNG");
+        rejectIf(energy_ != ticks.front().energy, "actor contact warm-up changed energy");
 
         int seedChecked = 0;
         int seedWritten = 0;
@@ -18691,9 +17753,7 @@ public:
         for (size_t i = 0; i + 1 < ticks.size(); ++i) {
             const ContactTick& cur = ticks[i];
             const ContactTick& next = ticks[i + 1];
-            if (next.frame != cur.frame + 1) {
-                throw std::runtime_error("actor contact frames are not consecutive");
-            }
+            rejectIf(next.frame != cur.frame + 1, "actor contact frames are not consecutive");
             // Exogenous human input for this tick.
             player_.x = static_cast<float>(cur.px);
             player_.y = static_cast<float>(cur.py);
@@ -18769,10 +17829,9 @@ public:
                     // entity update advances immediately).
                     ++spawnEnterHigh;
                 }
-                if (prevAnimFrame[k] < 0 &&
-                    static_cast<int>(m.hotspotY) != std::stoi(req("actor_hotspot_y"))) {
-                    throw std::runtime_error("actor contact live hotspot is not 6");
-                }
+                rejectIf(prevAnimFrame[k] < 0 &&
+                         static_cast<int>(m.hotspotY) != std::stoi(req("actor_hotspot_y")),
+                         "actor contact live hotspot is not 6");
                 prevAnimFrame[k] = static_cast<int>(m.animFrame);
                 if (prevX[k] >= 0 && m.x != prevX[k]) {
                     const int dir = m.x > prevX[k] ? 1 : -1;
@@ -18784,43 +17843,30 @@ public:
             }
         }
 
-        if (spawnFrames.size() != 2 || spawnFrames[0] != expectedFirstSpawn ||
-            spawnFrames[1] != expectedSecondSpawn) {
-            throw std::runtime_error("actor contact spawn frames diverged");
-        }
-        if (sampleChecks != std::stoi(req("walker_samples"))) {
-            throw std::runtime_error("actor contact walker sample count mismatch");
-        }
-        if (cdChecks != static_cast<int>(ticks.size())) {
-            throw std::runtime_error("actor contact countdown check count mismatch");
-        }
-        if (holeRows != 29 || energyScored != std::stoi(req("scored_transitions")) ||
-            contactTicks != std::stoi(req("contact_ticks"))) {
-            throw std::runtime_error("actor contact energy scoring mismatch");
-        }
+        rejectIf(spawnFrames.size() != 2 || spawnFrames[0] != expectedFirstSpawn ||
+                 spawnFrames[1] != expectedSecondSpawn,
+                 "actor contact spawn frames diverged");
+        rejectIf(sampleChecks != std::stoi(req("walker_samples")), "actor contact walker sample count mismatch");
+        rejectIf(cdChecks != static_cast<int>(ticks.size()), "actor contact countdown check count mismatch");
+        rejectIf(holeRows != 29 || energyScored != std::stoi(req("scored_transitions")) ||
+                 contactTicks != std::stoi(req("contact_ticks")),
+                 "actor contact energy scoring mismatch");
         const int totalAnimChanges = animChanges[0] + animChanges[1];
         const int totalAnimChangesMod4 = animChangesMod4[0] + animChangesMod4[1];
         const int totalFlips = flips[0] + flips[1];
         const int totalFlipsHigh = flipsHigh[0] + flipsHigh[1];
-        if (totalAnimChanges != std::stoi(req("anim_changes")) ||
-            totalAnimChangesMod4 != totalAnimChanges) {
-            throw std::runtime_error("actor contact animation cadence diverged");
-        }
-        if (totalFlips != 9 || totalFlipsHigh != 9 || spawnEnterHigh != 2) {
-            throw std::runtime_error("actor contact facing-flip latch diverged");
-        }
-        if (airborne != 14 || airborneZeroDx != 14 ||
-            fallTicks[0] != 7 || fallTicks[1] != 7) {
-            throw std::runtime_error("actor contact spawn-fall profile diverged");
-        }
+        rejectIf(totalAnimChanges != std::stoi(req("anim_changes")) ||
+                 totalAnimChangesMod4 != totalAnimChanges,
+                 "actor contact animation cadence diverged");
+        rejectIf(totalFlips != 9 || totalFlipsHigh != 9 || spawnEnterHigh != 2,
+                 "actor contact facing-flip latch diverged");
+        rejectIf(airborne != 14 || airborneZeroDx != 14 ||
+                 fallTicks[0] != 7 || fallTicks[1] != 7,
+                 "actor contact spawn-fall profile diverged");
         const int totalRightTurns = rightTurns[0] + rightTurns[1];
         const int totalLeftTurns = leftTurns[0] + leftTurns[1];
-        if (totalRightTurns != 4 || totalLeftTurns != 3) {
-            throw std::runtime_error("actor contact turn counts diverged");
-        }
-        if (walkerHotspot != 6) {
-            throw std::runtime_error("actor contact live hotspot is not 6");
-        }
+        rejectIf(totalRightTurns != 4 || totalLeftTurns != 3, "actor contact turn counts diverged");
+        rejectIf(walkerHotspot != 6, "actor contact live hotspot is not 6");
 
         std::cout << "actor_contact_evidence=ok"
                   << " ticks=" << ticks.size()
@@ -19008,10 +18054,7 @@ public:
                         tick.rng = parseHex32(value, key);
                     } else if (key == "score") {
                         int parsed = parseOptionalInt(value, key);
-                        if (parsed < 0) {
-                            throw std::runtime_error(
-                                "negative monster sprite consumption score");
-                        }
+                        rejectIf(parsed < 0, "negative monster sprite consumption score");
                         tick.score = static_cast<uint32_t>(parsed);
                     } else if (key == "actor_count") {
                         tick.actorCount = parseOptionalInt(value, key);
@@ -19050,10 +18093,7 @@ public:
                             field);
                     }
                 }
-                if (seen.size() != kTickFields.size()) {
-                    throw std::runtime_error(
-                        "monster sprite consumption tick field count mismatch");
-                }
+                rejectIf(seen.size() != kTickFields.size(), "monster sprite consumption tick field count mismatch");
                 ticks.push_back(std::move(tick));
                 continue;
             }
@@ -19099,12 +18139,10 @@ public:
                             field);
                     }
                 }
-                if (seen.size() != kCheckpointFields.size() ||
-                    checkpoint.screenshot == "-" ||
-                    !isHex(checkpoint.sha256, 64)) {
-                    throw std::runtime_error(
-                        "monster sprite consumption checkpoint field mismatch");
-                }
+                rejectIf(seen.size() != kCheckpointFields.size() ||
+                         checkpoint.screenshot == "-" ||
+                         !isHex(checkpoint.sha256, 64),
+                         "monster sprite consumption checkpoint field mismatch");
                 checkpoints.push_back(std::move(checkpoint));
                 continue;
             }
@@ -19161,10 +18199,7 @@ public:
                     "unknown monster sprite consumption metadata key " + key);
             }
         }
-        if (kv.size() != kMetadataFields.size()) {
-            throw std::runtime_error(
-                "monster sprite consumption metadata field count mismatch");
-        }
+        rejectIf(kv.size() != kMetadataFields.size(), "monster sprite consumption metadata field count mismatch");
 
         static constexpr const char* kDescriptorSha256 =
             "d3f9c69251872acfcbbb253fc783c07a63749a0dc563e667bbf041a96a91d603";
@@ -19263,32 +18298,26 @@ public:
                  {"checkpoint_00366_collection.png",
                   "579c09940cd5c27d14c24051a74fe1f315b35e834b36ce78d70de939d19f002f"}},
             }};
-        if (checkpoints.size() != kCheckpointNames.size()) {
-            throw std::runtime_error(
-                "monster sprite consumption checkpoint count mismatch");
-        }
+        rejectIf(checkpoints.size() != kCheckpointNames.size(),
+                 "monster sprite consumption checkpoint count mismatch");
         std::map<std::string, ConsumptionCheckpoint> checkpointsByName;
         for (const ConsumptionCheckpoint& checkpoint : checkpoints) {
             auto expectedArtifact =
                 kExpectedCheckpointArtifacts.find(checkpoint.name);
-            if (std::find(kCheckpointNames.begin(), kCheckpointNames.end(),
-                          checkpoint.name) == kCheckpointNames.end() ||
-                expectedArtifact == kExpectedCheckpointArtifacts.end() ||
-                checkpoint.screenshot != expectedArtifact->second.first ||
-                checkpoint.sha256 != expectedArtifact->second.second ||
-                !checkpointsByName.emplace(checkpoint.name, checkpoint).second) {
-                throw std::runtime_error(
-                    "monster sprite consumption checkpoint artifact mismatch");
-            }
+            rejectIf(std::find(kCheckpointNames.begin(), kCheckpointNames.end(),
+                               checkpoint.name) == kCheckpointNames.end() ||
+                     expectedArtifact == kExpectedCheckpointArtifacts.end() ||
+                     checkpoint.screenshot != expectedArtifact->second.first ||
+                     checkpoint.sha256 != expectedArtifact->second.second ||
+                     !checkpointsByName.emplace(checkpoint.name, checkpoint).second,
+                     "monster sprite consumption checkpoint artifact mismatch");
         }
-        if (checkpointsByName.at("pre_impact").frame >= fatalFrame ||
-            checkpointsByName.at("fatal_impact").frame != fatalFrame ||
-            checkpointsByName.at("corpse_playback").frame != fatalFrame ||
-            checkpointsByName.at("reward_visible").frame != rewardFrame ||
-            checkpointsByName.at("collection").frame != collectionFrame) {
-            throw std::runtime_error(
-                "monster sprite consumption checkpoint frame mismatch");
-        }
+        rejectIf(checkpointsByName.at("pre_impact").frame >= fatalFrame ||
+                 checkpointsByName.at("fatal_impact").frame != fatalFrame ||
+                 checkpointsByName.at("corpse_playback").frame != fatalFrame ||
+                 checkpointsByName.at("reward_visible").frame != rewardFrame ||
+                 checkpointsByName.at("collection").frame != collectionFrame,
+                 "monster sprite consumption checkpoint frame mismatch");
 
         int actorRows = 0;
         int visualRows = 0;
@@ -19307,12 +18336,10 @@ public:
         int rewardNextY = -1;
         for (size_t i = 0; i < ticks.size(); ++i) {
             const ConsumptionTick& tick = ticks[i];
-            if (tick.frame != firstFrame + static_cast<int>(i) ||
-                tick.delta != 1 || tick.actorCount < 0 ||
-                tick.visualCount < 0 || tick.input.empty()) {
-                throw std::runtime_error(
-                    "monster sprite consumption tick sequence mismatch");
-            }
+            rejectIf(tick.frame != firstFrame + static_cast<int>(i) ||
+                     tick.delta != 1 || tick.actorCount < 0 ||
+                     tick.visualCount < 0 || tick.input.empty(),
+                     "monster sprite consumption tick sequence mismatch");
 
             std::set<std::string> rowCheckpointNames;
             if (tick.checkpointNames != "-") {
@@ -19320,12 +18347,10 @@ public:
                 std::string name;
                 while (std::getline(names, name, ',')) {
                     auto checkpointIt = checkpointsByName.find(name);
-                    if (name.empty() || checkpointIt == checkpointsByName.end() ||
-                        checkpointIt->second.frame != tick.frame ||
-                        !rowCheckpointNames.insert(name).second) {
-                        throw std::runtime_error(
-                            "monster sprite consumption tick checkpoint mismatch");
-                    }
+                    rejectIf(name.empty() || checkpointIt == checkpointsByName.end() ||
+                             checkpointIt->second.frame != tick.frame ||
+                             !rowCheckpointNames.insert(name).second,
+                             "monster sprite consumption tick checkpoint mismatch");
                     ++checkpointRows[name];
                 }
             }
@@ -19338,10 +18363,7 @@ public:
                 tick.targetSlot > 0 && tick.targetActorRaw != "-" &&
                 tick.targetVisualSlot >= 0 && tick.targetVisualRaw != "-" &&
                 tick.targetSprite >= 0;
-            if (targetPresent != targetComplete) {
-                throw std::runtime_error(
-                    "monster sprite consumption partial target row");
-            }
+            rejectIf(targetPresent != targetComplete, "monster sprite consumption partial target row");
             const bool rewardPresent =
                 tick.rewardActorSlot != -1 || tick.rewardActorRaw != "-" ||
                 tick.rewardVisualSlot != -1 || tick.rewardVisualRaw != "-" ||
@@ -19350,10 +18372,7 @@ public:
                 tick.rewardActorSlot > 0 && tick.rewardActorRaw != "-" &&
                 tick.rewardVisualSlot >= 0 && tick.rewardVisualRaw != "-" &&
                 tick.rewardSprite >= 0;
-            if (rewardPresent != rewardComplete) {
-                throw std::runtime_error(
-                    "monster sprite consumption partial reward row");
-            }
+            rejectIf(rewardPresent != rewardComplete, "monster sprite consumption partial reward row");
 
             std::vector<uint8_t> targetActor;
             std::vector<uint8_t> targetVisual;
@@ -19364,13 +18383,11 @@ public:
                     decodeRaw(tick.targetVisualRaw, 8, "target_visual_raw");
                 ++actorRows;
                 ++visualRows;
-                if (tick.targetSlot > tick.actorCount ||
-                    tick.targetVisualSlot >= tick.visualCount ||
-                    targetActor[1] != tick.targetVisualSlot ||
-                    !visualMatchesSprite(targetVisual, tick.targetSprite)) {
-                    throw std::runtime_error(
-                        "monster sprite consumption target slot mismatch");
-                }
+                rejectIf(tick.targetSlot > tick.actorCount ||
+                         tick.targetVisualSlot >= tick.visualCount ||
+                         targetActor[1] != tick.targetVisualSlot ||
+                         !visualMatchesSprite(targetVisual, tick.targetSprite),
+                         "monster sprite consumption target slot mismatch");
             }
             std::vector<uint8_t> rewardActor;
             std::vector<uint8_t> rewardVisual;
@@ -19381,13 +18398,11 @@ public:
                     decodeRaw(tick.rewardVisualRaw, 8, "reward_visual_raw");
                 ++actorRows;
                 ++visualRows;
-                if (tick.rewardActorSlot > tick.actorCount ||
-                    tick.rewardVisualSlot >= tick.visualCount ||
-                    rewardActor[1] != tick.rewardVisualSlot ||
-                    !visualMatchesSprite(rewardVisual, tick.rewardSprite)) {
-                    throw std::runtime_error(
-                        "monster sprite consumption reward slot mismatch");
-                }
+                rejectIf(tick.rewardActorSlot > tick.actorCount ||
+                         tick.rewardVisualSlot >= tick.visualCount ||
+                         rewardActor[1] != tick.rewardVisualSlot ||
+                         !visualMatchesSprite(rewardVisual, tick.rewardSprite),
+                         "monster sprite consumption reward slot mismatch");
             }
 
             const char* expectedPhase = nullptr;
@@ -19409,13 +18424,11 @@ public:
             }
 
             if (tick.frame < fatalFrame) {
-                if (!targetPresent || rewardPresent || targetActor[0] != 1 ||
-                    targetActor[0x15] != 3 ||
-                    targetActor[0x25] == 0 ||
-                    (tick.targetSprite != 43 && tick.targetSprite != 44)) {
-                    throw std::runtime_error(
-                        "monster sprite consumption pre-impact row mismatch");
-                }
+                rejectIf(!targetPresent || rewardPresent || targetActor[0] != 1 ||
+                         targetActor[0x15] != 3 ||
+                         targetActor[0x25] == 0 ||
+                         (tick.targetSprite != 43 && tick.targetSprite != 44),
+                         "monster sprite consumption pre-impact row mismatch");
                 if (preSpriteRuns.empty() ||
                     preSpriteRuns.back().first != tick.targetSprite) {
                     preSpriteRuns.emplace_back(tick.targetSprite, 1);
@@ -19424,38 +18437,28 @@ public:
                 }
                 if (tick.frame == fatalFrame - 1) lastPreFatalTick = &tick;
             } else if (tick.frame < rewardFrame) {
-                if (!targetPresent || rewardPresent ||
-                    tick.targetSprite != corpseSprite ||
-                    targetActor[0] != 0x0c || targetActor[0x15] != 2 ||
-                    targetActor[0x25] == 0 ||
-                    tick.rng != fatalRng) {
-                    throw std::runtime_error(
-                        "monster sprite consumption corpse row mismatch");
-                }
+                rejectIf(!targetPresent || rewardPresent ||
+                         tick.targetSprite != corpseSprite ||
+                         targetActor[0] != 0x0c || targetActor[0x15] != 2 ||
+                         targetActor[0x25] == 0 ||
+                         tick.rng != fatalRng,
+                         "monster sprite consumption corpse row mismatch");
                 const int timer = targetActor[0x02];
-                if (previousCorpseTimer >= 0 &&
-                    !(timer == previousCorpseTimer ||
-                      timer == previousCorpseTimer - 1)) {
-                    throw std::runtime_error(
-                        "monster sprite consumption corpse timer gap");
-                }
+                rejectIf(previousCorpseTimer >= 0 &&
+                         !(timer == previousCorpseTimer ||
+                           timer == previousCorpseTimer - 1),
+                         "monster sprite consumption corpse timer gap");
                 previousCorpseTimer = timer;
-                if (tick.frame == fatalFrame && timer != corpseTimerFirst) {
-                    throw std::runtime_error(
-                        "monster sprite consumption first corpse timer mismatch");
-                }
-                if (tick.frame == rewardFrame - 1 &&
-                    timer != corpseTimerLast) {
-                    throw std::runtime_error(
-                        "monster sprite consumption last corpse timer mismatch");
-                }
+                rejectIf(tick.frame == fatalFrame && timer != corpseTimerFirst,
+                         "monster sprite consumption first corpse timer mismatch");
+                rejectIf(tick.frame == rewardFrame - 1 &&
+                         timer != corpseTimerLast,
+                         "monster sprite consumption last corpse timer mismatch");
             } else if (tick.frame < collectionFrame) {
-                if (targetPresent || !rewardPresent ||
-                    tick.rewardSprite != rewardSprite ||
-                    rewardActor[0] != 0x13 || rewardActor[0x15] != 2) {
-                    throw std::runtime_error(
-                        "monster sprite consumption reward row mismatch");
-                }
+                rejectIf(targetPresent || !rewardPresent ||
+                         tick.rewardSprite != rewardSprite ||
+                         rewardActor[0] != 0x13 || rewardActor[0x15] != 2,
+                         "monster sprite consumption reward row mismatch");
                 const uint16_t rawVy = static_cast<uint16_t>(
                     rewardActor[0x08] |
                     (static_cast<uint16_t>(rewardActor[0x09]) << 8));
@@ -19480,23 +18483,14 @@ public:
                 tick.frame < collectionFrame
                     ? static_cast<uint32_t>(scoreBefore)
                     : static_cast<uint32_t>(scoreAfter);
-            if (tick.score != expectedScore) {
-                throw std::runtime_error(
-                    "monster sprite consumption score transition mismatch");
-            }
+            rejectIf(tick.score != expectedScore, "monster sprite consumption score transition mismatch");
             if (tick.frame == fatalFrame) {
                 fatalTick = &tick;
-                if (tick.rng != fatalRng) {
-                    throw std::runtime_error(
-                        "monster sprite consumption fatal RNG mismatch");
-                }
+                rejectIf(tick.rng != fatalRng, "monster sprite consumption fatal RNG mismatch");
             }
             if (tick.frame == rewardFrame) {
                 rewardTick = &tick;
-                if (tick.rng != rewardRng) {
-                    throw std::runtime_error(
-                        "monster sprite consumption reward RNG mismatch");
-                }
+                rejectIf(tick.rng != rewardRng, "monster sprite consumption reward RNG mismatch");
             }
             if (tick.frame == collectionFrame) collectionTick = &tick;
             if (tick.frame == checkpointsByName.at("pre_impact").frame) {
@@ -19677,9 +18671,8 @@ public:
         constexpr size_t prefixSize = 64 + 368 + 1980;
         uint64_t fingerprint = 14695981039346656037ull;
         for (uint8_t byte : bytes) fingerprint = (fingerprint ^ byte) * 1099511628211ull;
-        if (bytes.size() != prefixSize + 45 * caseSize || fingerprint != 0xbe9d74b942656b0bull) {
-            throw std::runtime_error("shipped profile fixture size/fingerprint mismatch");
-        }
+        rejectIf(bytes.size() != prefixSize + 45 * caseSize || fingerprint != 0xbe9d74b942656b0bull,
+                 "shipped profile fixture size/fingerprint mismatch");
         auto word = [&](size_t at) { return lezac::resources::le16(bytes, at); };
         auto signedWord = [&](size_t at) { return static_cast<int16_t>(word(at)); };
         auto dword = [&](size_t at) { return lezac::resources::le32(bytes, at); };
@@ -19699,9 +18692,8 @@ public:
         int constructors = 0, updates = 0;
         for (size_t index = 0; index < 45; ++index) {
             const size_t at = prefixSize + index * caseSize;
-            if (word(at) != index || word(at + 2) != index / 3 || bytes[at + 17] != 0) {
-                throw std::runtime_error("shipped profile fixture case metadata mismatch");
-            }
+            rejectIf(word(at) != index || word(at + 2) != index / 3 || bytes[at + 17] != 0,
+                     "shipped profile fixture case metadata mismatch");
             auto fail = [&](const std::string& field, int tick) {
                 throw std::runtime_error("shipped monster profile=" + std::to_string(index / 3) +
                     " seed=" + std::to_string(dword(at + 10)) + " tick=" + std::to_string(tick) + " " + field);
@@ -19793,32 +18785,25 @@ public:
     // the -1 the port applies to every table-derived sprite range.
     void debugSpriteDescriptorEvidence(const std::string& fixturePath) {
         const lezac::diagnostics::EvidenceFields req(fixturePath);
-        if (req("sprite_descriptor_original") != "level1" ||
-            req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
-            req("descriptor_stride") != "4" || req("index_base") != "1" ||
-            req("sprite_file") != "BOMOMIMK.SPR") {
-            throw std::runtime_error("sprite descriptor fixture header mismatch");
-        }
+        rejectIf(req("sprite_descriptor_original") != "level1" ||
+                 req("runtime_ds") != "0c8f" || req("visual_claim") != "0" ||
+                 req("descriptor_stride") != "4" || req("index_base") != "1" ||
+                 req("sprite_file") != "BOMOMIMK.SPR",
+                 "sprite descriptor fixture header mismatch");
         const std::string hex = req("descriptors_hex");
         const size_t entries = std::stoul(req("descriptor_entries"));
-        if (hex.size() != entries * 4 * 2) {
-            throw std::runtime_error("sprite descriptor blob size mismatch");
-        }
+        rejectIf(hex.size() != entries * 4 * 2, "sprite descriptor blob size mismatch");
         std::vector<uint8_t> raw(entries * 4);
         for (size_t i = 0; i < raw.size(); ++i) {
             raw[i] = static_cast<uint8_t>(
                 std::stoul(hex.substr(i * 2, 2), nullptr, 16));
         }
         // Entry 0 is the reserved slot and must be zero.
-        if (raw[0] || raw[1] || raw[2] || raw[3]) {
-            throw std::runtime_error("sprite descriptor entry 0 is not reserved-zero");
-        }
+        rejectIf(raw[0] || raw[1] || raw[2] || raw[3], "sprite descriptor entry 0 is not reserved-zero");
         // Compare entries 1..N against the port's own raw loader: entry k
         // describes FILE sprite k-1, and pixel_offset is the cumulative sum.
         SpriteBank bank = loadRawSprites("BOMOMIMK.SPR");
-        if (bank.sprites.size() != entries - 1) {
-            throw std::runtime_error("sprite descriptor count mismatch with the port bank");
-        }
+        rejectIf(bank.sprites.size() != entries - 1, "sprite descriptor count mismatch with the port bank");
         size_t cumulative = 0;
         int matched = 0;
         for (size_t k = 1; k < entries; ++k) {
@@ -19834,9 +18819,7 @@ public:
             cumulative += static_cast<size_t>(s.width) * s.height;
             ++matched;
         }
-        if (cumulative != std::stoul(req("file_payload_bytes"))) {
-            throw std::runtime_error("sprite descriptor payload total mismatch");
-        }
+        rejectIf(cumulative != std::stoul(req("file_payload_bytes")), "sprite descriptor payload total mismatch");
         std::cout << "sprite_descriptor_evidence=ok"
                   << " entries=" << entries
                   << " entry0_reserved=1"
@@ -20225,11 +19208,10 @@ public:
             if (complete) throw std::runtime_error("data after monster-damage completion");
             const auto fields = fixtureText::fields(line, "duplicate monster-damage field");
             if (line.rfind("capture=", 0) == 0) {
-                if (header || fields.at("capture") != "monster_damage_original_v1" ||
-                    fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
-                    fields.at("player") != "240,168" || fields.at("spawners") != "0") {
-                    throw std::runtime_error("invalid monster-damage provenance");
-                }
+                rejectIf(header || fields.at("capture") != "monster_damage_original_v1" ||
+                         fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
+                         fields.at("player") != "240,168" || fields.at("spawners") != "0",
+                         "invalid monster-damage provenance");
                 header = true;
             } else if (line.rfind("sprites ", 0) == 0) {
                 if (!header || !descriptors.empty()) throw std::runtime_error("invalid monster-damage descriptors");
@@ -20346,9 +19328,8 @@ public:
                 if (name.empty() || sample != 13 || fields.at("samples") != "13") throw std::runtime_error("incomplete monster-damage case");
                 name.clear();
             } else if (line.rfind("complete ", 0) == 0) {
-                if (!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size()) {
-                    throw std::runtime_error("incomplete monster-damage fixture");
-                }
+                rejectIf(!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size(),
+                         "incomplete monster-damage fixture");
                 complete = true;
             } else throw std::runtime_error("unexpected monster-damage row");
         }
@@ -20368,19 +19349,16 @@ public:
             state.availableSlots = 1;
             state.remaining = 1;
             updateMonsterSpawners();
-            if (monsters_.size() != 1 || monsters_.front().hp != rawHp + 1) {
-                throw std::runtime_error("monster spawner HP mapping mismatch");
-            }
+            rejectIf(monsters_.size() != 1 || monsters_.front().hp != rawHp + 1,
+                     "monster spawner HP mapping mismatch");
             if (rawHp) {
                 damageMonster(monsters_.front(), rawHp);
-                if (monsters_.front().hp != 1 || monsters_.front().behavior == 2) {
-                    throw std::runtime_error("monster died at original HP byte zero");
-                }
+                rejectIf(monsters_.front().hp != 1 || monsters_.front().behavior == 2,
+                         "monster died at original HP byte zero");
             }
             damageMonster(monsters_.front(), 1);
-            if (monsters_.front().hp != 0 || monsters_.front().behavior != 2 || state.availableSlots != 1) {
-                throw std::runtime_error("monster failed to die below original HP byte zero");
-            }
+            rejectIf(monsters_.front().hp != 0 || monsters_.front().behavior != 2 || state.availableSlots != 1,
+                     "monster failed to die below original HP byte zero");
         }
         std::cout << "monster_damage_original=ok cases=" << seen.size() << " samples=" << total
                   << " nonfatal_hits=" << nonfatalHits << " impact_states=" << impactStates
@@ -20471,13 +19449,12 @@ public:
                 const bool directReward = rewardKind >= 0;
                 const bool fatal = corpseLifecycle && name.rfind("fatal_", 0) == 0;
                 const auto motion = corpseLifecycle ? corpseMotion.at(name) : directReward && rewardKind < 7 ? rewardMotion.at(rewardKind) : std::array<int, 4>{336, 174, 0, 0};
-                if (spec == probes.end() || !seen.insert(name).second ||
-                    std::stoul(fields.at("rng"), nullptr, 16) != spec->second[0] ||
-                    std::stoul(fields.at("count")) != spec->second[1] ||
-                    std::stoul(fields.at("parity")) != spec->second[2] ||
-                    std::stoi(fields.at("x")) != motion[0] || std::stoi(fields.at("y")) != motion[1]) {
-                    throw std::runtime_error("unexpected death-effects seed");
-                }
+                rejectIf(spec == probes.end() || !seen.insert(name).second ||
+                         std::stoul(fields.at("rng"), nullptr, 16) != spec->second[0] ||
+                         std::stoul(fields.at("count")) != spec->second[1] ||
+                         std::stoul(fields.at("parity")) != spec->second[2] ||
+                         std::stoi(fields.at("x")) != motion[0] || std::stoi(fields.at("y")) != motion[1],
+                         "unexpected death-effects seed");
                 auto original = bytes(fields.at("corpse"), 38);
                 const int hotspot = directReward ? 16 - sprites_.sprites.at(61 + rewardKind).height : 6;
                 if (original[0] != (directReward ? 0x13 + rewardKind : fatal ? 1 : 0x0c) ||
@@ -20535,14 +19512,12 @@ public:
                 samples = 0;
                 previousFrame = -1;
             } else if (line.rfind("tick ", 0) == 0) {
-                if (name.empty() || samples >= samplesPerCase || std::stoi(fields.at("sample")) != samples) {
-                    throw std::runtime_error("invalid death-effects sample");
-                }
+                rejectIf(name.empty() || samples >= samplesPerCase || std::stoi(fields.at("sample")) != samples,
+                         "invalid death-effects sample");
                 const int frame = std::stoi(fields.at("frame"));
-                if ((!samples && (frame & 1) != static_cast<int>(probes.at(name)[2])) ||
-                    (samples && frame != ((previousFrame + 1) & 0xffff))) {
-                    throw std::runtime_error("death-effects frame discontinuity");
-                }
+                rejectIf((!samples && (frame & 1) != static_cast<int>(probes.at(name)[2])) ||
+                         (samples && frame != ((previousFrame + 1) & 0xffff)),
+                         "death-effects frame discontinuity");
                 if (!samples) logicTick_ = static_cast<uint16_t>(frame - 1);
                 updateWithControls({}, 0.0f);
                 const auto expected = entries(fields.at("effects"));
@@ -20635,9 +19610,8 @@ public:
                 }
                 name.clear();
             } else if (line.rfind("complete ", 0) == 0) {
-                if (!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size()) {
-                    throw std::runtime_error("incomplete death-effects fixture");
-                }
+                rejectIf(!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size(),
+                         "incomplete death-effects fixture");
                 complete = true;
             } else throw std::runtime_error("unexpected death-effects row");
         }
@@ -20670,18 +19644,16 @@ public:
             if (line.empty() || line.front() == '#') continue;
             const auto fields = fixtureText::fields(line);
             if (line.rfind("capture=", 0) == 0) {
-                if (header || fields.at("capture") != "fracture_actor_original_v1" ||
-                    fields.at("seeded") != "1" || fields.at("temp_copy") != "1") {
-                    throw std::runtime_error("invalid fracture actor provenance");
-                }
+                rejectIf(header || fields.at("capture") != "fracture_actor_original_v1" ||
+                         fields.at("seeded") != "1" || fields.at("temp_copy") != "1",
+                         "invalid fracture actor provenance");
                 header = true;
             } else if (line.rfind("seed ", 0) == 0) {
-                if (!header || seeded || samples || fields.at("width") != "60" ||
-                    fields.at("first") != "1223" || fields.at("last") != "1224" ||
-                    fields.at("vy") != "64" || fields.at("sub_y") != "100" ||
-                    fields.at("rng") != "12345678" || fields.at("next_word") != "4000") {
-                    throw std::runtime_error("unexpected fracture actor seed");
-                }
+                rejectIf(!header || seeded || samples || fields.at("width") != "60" ||
+                         fields.at("first") != "1223" || fields.at("last") != "1224" ||
+                         fields.at("vy") != "64" || fields.at("sub_y") != "100" ||
+                         fields.at("rng") != "12345678" || fields.at("next_word") != "4000",
+                         "unexpected fracture actor seed");
                 for (int y = 17; y < 24; ++y) for (int x = 19; x < 31; ++x) {
                     tileRef(x, y) = y == 21 ? 1 : 0;
                     wordRef(x, y) = 0;
@@ -20704,21 +19676,18 @@ public:
             } else if (line.rfind("sprites ", 0) == 0) {
                 descriptors = bytes(fields.at("descriptors"), 92 * 4);
             } else if (line.rfind("creation_rng=", 0) == 0) {
-                if (samples != 1 || randomSeed_ != le32(bytes(fields.at("creation_rng"), 4), 0)) {
-                    throw std::runtime_error("fracture creation RNG mismatch");
-                }
+                rejectIf(samples != 1 || randomSeed_ != le32(bytes(fields.at("creation_rng"), 4), 0),
+                         "fracture creation RNG mismatch");
                 rngChecked = true;
             } else if (line.rfind("complete ", 0) == 0) {
-                if (complete || samples != 21 || fields.at("samples") != "21") {
-                    throw std::runtime_error("incomplete fracture actor trace");
-                }
+                rejectIf(complete || samples != 21 || fields.at("samples") != "21",
+                         "incomplete fracture actor trace");
                 complete = true;
             } else if (line.rfind("tick ", 0) == 0) {
                 const int frame = std::stoi(fields.at("frame"));
-                if (!header || !seeded || complete || descriptors.empty() ||
-                    (samples && frame != ((previousFrame + 1) & 0xffff))) {
-                    throw std::runtime_error("invalid fracture actor checkpoint");
-                }
+                rejectIf(!header || !seeded || complete || descriptors.empty() ||
+                         (samples && frame != ((previousFrame + 1) & 0xffff)),
+                         "invalid fracture actor checkpoint");
                 logicTick_ = static_cast<uint32_t>(frame);
                 if (!samples) updateCollapseRecords();
                 else updateTransientActors();
@@ -20750,21 +19719,17 @@ public:
     }
 
     void debugPickupLandingOriginal(const std::string& fixturePath, const std::string& outDir = "") {
-        if (std::filesystem::file_size(fixturePath) != 2798) {
-            throw std::runtime_error("pickup landing fixture size differs");
-        }
+        rejectIf(std::filesystem::file_size(fixturePath) != 2798, "pickup landing fixture size differs");
         const auto data = readFile(fixturePath);
-        if (lezac::diagnostics::level1::fingerprint(data) != "cc9b3df95c102cc2") {
-            throw std::runtime_error("pickup landing fixture fingerprint differs");
-        }
+        rejectIf(lezac::diagnostics::level1::fingerprint(data) != "cc9b3df95c102cc2",
+                 "pickup landing fixture fingerprint differs");
         size_t offset = 0;
         auto take = [&](size_t count) { return lezac::resources::getBytes(data, offset, count); };
         const auto magic = take(12);
-        if (std::string(magic.begin(), magic.end()) != "LEZACPICKUP1" ||
-            lezac::resources::getU16(data, offset) != 685 ||
-            lezac::resources::getU8(data, offset) != 26) {
-            throw std::runtime_error("invalid pickup landing fixture header");
-        }
+        rejectIf(std::string(magic.begin(), magic.end()) != "LEZACPICKUP1" ||
+                 lezac::resources::getU16(data, offset) != 685 ||
+                 lezac::resources::getU8(data, offset) != 26,
+                 "invalid pickup landing fixture header");
         const auto entrySeed = le32(take(4), 0);
         const auto creationSeed = le32(take(4), 0);
         const auto originalPlayer = take(38), originalVisual = take(8), descriptors = take(92 * 4);
@@ -20798,15 +19763,12 @@ public:
             if (sample == 0) {
                 // Seeded pose/local-map probe; the source capture itself is continuous play.
                 updatePlayer(player_, {}, 0);
-                if (randomSeed_ != creationSeed || transientActors_.size() != 2) {
-                    throw std::runtime_error("pickup landing creation or RNG differs");
-                }
+                rejectIf(randomSeed_ != creationSeed || transientActors_.size() != 2,
+                         "pickup landing creation or RNG differs");
             } else {
                 updateTransientActors();
             }
-            if (transientActors_.size() != expected.size()) {
-                throw std::runtime_error("pickup landing lifetime count differs");
-            }
+            rejectIf(transientActors_.size() != expected.size(), "pickup landing lifetime count differs");
             for (size_t i = 0; i < expected.size(); ++i) {
                 const std::vector<uint8_t> actor(expected[i].begin(), expected[i].begin() + 38);
                 const std::vector<uint8_t> visual(expected[i].begin() + 38, expected[i].end());
@@ -20825,9 +19787,8 @@ public:
                 if (!outDir.empty()) writeArgbPpm(joinPath(outDir, "pickup-labels-only.ppm"), fb_, kScreenW, kScreenH);
             }
         }
-        if (offset != data.size() || actorStates != 48 || !transientActors_.empty()) {
-            throw std::runtime_error("incomplete pickup landing replay");
-        }
+        rejectIf(offset != data.size() || actorStates != 48 || !transientActors_.empty(),
+                 "incomplete pickup landing replay");
         std::cout << "pickup_landing_original=ok samples=26 actor_states=48 created=2 retired=1"
                   << " initial_y=370 label_y=366,378 creation_rng=1 seeded_cpp=1 frame_inspection=1"
                   << " actor_only_preview=1 full_world=0 frame_hash="
@@ -20884,20 +19845,16 @@ public:
     }
 
     void debugWalkerLedgeOriginal(const std::string& fixturePath) {
-        if (std::filesystem::file_size(fixturePath) != 2193) {
-            throw std::runtime_error("walker ledge fixture size differs");
-        }
+        rejectIf(std::filesystem::file_size(fixturePath) != 2193, "walker ledge fixture size differs");
         const auto data = readFile(fixturePath);
-        if (lezac::diagnostics::level1::fingerprint(data) != "406056142da0e279") {
-            throw std::runtime_error("walker ledge fixture fingerprint differs");
-        }
+        rejectIf(lezac::diagnostics::level1::fingerprint(data) != "406056142da0e279",
+                 "walker ledge fixture fingerprint differs");
         size_t offset = 0;
         auto take = [&](size_t count) { return lezac::resources::getBytes(data, offset, count); };
         const auto magic = take(12);
-        if (std::string(magic.begin(), magic.end()) != "LEZACLEDGE01" ||
-            lezac::resources::getU16(data, offset) != 572 || lezac::resources::getU8(data, offset) != 32) {
-            throw std::runtime_error("invalid walker ledge fixture header");
-        }
+        rejectIf(std::string(magic.begin(), magic.end()) != "LEZACLEDGE01" ||
+                 lezac::resources::getU16(data, offset) != 572 || lezac::resources::getU8(data, offset) != 32,
+                 "invalid walker ledge fixture header");
         const auto seed = le32(take(4), 0);
         const auto rect = take(8), tiles = take(72), words = take(144), descriptors = take(92 * 4);
         const auto entry = take(46);
@@ -20909,9 +19866,8 @@ public:
         for (size_t i = 0; i < tiles.size(); ++i) {
             const int x = le16(rect, 0) + static_cast<int>(i % le16(rect, 4));
             const int y = le16(rect, 2) + static_cast<int>(i / le16(rect, 4));
-            if (tileAt(x, y) != tiles[i] || wordAt(x, y) != le16(words, i * 2)) {
-                throw std::runtime_error("walker local map differs from the shipped level");
-            }
+            rejectIf(tileAt(x, y) != tiles[i] || wordAt(x, y) != le16(words, i * 2),
+                     "walker local map differs from the shipped level");
         }
         ActiveMonster monster;
         monster.kind = entry[0];
@@ -20990,13 +19946,12 @@ public:
                 bool stopped = false;
                 const auto before = monsters_.front();
                 debugMonsterAnimationObserver_ = [&](const ActiveMonster& monster, bool value) {
-                    if (corpse && (monster.kind != before.kind || monster.behavior != 2 ||
-                        monster.bossDebris != bossDebris || monster.stateTimer != before.stateTimer ||
-                        monster.x != before.x || monster.y != before.y ||
-                        monster.vx8 != before.vx8 || monster.vy8 != before.vy8 ||
-                        monster.fracX != before.fracX || monster.fracY != before.fracY)) {
-                        throw std::runtime_error("corpse dispatch preceded animation boundary");
-                    }
+                    rejectIf(corpse && (monster.kind != before.kind || monster.behavior != 2 ||
+                             monster.bossDebris != bossDebris || monster.stateTimer != before.stateTimer ||
+                             monster.x != before.x || monster.y != before.y ||
+                             monster.vx8 != before.vx8 || monster.vy8 != before.vy8 ||
+                             monster.fracX != before.fracX || monster.fracY != before.fracY),
+                             "corpse dispatch preceded animation boundary");
                     state = monster;
                     advanced = value;
                     throw AnimationBoundary{};
@@ -21034,20 +19989,17 @@ public:
             monsters_.clear();
             nextActorOrder_ = 1;
             actorSlots_.resetForLevel(actorSpriteDescriptor(1));
-            if (actorSlots_.count() != 0 || actorSlots_.state().visualCount != 2 ||
-                actorSlots_.state().links[0][15] != 0) {
-                throw std::runtime_error("boss animation fixture physical reset differs");
-            }
+            rejectIf(actorSlots_.count() != 0 || actorSlots_.state().visualCount != 2 ||
+                     actorSlots_.state().links[0][15] != 0,
+                     "boss animation fixture physical reset differs");
             spawnLevel7BossFromBank(bank);
-            if (monsters_.size() != 7 || actorSlots_.count() != 7 ||
-                actorSlots_.state().visualCount != 9 || actorSlots_.state().links[0][15] != 6) {
-                throw std::runtime_error("boss animation copy lost physical ownership");
-            }
+            rejectIf(monsters_.size() != 7 || actorSlots_.count() != 7 ||
+                     actorSlots_.state().visualCount != 9 || actorSlots_.state().links[0][15] != 6,
+                     "boss animation copy lost physical ownership");
             for (size_t actor = 0; actor < 7; ++actor) {
                 const auto actual = monsters_[actor].animationBackup.packed();
-                if (!std::equal(actual.begin(), actual.end(), bytes.begin() + 1 + actor * 38 + 29)) {
-                    throw std::runtime_error("boss animation backup copy mismatch");
-                }
+                rejectIf(!std::equal(actual.begin(), actual.end(), bytes.begin() + 1 + actor * 38 + 29),
+                         "boss animation backup copy mismatch");
             }
             const auto retained = actorSlots_.state();
             const auto nextOrder = nextActorOrder_;
@@ -22794,32 +21746,26 @@ public:
             if (roll < 40) throw std::runtime_error("corpse animation probe seed produced no reward");
             clearSoundLatch();
             finishMonsterDeathReward(monster);
-            if (bonusDrops_.size() != 1 || randomSeed_ != expected.seed()) {
-                throw std::runtime_error("corpse animation probe changed reward or RNG");
-            }
-            if (roll != 59 || bonusDrops_.front().type != BonusType::Present) {
-                throw std::runtime_error("corpse reward selection draw changed");
-            }
+            rejectIf(bonusDrops_.size() != 1 || randomSeed_ != expected.seed(),
+                     "corpse animation probe changed reward or RNG");
+            rejectIf(roll != 59 || bonusDrops_.front().type != BonusType::Present,
+                     "corpse reward selection draw changed");
             const auto latch = sound_.latch();
-            if (soundCursor != 0xea7f || !latch.active || latch.latchedOffset != soundCursor ||
-                latch.currentSelector != 4) {
-                throw std::runtime_error("corpse reward sound draw ordering changed");
-            }
+            rejectIf(soundCursor != 0xea7f || !latch.active || latch.latchedOffset != soundCursor ||
+                     latch.currentSelector != 4,
+                     "corpse reward sound draw ordering changed");
             const std::array<std::array<int16_t, 2>, 2> pinnedVelocities{{{{216, -56}}, {{-211, 99}}}};
-            if (particleVelocities != pinnedVelocities || transientActors_.size() != particleVelocities.size()) {
-                throw std::runtime_error("corpse reward particle fixture changed");
-            }
+            rejectIf(particleVelocities != pinnedVelocities || transientActors_.size() != particleVelocities.size(),
+                     "corpse reward particle fixture changed");
             for (size_t particle = 0; particle < particleVelocities.size(); ++particle) {
                 const auto& actual = transientActors_[particle];
-                if (actual.kind != 0x0b || actual.vx8 != particleVelocities[particle][0] ||
-                    actual.vy8 != particleVelocities[particle][1]) {
-                    throw std::runtime_error("corpse reward particle draw ordering changed");
-                }
+                rejectIf(actual.kind != 0x0b || actual.vx8 != particleVelocities[particle][0] ||
+                         actual.vy8 != particleVelocities[particle][1],
+                         "corpse reward particle draw ordering changed");
             }
             const std::array<uint8_t, 7> animation{{9, 6, 9, 0, 0, 0, 1}};
-            if (bonusDrops_.front().animation.packed() != animation) {
-                throw std::runtime_error("corpse reward animation mode was not disabled");
-            }
+            rejectIf(bonusDrops_.front().animation.packed() != animation,
+                     "corpse reward animation mode was not disabled");
         }
         std::cout << "corpse_reward_animation_mode_original=ok cases=4 mode_disabled=1 production_conversion=1 seeded=1 natural_route=0 whole_game_parity=0 rng_observables=6\n";
     }
@@ -22840,9 +21786,8 @@ public:
             lezac::core::TurboRandom expected(randomSeed_);
             for (int i = 0; i < draws; ++i) expected.range(0, 200);
             collectObjectiveTiles(player_, 1);
-            if (randomSeed_ != expected.seed() || transientActors_.size() != expectedCount) {
-                throw std::runtime_error("transient allocation/RNG boundary mismatch");
-            }
+            rejectIf(randomSeed_ != expected.seed() || transientActors_.size() != expectedCount,
+                     "transient allocation/RNG boundary mismatch");
         };
         checkDraws(4, 4);
         const std::array<std::array<int, 2>, 4> positions{{{{14,14}}, {{26,14}}, {{26,26}}, {{14,26}}}};
@@ -22872,14 +21817,12 @@ public:
             FrameControls controls;
             controls.p1Down = probe[2] != 0;
             updateWithControls(controls, 0.0f);
-            if (transientActors_.size() != 4 || randomSeed_ != expected.seed()) {
-                throw std::runtime_error("pickup origin changed allocation or RNG");
-            }
+            rejectIf(transientActors_.size() != 4 || randomSeed_ != expected.seed(),
+                     "pickup origin changed allocation or RNG");
             for (size_t i = 0; i < positions.size(); ++i) {
-                if (transientActors_[i].x != positions[i][0] ||
-                    transientActors_[i].y != probe[3] + positions[i][1] - 16) {
-                    throw std::runtime_error("pickup ignored the pre-integration local origin");
-                }
+                rejectIf(transientActors_[i].x != positions[i][0] ||
+                         transientActors_[i].y != probe[3] + positions[i][1] - 16,
+                         "pickup ignored the pre-integration local origin");
             }
         }
         transientActors_.clear();
@@ -22887,9 +21830,8 @@ public:
         ui_.setPaused(true);
         const auto seed = randomSeed_;
         updateWithControls({}, 0.0f);
-        if (transientActors_.front().y != 20 || transientActors_.front().timer != 12 || randomSeed_ != seed) {
-            throw std::runtime_error("paused transient changed");
-        }
+        rejectIf(transientActors_.front().y != 20 || transientActors_.front().timer != 12 || randomSeed_ != seed,
+                 "paused transient changed");
         ui_.setPaused(false);
         cameraShakeTicks_ = 3;
         updateCameraShake();
@@ -22898,9 +21840,8 @@ public:
         inspectRenderedFrame("transient-limits-repeat");
         if (randomSeed_ != renderSeed) throw std::runtime_error("render advanced shake RNG");
         resetLevel(0);
-        if (!transientActors_.empty() || cameraShakeTicks_ || cameraShakeOffset_) {
-            throw std::runtime_error("level reset retained transient state");
-        }
+        rejectIf(!transientActors_.empty() || cameraShakeTicks_ || cameraShakeOffset_,
+                 "level reset retained transient state");
         prepareAutoplayerMonsterFixtureLevel();
         ActiveMonster corpse;
         corpse.x = 72;
@@ -22914,11 +21855,10 @@ public:
         cameraShakeTicks_ = 3;
         updateWithControls({}, 0.0f);
         // Six corpse-reward draws precede the seventh draw for camera shake.
-        if (!monsters_.empty() || bonusDrops_.size() != 1 ||
-            bonusDrops_.front().type != BonusType::Present ||
-            randomSeed_ != 0x67913022u || cameraShakeTicks_ != 2 || cameraShakeOffset_ != 5) {
-            throw std::runtime_error("camera shake preceded actor reward RNG");
-        }
+        rejectIf(!monsters_.empty() || bonusDrops_.size() != 1 ||
+                 bonusDrops_.front().type != BonusType::Present ||
+                 randomSeed_ != 0x67913022u || cameraShakeTicks_ != 2 || cameraShakeOffset_ != 5,
+                 "camera shake preceded actor reward RNG");
         std::cout << "transient_actor_limits=ok pickup_cap=14 shared_cap=30 clockwise_cells=4"
                   << " rng_gate=1 pause=1 reset=1 render_rng=0 shake_after_actors=1 pickup_origin_cases=4 static_contract=1 frame_hash="
                   << std::hex << rendered.hash << std::dec << '\n';
@@ -23021,36 +21961,32 @@ public:
                     continue;
                 }
                 if (line.rfind("sprites ", 0) == 0) {
-                    if (!checkAnimation || !header || !descriptors.empty() || count) {
-                        throw std::runtime_error("unexpected original sprite descriptor table");
-                    }
+                    rejectIf(!checkAnimation || !header || !descriptors.empty() || count,
+                             "unexpected original sprite descriptor table");
                     descriptors = bytes(fields.at("descriptors"), 92 * 4);
                     size_t pixelOffset = 0;
                     if (sprites_.sprites.size() != 91) throw std::runtime_error("unexpected player sprite bank");
                     for (size_t i = 0; i < sprites_.sprites.size(); ++i) {
                         const auto& sprite = sprites_.sprites[i];
                         const size_t at = (i + 1) * 4;
-                        if (descriptors[at] != sprite.width || descriptors[at + 1] != sprite.height ||
-                            le16(descriptors, at + 2) != pixelOffset) {
-                            throw std::runtime_error("original sprite table differs from decoded bank");
-                        }
+                        rejectIf(descriptors[at] != sprite.width || descriptors[at + 1] != sprite.height ||
+                                 le16(descriptors, at + 2) != pixelOffset,
+                                 "original sprite table differs from decoded bank");
                         pixelOffset += sprite.pixels.size();
                     }
                     continue;
                 }
                 if (line.rfind("transients ", 0) == 0) {
-                    if (!checkTransients || !header || count || transientHeader ||
-                        fields.at("behavior") != "5" || fields.at("actor_capacity") != "30" ||
-                        fields.at("pickup_capacity") != "14" || fields.at("seeded") != "0") {
-                        throw std::runtime_error("invalid original transient header");
-                    }
+                    rejectIf(!checkTransients || !header || count || transientHeader ||
+                             fields.at("behavior") != "5" || fields.at("actor_capacity") != "30" ||
+                             fields.at("pickup_capacity") != "14" || fields.at("seeded") != "0",
+                             "invalid original transient header");
                     transientHeader = true;
                     continue;
                 }
                 if (line.rfind("world ", 0) == 0) {
-                    if (!header || count || world || fields.at("width") != "60" || fields.at("height") != "33") {
-                        throw std::runtime_error("invalid original world header");
-                    }
+                    rejectIf(!header || count || world || fields.at("width") != "60" || fields.at("height") != "33",
+                             "invalid original world header");
                     world = true;
                     const auto originalTiles = readFile(joinPath(fixtureDir, route + ".tiles.bin"));
                     const auto originalWords = readFile(joinPath(fixtureDir, route + ".words.bin"));
@@ -23086,16 +22022,14 @@ public:
                     continue;
                 }
                 if (line.rfind("complete ", 0) == 0) {
-                    if (!header || complete || count != expectedCount || std::stoi(fields.at("samples")) != count) {
-                        throw std::runtime_error("incomplete original player route");
-                    }
+                    rejectIf(!header || complete || count != expectedCount || std::stoi(fields.at("samples")) != count,
+                             "incomplete original player route");
                     complete = true;
                     continue;
                 }
-                if (line.rfind("tick ", 0) != 0 || !header || complete ||
-                    (checkAnimation && descriptors.empty())) {
-                    throw std::runtime_error("unexpected original player row");
-                }
+                rejectIf(line.rfind("tick ", 0) != 0 || !header || complete ||
+                         (checkAnimation && descriptors.empty()),
+                         "unexpected original player row");
                 const auto raw = bytes(fields.at("raw"), 0x26);
                 const auto visual = bytes(fields.at("visual"), 8);
                 const auto before = bytes(fields.at("pre"), 0x3A);
@@ -23103,10 +22037,9 @@ public:
                 const auto after = bytes(fields.at("post"), 0x3A);
                 const int frame = std::stoi(fields.at("frame"));
                 const std::string phase = fields.at("phase");
-                if (raw[0] != 0 || raw[0x14] != 0 || raw[0x15] != 0 ||
-                    (count && frame != ((previousFrame + 1) & 0xffff))) {
-                    throw std::runtime_error("invalid or non-consecutive original player state");
-                }
+                rejectIf(raw[0] != 0 || raw[0x14] != 0 || raw[0x15] != 0 ||
+                         (count && frame != ((previousFrame + 1) & 0xffff)),
+                         "invalid or non-consecutive original player state");
                 if (!count) {
                     player_.x = static_cast<float>(le16(visual, 0));
                     player_.y = static_cast<float>(le16(visual, 2));
@@ -23118,9 +22051,8 @@ public:
                     syncPlayerVelocityMirror(player_);
                     logicTick_ = static_cast<uint32_t>(frame - 1);
                     if (checkTransients) {
-                        if (!transientHeader || fields.at("entry_transients") != "-") {
-                            throw std::runtime_error("transient route must begin before allocation");
-                        }
+                        rejectIf(!transientHeader || fields.at("entry_transients") != "-",
+                                 "transient route must begin before allocation");
                         const auto seed = bytes(fields.at("entry_rng"), 4);
                         randomSeed_ = le32(seed, 0);
                     }
@@ -23233,9 +22165,8 @@ public:
                         if (entry == "-") break;
                         const auto first = entry.find(':');
                         const auto second = entry.find(':', first + 1);
-                        if (first == std::string::npos || second == std::string::npos) {
-                            throw std::runtime_error("invalid original transient entry");
-                        }
+                        rejectIf(first == std::string::npos || second == std::string::npos,
+                                 "invalid original transient entry");
                         expected.emplace_back(bytes(entry.substr(first + 1, second - first - 1), 38),
                                               bytes(entry.substr(second + 1), 8));
                     }
@@ -23258,9 +22189,8 @@ public:
                     const auto finalVisual = bytes(fields.at("final_visual"), 8);
                     requireAnimation(player_, bytes(fields.at("final_actor"), 0x26), finalVisual,
                                      "response " + std::to_string(count));
-                    if (std::stoi(fields.at("sprite")) != spriteIndex(finalVisual)) {
-                        throw std::runtime_error("original player sprite index disagrees with descriptor");
-                    }
+                    rejectIf(std::stoi(fields.at("sprite")) != spriteIndex(finalVisual),
+                             "original player sprite index disagrees with descriptor");
                     spriteChanges += player_.spriteIndex != previousSprite;
                     coastingIdle += player_.spriteIndex == 0 && player_.vx8 != 0 && phase == "idle";
                 }
@@ -23318,10 +22248,9 @@ public:
 
     void debugRouteTimingEvidence(const std::string& fixturePath) {
         const lezac::diagnostics::EvidenceFields req(fixturePath);
-        if (req("route_timing_original") != "level1" ||
-            req("visual_claim") != "0" || req("runtime_ds") != "0c8f") {
-            throw std::runtime_error("route timing fixture header mismatch");
-        }
+        rejectIf(req("route_timing_original") != "level1" ||
+                 req("visual_claim") != "0" || req("runtime_ds") != "0c8f",
+                 "route timing fixture header mismatch");
         const double fpsMin = std::stod(req("governed_fps_min"));
         const double fpsMax = std::stod(req("governed_fps_max"));
         const int walkPerTick = std::stoi(req("walk_px_per_tick"));
@@ -23329,9 +22258,8 @@ public:
         const double walkPxPerSecond = walkPerTick * fpsMid;
         // The port walks at 98 px/s; the fixture-derived value must agree
         // within the governor's oscillation band.
-        if (std::abs(walkPxPerSecond - 98.0) > walkPerTick * (fpsMax - fpsMin)) {
-            throw std::runtime_error("walk speed diverges from fixture");
-        }
+        rejectIf(std::abs(walkPxPerSecond - 98.0) > walkPerTick * (fpsMax - fpsMin),
+                 "walk speed diverges from fixture");
         // Jump: replay the fixture's fixed-point model and compare the peak
         // and per-tick deltas with the recorded series.
         const int v0 = std::stoi(req("jump_v0_fixed"));
@@ -23347,10 +22275,9 @@ public:
             prev = y;
             peak = std::min(peak, y);
         }
-        if (-peak != std::stoi(req("jump_peak_px")) ||
-            dys != req("jump_tick_dy")) {
-            throw std::runtime_error("jump fixed-point model diverges from fixture");
-        }
+        rejectIf(-peak != std::stoi(req("jump_peak_px")) ||
+                 dys != req("jump_tick_dy"),
+                 "jump fixed-point model diverges from fixture");
         // Drive the LIVE player rather than replaying the fixture's own
         // arithmetic: hold right from a settled stance and measure the
         // per-tick x advance, then hold jump from grounded and record the
@@ -23363,9 +22290,7 @@ public:
         const float tickSeconds = static_cast<float>(kGovernedTickMs / 1000.0);
         FrameControls idle;
         for (int i = 0; i < 30; ++i) updateWithControls(idle, tickSeconds);
-        if (!player_.grounded) {
-            throw std::runtime_error("player never settled for the walk probe");
-        }
+        rejectIf(!player_.grounded, "player never settled for the walk probe");
 
         FrameControls walkRight;
         walkRight.p1Right = true;
@@ -23380,9 +22305,7 @@ public:
             if (player_.x == before) break;  // hit a wall; stop measuring
             ++walkTicks;
         }
-        if (walkTicks == 0) {
-            throw std::runtime_error("player did not walk for the probe");
-        }
+        rejectIf(walkTicks == 0, "player did not walk for the probe");
         const double livePxPerTick =
             (player_.x - walkStartX) / static_cast<double>(walkTicks);
         if (std::abs(livePxPerTick - walkPerTick) > 0.5) {
@@ -23395,9 +22318,7 @@ public:
         // Jump arc: the fixture records the original's per-tick y deltas over
         // the rise. Sample the live player's y the same way.
         for (int i = 0; i < 30; ++i) updateWithControls(idle, tickSeconds);
-        if (!player_.grounded) {
-            throw std::runtime_error("player never settled for the jump probe");
-        }
+        rejectIf(!player_.grounded, "player never settled for the jump probe");
         FrameControls hold;
         hold.p1Jump = true;
         const int riseTicks = std::stoi(req("jump_rise_ticks"));
@@ -23716,19 +22637,17 @@ public:
         load();
         initSdl();
         std::vector<uint8_t> exeBytes = readFile("LEZAC.EXE");
-        if (exeBytes.size() != 52384 ||
-            exeBytes[0] != 'M' || exeBytes[1] != 'Z') {
-            throw std::runtime_error("level intro executable fixture changed");
-        }
+        rejectIf(exeBytes.size() != 52384 ||
+                 exeBytes[0] != 'M' || exeBytes[1] != 'Z',
+                 "level intro executable fixture changed");
         const size_t imageBase = static_cast<size_t>(le16(exeBytes, 0x08)) * 16;
         const size_t captionOffset = imageBase + 0xb2aa;
         const std::string originalCaption = "preparati per il livello ";
-        if (captionOffset + 1 + originalCaption.size() > exeBytes.size() ||
-            exeBytes[captionOffset] != originalCaption.size() ||
-            !std::equal(originalCaption.begin(), originalCaption.end(),
-                        exeBytes.begin() + static_cast<long>(captionOffset + 1))) {
-            throw std::runtime_error("original level intro caption bytes changed");
-        }
+        rejectIf(captionOffset + 1 + originalCaption.size() > exeBytes.size() ||
+                 exeBytes[captionOffset] != originalCaption.size() ||
+                 !std::equal(originalCaption.begin(), originalCaption.end(),
+                             exeBytes.begin() + static_cast<long>(captionOffset + 1)),
+                 "original level intro caption bytes changed");
 
         const LevelIntroPattern fixture = capturedLevelIntroPattern();
         const auto level1Caption = levelIntroCaption(0, true);
@@ -23747,31 +22666,27 @@ public:
         constexpr size_t kCapturedChangedPixels = 55025;
         constexpr size_t kCapturedBluePixels = 360;
         constexpr size_t kCapturedWhitePixels = 620;
-        if (exactFrame.hash != kCapturedFrameHash ||
-            exactFrame.changedPixels != kCapturedChangedPixels ||
-            first != 0xff515545u ||
-            frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 1)) !=
-                kCapturedBluePixels ||
-            frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 31)) !=
-                kCapturedWhitePixels) {
-            throw std::runtime_error(
-                "level intro did not match the captured original frame");
-        }
+        rejectIf(exactFrame.hash != kCapturedFrameHash ||
+                 exactFrame.changedPixels != kCapturedChangedPixels ||
+                 first != 0xff515545u ||
+                 frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 1)) !=
+                     kCapturedBluePixels ||
+                 frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 31)) !=
+                     kCapturedWhitePixels,
+                 "level intro did not match the captured original frame");
         if (!framePath.empty()) {
             writeArgbPpm(framePath, fb_, kScreenW, kScreenH);
         }
         std::vector<uint32_t> level1Pixels = fb_;
-        if (!frameInspector_.regionHasVariation(0, 0, kScreenW, 80) ||
-            !frameInspector_.regionHasVariation(16, 93, 282, 9)) {
-            throw std::runtime_error("level intro did not render stripes and caption");
-        }
+        rejectIf(!frameInspector_.regionHasVariation(0, 0, kScreenW, 80) ||
+                 !frameInspector_.regionHasVariation(16, 93, 282, 9),
+                 "level intro did not render stripes and caption");
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
         const auto level3Caption = levelIntroCaption(2, true);
         gameRenderer_.drawLevelIntro(fixture, level3Caption, level3Caption.stepCount());
-        if (!frameInspector_.regionChanged(level1Pixels, 16, 93, 282, 9)) {
-            throw std::runtime_error("level intro caption did not change with level");
-        }
+        rejectIf(!frameInspector_.regionChanged(level1Pixels, 16, 93, 282, 9),
+                 "level intro caption did not change with level");
 
         resetLevel(0);
         ui_.setMenu(true);
@@ -23823,19 +22738,16 @@ public:
         };
         pushKeyDown(SDLK_1);
         processEvents(running);
-        if (!levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 0 ||
-            levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt) != 1) {
-            throw std::runtime_error("interactive menu start did not begin level intro");
-        }
+        rejectIf(!levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 0 ||
+                 levelFlow_.intro().typingSteps(levelFlow_.intro().startedAt) != 1,
+                 "interactive menu start did not begin level intro");
         requireInventory(BombInventory{}.counts, BombInventory{}.counts);
         requireEnergy(100, 100);
         requireObjectiveReset();
         requirePalette();
         const uint32_t logicBefore = logicTick_;
         updateWithControls(FrameControls{}, 1.0f / 60.0f);
-        if (logicTick_ != logicBefore) {
-            throw std::runtime_error("gameplay advanced while level intro was active");
-        }
+        rejectIf(logicTick_ != logicBefore, "gameplay advanced while level intro was active");
         const uint32_t duration = level1Caption.durationMs();
         updateLevelIntro(levelFlow_.intro().startedAt + duration - 1);
         if (!levelFlow_.intro().active ||
@@ -23845,9 +22757,7 @@ public:
         }
         updateLevelIntro(levelFlow_.intro().startedAt + duration);
         updateLevelIntro(levelFlow_.intro().startedAt + duration + 10000);
-        if (!levelFlow_.intro().active) {
-            throw std::runtime_error("level intro did not keep waiting for a key");
-        }
+        rejectIf(!levelFlow_.intro().active, "level intro did not keep waiting for a key");
         replayTime_ = std::chrono::milliseconds{levelFlow_.intro().startedAt + duration};
         pushKeyDown(SDLK_RETURN);
         processEvents(running);
@@ -23875,9 +22785,8 @@ public:
         requirePalette();
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        if (!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || !bombs_.empty()) {
-            throw std::runtime_error("level intro skip key leaked into gameplay");
-        }
+        rejectIf(!levelFlow_.intro().active || !levelFlow_.intro().typingSkipped || !bombs_.empty(),
+                 "level intro skip key leaked into gameplay");
         replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
@@ -23902,9 +22811,8 @@ public:
         replayTime_ += std::chrono::milliseconds{levelFlow_.intro().caption.delay.ms()};
         pushKeyDown(SDLK_ESCAPE);
         processEvents(running);
-        if (levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 2) {
-            throw std::runtime_error("level intro Escape did not acknowledge the intro");
-        }
+        rejectIf(levelFlow_.intro().active || ui_.snapshot().menu || levelIndex_ != 2,
+                 "level intro Escape did not acknowledge the intro");
         requireInventory(carried1, carried2);
         requireEnergy(7, 12);
         bombInventory_.selected = bombInventory2_.selected = BombType::Super;
@@ -24024,10 +22932,9 @@ public:
         uint64_t fingerprint = 14695981039346656037ull;
         for (uint8_t byte : bytes) { fingerprint ^= byte; fingerprint *= 1099511628211ull; }
         constexpr std::array<uint8_t, 12> signature{'L','Z','A','M','A','P','P','1',0,8,0,0};
-        if (bytes.size() != 18444 || fingerprint != 0x6b0062d1c6eb95dbull ||
-            !std::equal(signature.begin(), signature.end(), bytes.begin())) {
-            throw std::runtime_error("ammunition HUD App fixture fingerprint differs");
-        }
+        rejectIf(bytes.size() != 18444 || fingerprint != 0x6b0062d1c6eb95dbull ||
+                 !std::equal(signature.begin(), signature.end(), bytes.begin()),
+                 "ammunition HUD App fixture fingerprint differs");
         load();
         initSdl();
         playerCount_ = 2;
@@ -24090,11 +22997,10 @@ public:
         const int hudY = kScreenH - 46;
         FrameInspection first = inspectRenderedFrame("hud-stats-live-first");
         std::vector<uint32_t> firstPixels = fb_;
-        if (!frameInspector_.regionHasVariation(0, hudY, kScreenW, 46) ||
-            !frameInspector_.regionHasVariation(0, hudY + 18, 88, 20) ||
-            !frameInspector_.regionHasVariation(116, hudY + 6, 64, 34)) {
-            throw std::runtime_error("HUD stats panel did not render visible gauges/icons");
-        }
+        rejectIf(!frameInspector_.regionHasVariation(0, hudY, kScreenW, 46) ||
+                 !frameInspector_.regionHasVariation(0, hudY + 18, 88, 20) ||
+                 !frameInspector_.regionHasVariation(116, hudY + 6, 64, 34),
+                 "HUD stats panel did not render visible gauges/icons");
 
         energy_ = 21;
         lives_ = 1;
@@ -24104,14 +23010,13 @@ public:
         drainPlayerDamageCounters();
         sampleHudInventory(0, bombInventory_, originalPlayerState(1));
         FrameInspection second = inspectRenderedFrame("hud-stats-live-second");
-        if (second.hash == first.hash ||
-            !frameInspector_.regionChanged(firstPixels, 0, hudY, kScreenW, 46) ||
-            std::count(firstPixels.begin() + 165 * kScreenW + 1,
-                       firstPixels.begin() + 165 * kScreenW + 101, 0xffffff55u) != 73 ||
-            std::count(fb_.begin() + 165 * kScreenW + 1,
-                       fb_.begin() + 165 * kScreenW + 101, 0xffffff55u) != 21) {
-            throw std::runtime_error("HUD stats panel did not react to player/bomb stat changes");
-        }
+        rejectIf(second.hash == first.hash ||
+                 !frameInspector_.regionChanged(firstPixels, 0, hudY, kScreenW, 46) ||
+                 std::count(firstPixels.begin() + 165 * kScreenW + 1,
+                            firstPixels.begin() + 165 * kScreenW + 101, 0xffffff55u) != 73 ||
+                 std::count(fb_.begin() + 165 * kScreenW + 1,
+                            fb_.begin() + 165 * kScreenW + 101, 0xffffff55u) != 21,
+                 "HUD stats panel did not react to player/bomb stat changes");
 
         std::cout << "hud_stats_live=ok"
                   << " hp_visible=1 lives_visible=1 bombs_visible=1"
@@ -24343,11 +23248,10 @@ public:
             throw std::runtime_error("two-player HUD panel did not render visible split UI");
         }
         // The right view's frame must be the original's red scheme.
-        if (fb_[static_cast<size_t>(0) * kScreenW + 160] != 0xffaa0000u ||
-            fb_[static_cast<size_t>(80) * kScreenW + 161] != 0xffff5555u ||
-            fb_[static_cast<size_t>(80) * kScreenW + 0] != 0xffffffffu) {
-            throw std::runtime_error("two-player view frames lost the original colours");
-        }
+        rejectIf(fb_[static_cast<size_t>(0) * kScreenW + 160] != 0xffaa0000u ||
+                 fb_[static_cast<size_t>(80) * kScreenW + 161] != 0xffff5555u ||
+                 fb_[static_cast<size_t>(80) * kScreenW + 0] != 0xffffffffu,
+                 "two-player view frames lost the original colours");
 
         ++collected_;
         destroyed_ = static_cast<uint16_t>(std::min(level_.startingDestructibleTiles,
@@ -24618,31 +23522,8 @@ private:
     lezac::sound::SoundEngine sound_{sounds_};
     lezac::sound::SdlAudioOutput audioOutput_;
 
-
-
     const GranBank& gran_ = assets_.gran();
     const std::vector<Level>& levels_ = assets_.levels();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     std::function<void()> debugActorPassObserver_;
     FragmentObserver debugFragmentObserver_;
@@ -24655,65 +23536,10 @@ private:
     std::function<void(const char*)> debugReentryBoundaryObserver_;
     DamageLaneObserver debugDamageLaneObserver_;
 
-
-
-
-
-
     std::vector<uint32_t>& fb_ = canvas_.pixels();
     int gameplayViewWidth_ = kScreenW;
     lezac::rendering::ViewportLayout viewportLayout_;
     int playfieldConfiguredCount_ = 0;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-      // DS:79C8; flagged-word rejection leaves this byte unchanged.
-
-
-
-
 
     uint32_t governedRunDeadlineMs_ = 0;
     uint32_t governedRunStartMs_ = 0;
@@ -24721,98 +23547,96 @@ private:
     long governedRunTicks_ = 0;
     lezac::app::GovernedLoop governedLoop_;
 
-
-
-
-
     bool diagnosticMode_ = true;
     bool observeLiveDiagnostics_ = false;
     GameSession gameplay_{gameplayServices()};
     mutable lezac::diagnostics::GameplayReplay gameplayReplay_{gameplayServices()};
-    decltype(gameplayReplay_.fixture().clockedSoundEnabled_)& clockedSoundEnabled_ = gameplayReplay_.fixture().clockedSoundEnabled_;
-    decltype(gameplayReplay_.fixture().soundTimeline_)& soundTimeline_ = gameplayReplay_.fixture().soundTimeline_;
-    decltype(gameplayReplay_.fixture().level_)& level_ = gameplayReplay_.fixture().level_;
-    decltype(gameplayReplay_.fixture().levelIndex_)& levelIndex_ = gameplayReplay_.fixture().levelIndex_;
-    decltype(gameplayReplay_.fixture().playerCount_)& playerCount_ = gameplayReplay_.fixture().playerCount_;
-    decltype(gameplayReplay_.fixture().player_)& player_ = gameplayReplay_.fixture().player_;
-    decltype(gameplayReplay_.fixture().player2_)& player2_ = gameplayReplay_.fixture().player2_;
-    decltype(gameplayReplay_.fixture().spawnerStates_)& spawnerStates_ = gameplayReplay_.fixture().spawnerStates_;
-    decltype(gameplayReplay_.fixture().spawnerStorage_)& spawnerStorage_ = gameplayReplay_.fixture().spawnerStorage_;
-    decltype(gameplayReplay_.fixture().monsters_)& monsters_ = gameplayReplay_.fixture().monsters_;
-    decltype(gameplayReplay_.fixture().bossLinks_)& bossLinks_ = gameplayReplay_.fixture().bossLinks_;
-    decltype(gameplayReplay_.fixture().bossPresent_)& bossPresent_ = gameplayReplay_.fixture().bossPresent_;
-    decltype(gameplayReplay_.fixture().bossDefeated_)& bossDefeated_ = gameplayReplay_.fixture().bossDefeated_;
-    decltype(gameplayReplay_.fixture().bonusDrops_)& bonusDrops_ = gameplayReplay_.fixture().bonusDrops_;
-    decltype(gameplayReplay_.fixture().playerContacts_)& playerContacts_ = gameplayReplay_.fixture().playerContacts_;
-    decltype(gameplayReplay_.fixture().bombs_)& bombs_ = gameplayReplay_.fixture().bombs_;
-    decltype(gameplayReplay_.fixture().flashes_)& flashes_ = gameplayReplay_.fixture().flashes_;
-    decltype(gameplayReplay_.fixture().launchPadMarkers_)& launchPadMarkers_ = gameplayReplay_.fixture().launchPadMarkers_;
-    decltype(gameplayReplay_.fixture().transientActors_)& transientActors_ = gameplayReplay_.fixture().transientActors_;
-    decltype(gameplayReplay_.fixture().cameraShakeTicks_)& cameraShakeTicks_ = gameplayReplay_.fixture().cameraShakeTicks_;
-    decltype(gameplayReplay_.fixture().cameraShakeOffset_)& cameraShakeOffset_ = gameplayReplay_.fixture().cameraShakeOffset_;
-    decltype(gameplayReplay_.fixture().explosionEffects_)& explosionEffects_ = gameplayReplay_.fixture().explosionEffects_;
-    decltype(gameplayReplay_.fixture().flameRecords_)& flameRecords_ = gameplayReplay_.fixture().flameRecords_;
-    decltype(gameplayReplay_.fixture().debrisQueue_)& debrisQueue_ = gameplayReplay_.fixture().debrisQueue_;
-    decltype(gameplayReplay_.fixture().collapseQueue_)& collapseQueue_ = gameplayReplay_.fixture().collapseQueue_;
-    decltype(gameplayReplay_.fixture().damageLaneData_)& damageLaneData_ = gameplayReplay_.fixture().damageLaneData_;
-    decltype(gameplayReplay_.fixture().mapPlaneMemory_)& mapPlaneMemory_ = gameplayReplay_.fixture().mapPlaneMemory_;
-    decltype(gameplayReplay_.fixture().nextCollapseFragmentWord_)& nextCollapseFragmentWord_ = gameplayReplay_.fixture().nextCollapseFragmentWord_;
-    decltype(gameplayReplay_.fixture().bonusRainTicks_)& bonusRainTicks_ = gameplayReplay_.fixture().bonusRainTicks_;
-    decltype(gameplayReplay_.fixture().collected_)& collected_ = gameplayReplay_.fixture().collected_;
-    decltype(gameplayReplay_.fixture().destroyed_)& destroyed_ = gameplayReplay_.fixture().destroyed_;
-    decltype(gameplayReplay_.fixture().completeTimer_)& completeTimer_ = gameplayReplay_.fixture().completeTimer_;
-    decltype(gameplayReplay_.fixture().portalCooldown_)& portalCooldown_ = gameplayReplay_.fixture().portalCooldown_;
-    decltype(gameplayReplay_.fixture().triggerCooldown_)& triggerCooldown_ = gameplayReplay_.fixture().triggerCooldown_;
-    decltype(gameplayReplay_.fixture().portalCooldown2_)& portalCooldown2_ = gameplayReplay_.fixture().portalCooldown2_;
-    decltype(gameplayReplay_.fixture().triggerCooldown2_)& triggerCooldown2_ = gameplayReplay_.fixture().triggerCooldown2_;
-    decltype(gameplayReplay_.fixture().portalDownConsumed_)& portalDownConsumed_ = gameplayReplay_.fixture().portalDownConsumed_;
-    decltype(gameplayReplay_.fixture().energy_)& energy_ = gameplayReplay_.fixture().energy_;
-    decltype(gameplayReplay_.fixture().energy2_)& energy2_ = gameplayReplay_.fixture().energy2_;
-    decltype(gameplayReplay_.fixture().lives_)& lives_ = gameplayReplay_.fixture().lives_;
-    decltype(gameplayReplay_.fixture().lives2_)& lives2_ = gameplayReplay_.fixture().lives2_;
-    decltype(gameplayReplay_.fixture().playerDead_)& playerDead_ = gameplayReplay_.fixture().playerDead_;
-    decltype(gameplayReplay_.fixture().player2Dead_)& player2Dead_ = gameplayReplay_.fixture().player2Dead_;
-    decltype(gameplayReplay_.fixture().reentryTimer_)& reentryTimer_ = gameplayReplay_.fixture().reentryTimer_;
-    decltype(gameplayReplay_.fixture().reentryTimer2_)& reentryTimer2_ = gameplayReplay_.fixture().reentryTimer2_;
-    bool& reentryFire1_ = gameplayReplay_.fixture().fireLatches_.first;
-    bool& reentryFire2_ = gameplayReplay_.fixture().fireLatches_.second;
-    decltype(gameplayReplay_.fixture().reentryGate_)& reentryGate_ = gameplayReplay_.fixture().reentryGate_;
-    uint8_t& noActivePlayerTicks_ = gameplayReplay_.fixture().sharedWait_.ticks;
-    bool& levelRestartPromoted_ = gameplayReplay_.fixture().sharedWait_.promoted;
-    decltype(gameplayReplay_.fixture().levelIntroFrame_)& levelIntroFrame_ = gameplayReplay_.fixture().levelIntroFrame_;
-    decltype(gameplayReplay_.fixture().deathStateTimer_)& deathStateTimer_ = gameplayReplay_.fixture().deathStateTimer_;
-    decltype(gameplayReplay_.fixture().deathStateTimer2_)& deathStateTimer2_ = gameplayReplay_.fixture().deathStateTimer2_;
-    decltype(gameplayReplay_.fixture().pendingLifeLoss_)& pendingLifeLoss_ = gameplayReplay_.fixture().pendingLifeLoss_;
-    decltype(gameplayReplay_.fixture().pendingLifeLoss2_)& pendingLifeLoss2_ = gameplayReplay_.fixture().pendingLifeLoss2_;
-    decltype(gameplayReplay_.fixture().state2Visual_)& state2Visual_ = gameplayReplay_.fixture().state2Visual_;
-    decltype(gameplayReplay_.fixture().state2Visual2_)& state2Visual2_ = gameplayReplay_.fixture().state2Visual2_;
-    decltype(gameplayReplay_.fixture().state2Effect_)& state2Effect_ = gameplayReplay_.fixture().state2Effect_;
-    decltype(gameplayReplay_.fixture().state2Effect2_)& state2Effect2_ = gameplayReplay_.fixture().state2Effect2_;
-    decltype(gameplayReplay_.fixture().state2VisualCursorPreview_)& state2VisualCursorPreview_ = gameplayReplay_.fixture().state2VisualCursorPreview_;
-    decltype(gameplayReplay_.fixture().state2VisualRowPreview_)& state2VisualRowPreview_ = gameplayReplay_.fixture().state2VisualRowPreview_;
-    decltype(gameplayReplay_.fixture().damageCooldown_)& damageCooldown_ = gameplayReplay_.fixture().damageCooldown_;
-    decltype(gameplayReplay_.fixture().damageCooldown2_)& damageCooldown2_ = gameplayReplay_.fixture().damageCooldown2_;
-    decltype(gameplayReplay_.fixture().levelResetGeneration_)& levelResetGeneration_ = gameplayReplay_.fixture().levelResetGeneration_;
-    decltype(gameplayReplay_.fixture().bombInventory_)& bombInventory_ = gameplayReplay_.fixture().bombInventory_;
-    decltype(gameplayReplay_.fixture().bombInventory2_)& bombInventory2_ = gameplayReplay_.fixture().bombInventory2_;
-    decltype(gameplayReplay_.fixture().weaponSwitchHoldTicks_)& weaponSwitchHoldTicks_ = gameplayReplay_.fixture().weaponSwitchHoldTicks_;
-    decltype(gameplayReplay_.fixture().weaponSwitchHoldTicks2_)& weaponSwitchHoldTicks2_ = gameplayReplay_.fixture().weaponSwitchHoldTicks2_;
-    decltype(gameplayReplay_.fixture().logicTick_)& logicTick_ = gameplayReplay_.fixture().logicTick_;
-    decltype(gameplayReplay_.fixture().nextActorOrder_)& nextActorOrder_ = gameplayReplay_.fixture().nextActorOrder_;
-    decltype(gameplayReplay_.fixture().actorSlots_)& actorSlots_ = gameplayReplay_.fixture().actorSlots_;
-    decltype(gameplayReplay_.fixture().monsterTileDamageDelta_)& monsterTileDamageDelta_ = gameplayReplay_.fixture().monsterTileDamageDelta_;
-    decltype(gameplayReplay_.fixture().tileSeederResult_)& tileSeederResult_ = gameplayReplay_.fixture().tileSeederResult_;
-    decltype(gameplayReplay_.fixture().legacyActorSeedsEnabled_)& legacyActorSeedsEnabled_ = gameplayReplay_.fixture().legacyActorSeedsEnabled_;
-    decltype(gameplayReplay_.fixture().legacyActorAdoptions_)& legacyActorAdoptions_ = gameplayReplay_.fixture().legacyActorAdoptions_;
-    decltype(gameplayReplay_.fixture().legacyActorRetirements_)& legacyActorRetirements_ = gameplayReplay_.fixture().legacyActorRetirements_;
-    decltype(gameplayReplay_.fixture().pendingActorConversions_)& pendingActorConversions_ = gameplayReplay_.fixture().pendingActorConversions_;
-    decltype(gameplayReplay_.fixture().orderedActorPass_)& orderedActorPass_ = gameplayReplay_.fixture().orderedActorPass_;
-    decltype(gameplayReplay_.fixture().randomSeed_)& randomSeed_ = gameplayReplay_.fixture().randomSeed_;
-    decltype(gameplayReplay_.fixture().corpseRewardRoll_)& corpseRewardRoll_ = gameplayReplay_.fixture().corpseRewardRoll_;
-    decltype(gameplayReplay_.fixture().score_)& score_ = gameplayReplay_.fixture().score_;
-    decltype(gameplayReplay_.fixture().score2_)& score2_ = gameplayReplay_.fixture().score2_;
+    GameplayFixture& replayState_ = gameplayReplay_.fixture();
 
-void initSdl() {
+    decltype(GameplayFixture::clockedSoundEnabled_)& clockedSoundEnabled_ = replayState_.clockedSoundEnabled_;
+    decltype(GameplayFixture::soundTimeline_)& soundTimeline_ = replayState_.soundTimeline_;
+    decltype(GameplayFixture::level_)& level_ = replayState_.level_;
+    decltype(GameplayFixture::levelIndex_)& levelIndex_ = replayState_.levelIndex_;
+    decltype(GameplayFixture::playerCount_)& playerCount_ = replayState_.playerCount_;
+    decltype(GameplayFixture::player_)& player_ = replayState_.player_;
+    decltype(GameplayFixture::player2_)& player2_ = replayState_.player2_;
+    decltype(GameplayFixture::spawnerStates_)& spawnerStates_ = replayState_.spawnerStates_;
+    decltype(GameplayFixture::spawnerStorage_)& spawnerStorage_ = replayState_.spawnerStorage_;
+    decltype(GameplayFixture::monsters_)& monsters_ = replayState_.monsters_;
+    decltype(GameplayFixture::bossLinks_)& bossLinks_ = replayState_.bossLinks_;
+    decltype(GameplayFixture::bossPresent_)& bossPresent_ = replayState_.bossPresent_;
+    decltype(GameplayFixture::bossDefeated_)& bossDefeated_ = replayState_.bossDefeated_;
+    decltype(GameplayFixture::bonusDrops_)& bonusDrops_ = replayState_.bonusDrops_;
+    decltype(GameplayFixture::playerContacts_)& playerContacts_ = replayState_.playerContacts_;
+    decltype(GameplayFixture::bombs_)& bombs_ = replayState_.bombs_;
+    decltype(GameplayFixture::flashes_)& flashes_ = replayState_.flashes_;
+    decltype(GameplayFixture::launchPadMarkers_)& launchPadMarkers_ = replayState_.launchPadMarkers_;
+    decltype(GameplayFixture::transientActors_)& transientActors_ = replayState_.transientActors_;
+    decltype(GameplayFixture::cameraShakeTicks_)& cameraShakeTicks_ = replayState_.cameraShakeTicks_;
+    decltype(GameplayFixture::cameraShakeOffset_)& cameraShakeOffset_ = replayState_.cameraShakeOffset_;
+    decltype(GameplayFixture::explosionEffects_)& explosionEffects_ = replayState_.explosionEffects_;
+    decltype(GameplayFixture::flameRecords_)& flameRecords_ = replayState_.flameRecords_;
+    decltype(GameplayFixture::debrisQueue_)& debrisQueue_ = replayState_.debrisQueue_;
+    decltype(GameplayFixture::collapseQueue_)& collapseQueue_ = replayState_.collapseQueue_;
+    decltype(GameplayFixture::damageLaneData_)& damageLaneData_ = replayState_.damageLaneData_;
+    decltype(GameplayFixture::mapPlaneMemory_)& mapPlaneMemory_ = replayState_.mapPlaneMemory_;
+    decltype(GameplayFixture::nextCollapseFragmentWord_)& nextCollapseFragmentWord_ = replayState_.nextCollapseFragmentWord_;
+    decltype(GameplayFixture::bonusRainTicks_)& bonusRainTicks_ = replayState_.bonusRainTicks_;
+    decltype(GameplayFixture::collected_)& collected_ = replayState_.collected_;
+    decltype(GameplayFixture::destroyed_)& destroyed_ = replayState_.destroyed_;
+    decltype(GameplayFixture::completeTimer_)& completeTimer_ = replayState_.completeTimer_;
+    decltype(GameplayFixture::portalCooldown_)& portalCooldown_ = replayState_.portalCooldown_;
+    decltype(GameplayFixture::triggerCooldown_)& triggerCooldown_ = replayState_.triggerCooldown_;
+    decltype(GameplayFixture::portalCooldown2_)& portalCooldown2_ = replayState_.portalCooldown2_;
+    decltype(GameplayFixture::triggerCooldown2_)& triggerCooldown2_ = replayState_.triggerCooldown2_;
+    decltype(GameplayFixture::portalDownConsumed_)& portalDownConsumed_ = replayState_.portalDownConsumed_;
+    decltype(GameplayFixture::energy_)& energy_ = replayState_.energy_;
+    decltype(GameplayFixture::energy2_)& energy2_ = replayState_.energy2_;
+    decltype(GameplayFixture::lives_)& lives_ = replayState_.lives_;
+    decltype(GameplayFixture::lives2_)& lives2_ = replayState_.lives2_;
+    decltype(GameplayFixture::playerDead_)& playerDead_ = replayState_.playerDead_;
+    decltype(GameplayFixture::player2Dead_)& player2Dead_ = replayState_.player2Dead_;
+    decltype(GameplayFixture::reentryTimer_)& reentryTimer_ = replayState_.reentryTimer_;
+    decltype(GameplayFixture::reentryTimer2_)& reentryTimer2_ = replayState_.reentryTimer2_;
+    bool& reentryFire1_ = replayState_.fireLatches_.first;
+    bool& reentryFire2_ = replayState_.fireLatches_.second;
+    decltype(GameplayFixture::reentryGate_)& reentryGate_ = replayState_.reentryGate_;
+    uint8_t& noActivePlayerTicks_ = replayState_.sharedWait_.ticks;
+    bool& levelRestartPromoted_ = replayState_.sharedWait_.promoted;
+    decltype(GameplayFixture::levelIntroFrame_)& levelIntroFrame_ = replayState_.levelIntroFrame_;
+    decltype(GameplayFixture::deathStateTimer_)& deathStateTimer_ = replayState_.deathStateTimer_;
+    decltype(GameplayFixture::deathStateTimer2_)& deathStateTimer2_ = replayState_.deathStateTimer2_;
+    decltype(GameplayFixture::pendingLifeLoss_)& pendingLifeLoss_ = replayState_.pendingLifeLoss_;
+    decltype(GameplayFixture::pendingLifeLoss2_)& pendingLifeLoss2_ = replayState_.pendingLifeLoss2_;
+    decltype(GameplayFixture::state2Visual_)& state2Visual_ = replayState_.state2Visual_;
+    decltype(GameplayFixture::state2Visual2_)& state2Visual2_ = replayState_.state2Visual2_;
+    decltype(GameplayFixture::state2Effect_)& state2Effect_ = replayState_.state2Effect_;
+    decltype(GameplayFixture::state2Effect2_)& state2Effect2_ = replayState_.state2Effect2_;
+    decltype(GameplayFixture::state2VisualCursorPreview_)& state2VisualCursorPreview_ = replayState_.state2VisualCursorPreview_;
+    decltype(GameplayFixture::state2VisualRowPreview_)& state2VisualRowPreview_ = replayState_.state2VisualRowPreview_;
+    decltype(GameplayFixture::damageCooldown_)& damageCooldown_ = replayState_.damageCooldown_;
+    decltype(GameplayFixture::damageCooldown2_)& damageCooldown2_ = replayState_.damageCooldown2_;
+    decltype(GameplayFixture::levelResetGeneration_)& levelResetGeneration_ = replayState_.levelResetGeneration_;
+    decltype(GameplayFixture::bombInventory_)& bombInventory_ = replayState_.bombInventory_;
+    decltype(GameplayFixture::bombInventory2_)& bombInventory2_ = replayState_.bombInventory2_;
+    decltype(GameplayFixture::weaponSwitchHoldTicks_)& weaponSwitchHoldTicks_ = replayState_.weaponSwitchHoldTicks_;
+    decltype(GameplayFixture::weaponSwitchHoldTicks2_)& weaponSwitchHoldTicks2_ = replayState_.weaponSwitchHoldTicks2_;
+    decltype(GameplayFixture::logicTick_)& logicTick_ = replayState_.logicTick_;
+    decltype(GameplayFixture::nextActorOrder_)& nextActorOrder_ = replayState_.nextActorOrder_;
+    decltype(GameplayFixture::actorSlots_)& actorSlots_ = replayState_.actorSlots_;
+    decltype(GameplayFixture::monsterTileDamageDelta_)& monsterTileDamageDelta_ = replayState_.monsterTileDamageDelta_;
+    // DS:79C8; flagged-word rejection leaves this byte unchanged.
+    decltype(GameplayFixture::tileSeederResult_)& tileSeederResult_ = replayState_.tileSeederResult_;
+    decltype(GameplayFixture::legacyActorSeedsEnabled_)& legacyActorSeedsEnabled_ = replayState_.legacyActorSeedsEnabled_;
+    decltype(GameplayFixture::legacyActorAdoptions_)& legacyActorAdoptions_ = replayState_.legacyActorAdoptions_;
+    decltype(GameplayFixture::legacyActorRetirements_)& legacyActorRetirements_ = replayState_.legacyActorRetirements_;
+    decltype(GameplayFixture::pendingActorConversions_)& pendingActorConversions_ = replayState_.pendingActorConversions_;
+    decltype(GameplayFixture::randomSeed_)& randomSeed_ = replayState_.randomSeed_;
+    decltype(GameplayFixture::corpseRewardRoll_)& corpseRewardRoll_ = replayState_.corpseRewardRoll_;
+    decltype(GameplayFixture::score_)& score_ = replayState_.score_;
+    decltype(GameplayFixture::score2_)& score2_ = replayState_.score2_;
+
+    void initSdl() {
         sdl_.initialize();
         display_.initialize();
         initAudio();
@@ -25131,9 +23955,8 @@ void initSdl() {
     static int16_t playerWalkVelocity(int16_t velocity, bool left, bool right, bool bottom) { return lezac::diagnostics::GameplayReplay::playerWalkVelocity(velocity, left, right, bottom); }
 
     AutoplayRouteResult autoplayLevel1BombRoute() {
-        if (ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0) {
-            throw std::runtime_error("level1 autoplayer requires active one-player level 1");
-        }
+        rejectIf(ui_.snapshot().menu || playerCount_ != 1 || levelIndex_ != 0,
+                 "level1 autoplayer requires active one-player level 1");
 
         // Standing on the same level-1 floor run (player y = 168), the
         // recovered placement mapping ((px+4)>>3, py>>3) puts the bomb's
@@ -25179,18 +24002,15 @@ void initSdl() {
                 stagnantFrames = 0;
                 lastX = currentX;
             }
-            if (stagnantFrames > 45) {
-                throw std::runtime_error("level1 autoplayer stalled before target tile");
-            }
+            rejectIf(stagnantFrames > 45, "level1 autoplayer stalled before target tile");
         }
 
         result.finalX = static_cast<int>(player_.x);
         result.finalY = static_cast<int>(player_.y);
         result.bombTileX = (static_cast<int>(player_.x) + 4) / kTileSize;
         result.bombTileY = static_cast<int>(player_.y) / kTileSize;
-        if (result.bombTileX != kTargetBombX || result.bombTileY != kTargetBombY || player_.vx8 != 0) {
-            throw std::runtime_error("level1 autoplayer did not reach target tile");
-        }
+        rejectIf(result.bombTileX != kTargetBombX || result.bombTileY != kTargetBombY || player_.vx8 != 0,
+                 "level1 autoplayer did not reach target tile");
         // The collected object's one-way platform can move into the actor's
         // lower row. It supports from below but is not a full solid AABB.
         for (int y = result.bombTileY; y <= result.bombTileY + 1; ++y) {
@@ -25374,13 +24194,12 @@ void initSdl() {
         logicTick_ = 3015;
         updateMonsters(1.0f / 60.0f);
         const auto& observed = monsters_.at(0);
-        if (observed.x != 644 || observed.y != 136 || observed.vx8 != 264 ||
-            observed.vy8 != 0 || observed.fracX != 168 || observed.fracY != 0 ||
-            observed.hp != 5 || observed.animCursor != 53 || observed.animFrame != 54 ||
-            observed.animStart != 53 || observed.animEnd != 55 || observed.animTick != 0 ||
-            observed.animDelay != 2 || observed.animMode != 1 || observed.animStep != 1) {
-            throw std::runtime_error("static walker native facing boundary mismatch");
-        }
+        rejectIf(observed.x != 644 || observed.y != 136 || observed.vx8 != 264 ||
+                 observed.vy8 != 0 || observed.fracX != 168 || observed.fracY != 0 ||
+                 observed.hp != 5 || observed.animCursor != 53 || observed.animFrame != 54 ||
+                 observed.animStart != 53 || observed.animEnd != 55 || observed.animTick != 0 ||
+                 observed.animDelay != 2 || observed.animMode != 1 || observed.animStep != 1,
+                 "static walker native facing boundary mismatch");
         int cases = 1;
         for (uint8_t kind : {2, 3, 4}) {
             for (int16_t velocity : {int16_t{-264}, int16_t{264}, int16_t{0}}) {
@@ -25394,11 +24213,10 @@ void initSdl() {
                 monster.animFrame = static_cast<uint8_t>(monster.animStart + 1);
                 monster.animTick = 2;
                 reselectWalkerFacing(monster);
-                if (monster.animCursor != (velocity == 0 ? monster.animEnd : monster.animStart) ||
-                    monster.animFrame != monster.animStart + 1 || monster.animTick != 2 ||
-                    monster.animStart != range[0] || monster.animEnd != range[1]) {
-                    throw std::runtime_error("static walker facing latch mismatch");
-                }
+                rejectIf(monster.animCursor != (velocity == 0 ? monster.animEnd : monster.animStart) ||
+                         monster.animFrame != monster.animStart + 1 || monster.animTick != 2 ||
+                         monster.animStart != range[0] || monster.animEnd != range[1],
+                         "static walker facing latch mismatch");
                 ++cases;
             }
         }
@@ -25608,25 +24426,19 @@ void initSdl() {
                 }
             }
         }
-        if (destroyed_ < target) {
-            throw std::runtime_error("level lacks enough destructible progress tiles");
-        }
+        rejectIf(destroyed_ < target, "level lacks enough destructible progress tiles");
     }
 
     void smokeCompleteCurrentLevelFromMapProgress() {
         int startLevel = levelIndex_;
         collectAllObjectiveTilesForSmoke();
         damageRequiredTilesForSmoke();
-        if (!isComplete()) {
-            throw std::runtime_error("map progress did not satisfy level completion");
-        }
+        rejectIf(!isComplete(), "map progress did not satisfy level completion");
         for (int i = 0; i <= 100; ++i) {
             updateLevelCompletion();
         }
         int expectedLevel = (startLevel + 1) % static_cast<int>(levels_.size());
-        if (levelIndex_ != expectedLevel) {
-            throw std::runtime_error("level completion did not advance to next level");
-        }
+        rejectIf(levelIndex_ != expectedLevel, "level completion did not advance to next level");
         // updateLevelCompletion() latches the level-complete hook without
         // pumping it; clear it so the smoke helper leaves no stale request.
         clearSoundLatch();
@@ -25638,15 +24450,9 @@ void initSdl() {
                 uint8_t tile = tileAt(x, y);
                 if (!isBombObjectTile(tile)) continue;
                 int before = destroyed_;
-                if (!consumeBombObjectTile(x, y)) {
-                    throw std::runtime_error("bomb object tile was not consumed");
-                }
-                if (destroyed_ != before) {
-                    throw std::runtime_error("bomb object consumption changed physical destruction");
-                }
-                if (tileAt(x, y) == tile) {
-                    throw std::runtime_error("bomb object tile did not change after consumption");
-                }
+                rejectIf(!consumeBombObjectTile(x, y), "bomb object tile was not consumed");
+                rejectIf(destroyed_ != before, "bomb object consumption changed physical destruction");
+                rejectIf(tileAt(x, y) == tile, "bomb object tile did not change after consumption");
                 return;
             }
         }

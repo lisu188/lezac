@@ -3,6 +3,7 @@
 #include "diagnostics/original_image.hpp"
 #include "resources/binary.hpp"
 #include "resources/io.hpp"
+#include "resources/sound.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -14,7 +15,6 @@
 
 namespace lezac::diagnostics {
 using namespace sound;
-using resources::SoundEffectRecord;
 using resources::readFile;
 using resources::le16;
 
@@ -116,27 +116,23 @@ void SoundDiagnostics::debugSoundCursorSegments() {
 }
 
 void SoundDiagnostics::debugSonRawRoundtrip() {
-    auto rawBytes = readFile("PROEFS.SON");
+    const auto rawBytes = readFile("PROEFS.SON");
     if (rawBytes.size() < 2) {
         throw std::runtime_error("PROEFS.SON is too small");
     }
-    uint16_t stepCount = le16(rawBytes, 0);
-    size_t payloadSize = rawBytes.size() - 2;
-    if (stepCount != 0x82 || payloadSize != static_cast<size_t>(stepCount) * 6) {
+    const uint16_t stepCount = le16(rawBytes, 0);
+    const size_t payloadSize = rawBytes.size() - 2;
+    if (stepCount != 0x82 || payloadSize != stepCount * resources::kSoundStepSize) {
         throw std::runtime_error("PROEFS.SON raw step layout mismatch");
     }
-    std::vector<uint8_t> jsonPayload;
-    for (const SoundEffectRecord& record : sound_.bank().records) {
-        jsonPayload.insert(jsonPayload.end(), record.bytes.begin(), record.bytes.end());
-    }
-    if (jsonPayload.size() != payloadSize ||
-        !std::equal(jsonPayload.begin(), jsonPayload.end(), rawBytes.begin() + 2)) {
+    const auto json = resources::loadSon("PROEFS.SON.json");
+    if (!std::equal(json.payload.begin(), json.payload.end(), rawBytes.begin() + 2, rawBytes.end())) {
         throw std::runtime_error("PROEFS.SON raw/json payload mismatch");
     }
     std::cout << "son_raw_roundtrip=ok raw_size=" << rawBytes.size()
               << " step_count=" << stepCount
               << " payload_size=" << payloadSize
-              << " json_chunks=" << sound_.bank().records.size() << '\n';
+              << " json_chunks=" << json.records.size() << '\n';
 }
 
 void SoundDiagnostics::debugSoundLoaderStaticModel() {

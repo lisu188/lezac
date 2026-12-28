@@ -5714,7 +5714,6 @@ public:
     void debugRecordEntryStaticModel() { lezac::diagnostics::UiDiagnostics::debugRecordEntryStaticModel(); }
 
     void debugCoreResourceRawRoundtrip() {
-        load();
         auto metrics = [](const std::vector<uint8_t>& bytes) {
             struct Metrics {
                 uint64_t sum = 0;
@@ -5773,24 +5772,26 @@ public:
                  tilesRaw.size() < 2,
                  "core raw resource size preflight failed");
 
-        Palette rawPalette = loadPalette(paletteRaw, 0);
-        Palette rawBackgroundPalette = loadPalette(backgroundRaw, 0);
-        rejectIf(!samePalette(rawPalette, palette_) ||
-                 !samePalette(rawBackgroundPalette, backgroundPalette_),
+        // The comparison must read both formats regardless of the gameplay asset selector.
+        const auto jsonPalette = lezac::resources::loadPaletteFile("BOMPAL.PAL.json");
+        Palette jsonBackgroundPalette{};
+        const auto jsonBackground = lezac::resources::loadBackground("SFONLEF.ZBG.json", jsonBackgroundPalette);
+        rejectIf(!samePalette(loadPalette(paletteRaw, 0), jsonPalette) ||
+                 !samePalette(loadPalette(backgroundRaw, 0), jsonBackgroundPalette),
                  "raw palette data does not match JSON resources");
 
-        std::vector<uint8_t> backgroundPixels = decodeRawBackground(backgroundRaw);
-        rejectIf(background_.width != kBackgroundW || background_.height != kBackgroundH ||
+        const auto backgroundPixels = decodeRawBackground(backgroundRaw);
+        rejectIf(jsonBackground.width != kBackgroundW || jsonBackground.height != kBackgroundH ||
                  backgroundPixels.size() != static_cast<size_t>(kBackgroundW) * kBackgroundH ||
-                 background_.pixels != backgroundPixels,
+                 jsonBackground.pixels != backgroundPixels,
                  "raw background data does not match JSON resource");
 
-        int rawTileCount = static_cast<int>((tilesRaw[0] << 8) | tilesRaw[1]);
-        size_t tilePayloadSize = tilesRaw.size() - 2;
-        rejectIf(rawTileCount != 132 || tiles_.count != rawTileCount ||
+        const auto jsonTiles = lezac::resources::loadTiles("CARO.CAR.json");
+        const int rawTileCount = (tilesRaw[0] << 8) | tilesRaw[1];
+        const size_t tilePayloadSize = tilesRaw.size() - 2;
+        rejectIf(rawTileCount != 132 || jsonTiles.count != rawTileCount ||
                  tilePayloadSize != static_cast<size_t>(rawTileCount) * kTileSize * kTileSize ||
-                 tiles_.pixels.size() != tilePayloadSize ||
-                 !std::equal(tiles_.pixels.begin(), tiles_.pixels.end(), tilesRaw.begin() + 2),
+                 !std::equal(jsonTiles.pixels.begin(), jsonTiles.pixels.end(), tilesRaw.begin() + 2, tilesRaw.end()),
                  "raw tile data does not match JSON resource");
 
         auto paletteMetrics = metrics(paletteRaw);
@@ -7394,8 +7395,7 @@ public:
     }
 
     void debugSonRawRoundtrip() {
-        load();
-        lezac::diagnostics::SoundDiagnostics(sound_).debugSonRawRoundtrip();
+        lezac::diagnostics::SoundDiagnostics::debugSonRawRoundtrip();
     }
 
     void debugSoundLoaderStaticModel() {
@@ -11405,17 +11405,14 @@ public:
     }
 
     void debugSpriteRawRoundtrip() {
-        load();
-
         struct BankCheck {
             const char* rawPath;
-            const SpriteBank* jsonBank;
             const char* countLabel;
         };
         const std::array<BankCheck, 3> banks{{
-            {"BOMOMIMK.SPR", &sprites_, "bomomimk"},
-            {"PROVA.SPR", &altSprites_, "prova"},
-            {"FONTS.SPR", &fontSprites_, "fonts"},
+            {"BOMOMIMK.SPR", "bomomimk"},
+            {"PROVA.SPR", "prova"},
+            {"FONTS.SPR", "fonts"},
         }};
 
         size_t totalRawBytes = 0;
@@ -11429,9 +11426,9 @@ public:
 
         for (size_t bankIndex = 0; bankIndex < banks.size(); ++bankIndex) {
             const BankCheck& check = banks[bankIndex];
-            auto rawBytes = readFile(check.rawPath);
-            SpriteBank rawBank = loadRawSprites(check.rawPath);
-            const SpriteBank& jsonBank = *check.jsonBank;
+            const auto rawBytes = readFile(check.rawPath);
+            const auto rawBank = loadRawSprites(check.rawPath);
+            const auto jsonBank = lezac::resources::loadSprites(std::string(check.rawPath) + ".json");
             if (rawBank.sprites.size() != jsonBank.sprites.size()) {
                 throw std::runtime_error(std::string(check.rawPath) +
                                          " raw/json sprite count mismatch");

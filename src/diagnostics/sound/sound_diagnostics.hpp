@@ -10,7 +10,7 @@ public:
     void debugSounds();
     void debugSoundRender();
     void debugSoundCursorSegments();
-    void debugSonRawRoundtrip();
+    static void debugSonRawRoundtrip();
     void debugSoundLoaderStaticModel();
     void debugSonStepFields();
     void debugSonTailFieldMutation();

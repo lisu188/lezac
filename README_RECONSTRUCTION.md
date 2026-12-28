@@ -1420,8 +1420,11 @@ debris tags `0x4e21`/`0x4ee8`. It remains a C++ arithmetic/model check with
   vertical gradient. See `docs/GHIDRA_NOTES.md`.
 - `CARO.CAR` 132-tile 8x8 tile bank loading.
   `--debug-core-resource-raw-roundtrip` verifies those three original binary
-  files against the converted JSON resources, including the background RLE
-  expansion to 124,548 pixels and the 8,448-byte CARO tile payload.
+  files against the converted JSON resources, including the 64,000 visible
+  title pixels and the 8,448-byte CARO tile payload. Like the sprite and SON
+  round-trip commands, it reads both formats regardless of the gameplay asset
+  selector. Run `ctest --test-dir build -R '^asset_roundtrips$' --output-on-failure`
+  to exercise mismatched copies without editing the shipped files.
 - `FONTS.SPR`, `PROVA.SPR`, and `BOMOMIMK.SPR` sprite-bank loading. The
   `--debug-sprite-layout-static-model` diagnostic pins the original raw
   count/header/payload walk for all three banks, including exact per-bank byte

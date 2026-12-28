@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace lezac::diagnostics {
@@ -17,7 +18,8 @@ struct FrameInspection {
 class FrameInspector {
 public:
     explicit FrameInspector(const rendering::Canvas& canvas) : canvas_(canvas) {}
-    FrameInspection inspectRenderedFrame(const std::string& label) const;
+    FrameInspection measureFrame(const std::string& label) const;
+    FrameInspection inspectRenderedFrame(const std::string& label, std::string_view kind = "frame") const;
     bool regionHasVariation(int x, int y, int w, int h) const;
     bool regionChanged(const std::vector<uint32_t>& before, int x, int y, int w, int h) const;
     size_t countColorInRegion(int x, int y, int w, int h, uint32_t color) const;

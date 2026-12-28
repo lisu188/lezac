@@ -120,6 +120,7 @@ using namespace lezac::gameplay::detail;
 
 using lezac::rendering::argb;
 
+using lezac::diagnostics::bareHex2;
 using lezac::diagnostics::hex2;
 using lezac::diagnostics::hex4;
 using lezac::diagnostics::hex64;
@@ -9347,27 +9348,16 @@ public:
                      "backup_preserved=1 seeded=1 natural_route=0 whole_game_parity=0\n";
     }
 
+    static std::string visualRowText(const State2VisualRow& row) {
+        return std::format("{:02x},{:02x},{:02x},{:02x}", row.row0, row.row1, row.row2, row.row3);
+    }
+
     void debugOriginalState2VisualRowModel() {
         constexpr uint8_t kDrawOffsetXByte = 0x10;
         constexpr uint8_t kDrawOffsetYByte = 0x10;
         constexpr uint8_t kStableRow2Byte = 0x7d;
         constexpr uint8_t kFirstSpriteIndexByte = 0x43;
         constexpr uint8_t kLastSpriteIndexByte = 0x48;
-
-        auto bareHex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto prefixedHex2 = [&](uint8_t value) {
-            return std::string("0x") + bareHex2(value);
-        };
-        auto rowText = [&](const State2VisualRow& row) {
-            return bareHex2(row.frame) + ":" + bareHex2(row.row0) + "," +
-                   bareHex2(row.row1) + "," + bareHex2(row.row2) + "," +
-                   bareHex2(row.row3);
-        };
 
         std::ostringstream rows;
         std::ostringstream row0Sequence;
@@ -9395,7 +9385,7 @@ public:
                 row3Sequence << ',';
                 spriteCandidates << ',';
             }
-            rows << rowText(row);
+            rows << bareHex2(row.frame) << ':' << visualRowText(row);
             row0Sequence << bareHex2(row.row0);
             row1Sequence << bareHex2(row.row1);
             row2Sequence << bareHex2(row.row2);
@@ -9420,13 +9410,13 @@ public:
                   << " sprite_source=row_byte3"
                   << " sprite_candidates=" << spriteCandidates.str()
                   << " field_candidates=row0_draw_x,row1_draw_y,row2_constant,row3_sprite_index"
-                  << " draw_offset_bytes=" << prefixedHex2(kDrawOffsetXByte)
-                  << ',' << prefixedHex2(kDrawOffsetYByte)
+                  << " draw_offset_bytes=" << hex2(kDrawOffsetXByte)
+                  << ',' << hex2(kDrawOffsetYByte)
                   << " draw_offset_candidate=16,16"
-                  << " row2_constant=" << prefixedHex2(kStableRow2Byte)
+                  << " row2_constant=" << hex2(kStableRow2Byte)
                   << " row3_sprite_index_range="
-                  << prefixedHex2(kFirstSpriteIndexByte) << ".."
-                  << prefixedHex2(kLastSpriteIndexByte)
+                  << hex2(kFirstSpriteIndexByte) << ".."
+                  << hex2(kLastSpriteIndexByte)
                   << " range_guard=1"
                   << " visual_claim=0"
                   << " ghidra=1000:6053\n";
@@ -9472,13 +9462,9 @@ public:
             return metrics;
         };
 
-        auto metricsText = [](int index, const SpriteMetrics& metrics) {
-            std::ostringstream oss;
-            oss << index << ':' << metrics.width << 'x' << metrics.height
-                << ":nonzero" << metrics.nonzero << ":bbox" << metrics.minX
-                << ',' << metrics.minY << ',' << metrics.maxX << ','
-                << metrics.maxY;
-            return oss.str();
+        auto metricsText = [](int index, const SpriteMetrics& m) {
+            return std::format("{}:{}x{}:nonzero{}:bbox{},{},{},{}", index, m.width, m.height,
+                               m.nonzero, m.minX, m.minY, m.maxX, m.maxY);
         };
 
         std::ostringstream row3Sprites;
@@ -9541,34 +9527,6 @@ public:
             FrameInspection cursorInspection;
         };
 
-        auto bareHex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto rowText = [&](const State2VisualRow& row) {
-            return bareHex2(row.row0) + "," + bareHex2(row.row1) + "," +
-                   bareHex2(row.row2) + "," + bareHex2(row.row3);
-        };
-        auto inspectBuffer = [&](const std::string& label) {
-            if (fb_.empty()) {
-                throw std::runtime_error(label + " frame buffer is empty");
-            }
-            FrameInspection inspection;
-            uint32_t first = fb_.front();
-            uint64_t hash = 1469598103934665603ull;
-            for (uint32_t pixelValue : fb_) {
-                if (pixelValue != first) ++inspection.changedPixels;
-                hash ^= static_cast<uint64_t>(pixelValue);
-                hash *= 1099511628211ull;
-            }
-            inspection.hash = hash;
-            if (inspection.changedPixels == 0) {
-                throw std::runtime_error(label + " rendered a uniform preview");
-            }
-            return inspection;
-        };
         auto renderSpritePreview = [&](int spriteIndex, const std::string& file) {
             rejectIf(spriteIndex < 0 || spriteIndex >= static_cast<int>(sprites_.sprites.size()),
                      "state-2 visual preview sprite index out of range");
@@ -9577,7 +9535,7 @@ public:
             const Sprite& sprite = sprites_.sprites[static_cast<size_t>(spriteIndex)];
             textRenderer_.drawSprite(sprite, (kScreenW - sprite.width) / 2,
                        (kScreenH - sprite.height) / 2);
-            FrameInspection inspection = inspectBuffer(file);
+            const auto inspection = frameInspector_.inspectRenderedFrame(file, "preview");
             writeArgbPpm(joinPath(outDir, file), fb_, kScreenW, kScreenH);
             return inspection;
         };
@@ -9628,7 +9586,7 @@ public:
         manifest << "output_count=" << (previews.size() * 2) << '\n';
         for (const PreviewFrame& preview : previews) {
             manifest << "frame visual_frame=" << hex2(preview.visualFrame)
-                     << " row=" << rowText(preview.row)
+                     << " row=" << visualRowText(preview.row)
                      << " row3_sprite=" << preview.row3Sprite
                      << " row3_file=" << preview.row3File
                      << " row3_hash=" << hex64(preview.row3Inspection.hash)
@@ -9677,36 +9635,12 @@ public:
             FrameInspection cursorInspection;
         };
 
-        auto bareHex2 = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
-        auto inspectBuffer = [&](const std::string& label) {
-            if (fb_.empty()) {
-                throw std::runtime_error(label + " frame buffer is empty");
-            }
-            FrameInspection inspection;
-            uint32_t first = fb_.front();
-            uint64_t hash = 1469598103934665603ull;
-            for (uint32_t pixelValue : fb_) {
-                if (pixelValue != first) ++inspection.changedPixels;
-                hash ^= static_cast<uint64_t>(pixelValue);
-                hash *= 1099511628211ull;
-            }
-            inspection.hash = hash;
-            if (inspection.changedPixels == 0) {
-                throw std::runtime_error(label + " rendered a uniform game preview");
-            }
-            return inspection;
-        };
         auto renderGamePreview = [&](const std::string& file, bool cursorPreview) {
             state2VisualRowPreview_ = true;
             state2VisualCursorPreview_ = cursorPreview;
             drawGame();
             state2VisualRowPreview_ = false;
-            FrameInspection inspection = inspectBuffer(file);
+            const auto inspection = frameInspector_.inspectRenderedFrame(file, "game preview");
             writeArgbPpm(joinPath(outDir, file), fb_, kScreenW, kScreenH);
             return inspection;
         };
@@ -11165,16 +11099,10 @@ public:
         constexpr size_t kGranProfileGroupsPerRecord = kGranRecordSize / kGranProfileStride;
         rejectIf(kGranRecordSize % kGranProfileStride != 0, "GRAN.MST record is not divisible by profile stride");
 
-        auto hexByte = [](uint8_t value) {
-            std::ostringstream oss;
-            oss << std::hex << std::nouppercase << std::setw(2)
-                << std::setfill('0') << static_cast<int>(value);
-            return oss.str();
-        };
         auto printStrideGroup = [&](GranBank::Chunk bytes, size_t groupIndex) {
             const size_t off = groupIndex * kGranProfileStride;
-            std::cout << hexByte(bytes[off]) << hexByte(bytes[off + 1])
-                      << hexByte(bytes[off + 2]);
+            std::cout << bareHex2(bytes[off]) << bareHex2(bytes[off + 1])
+                      << bareHex2(bytes[off + 2]);
         };
 
         size_t totalZeroBytes = 0;
@@ -22654,21 +22582,14 @@ public:
         canvas_.resetClip();
         std::fill(fb_.begin(), fb_.end(), 0xff000000u);
         gameRenderer_.drawLevelIntro(fixture, level1Caption, level1Caption.stepCount());
-        FrameInspection exactFrame;
-        const uint32_t first = fb_.front();
-        exactFrame.hash = 1469598103934665603ull;
-        for (uint32_t pixelValue : fb_) {
-            if (pixelValue != first) ++exactFrame.changedPixels;
-            exactFrame.hash ^= static_cast<uint64_t>(pixelValue);
-            exactFrame.hash *= 1099511628211ull;
-        }
+        const auto exactFrame = frameInspector_.measureFrame("level intro");
         constexpr uint64_t kCapturedFrameHash = 0x85e10db60f7e89f9ull;
         constexpr size_t kCapturedChangedPixels = 55025;
         constexpr size_t kCapturedBluePixels = 360;
         constexpr size_t kCapturedWhitePixels = 620;
         rejectIf(exactFrame.hash != kCapturedFrameHash ||
                  exactFrame.changedPixels != kCapturedChangedPixels ||
-                 first != 0xff515545u ||
+                 fb_.front() != 0xff515545u ||
                  frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 1)) !=
                      kCapturedBluePixels ||
                  frameInspector_.countColorInRegion(0, 0, kScreenW, kScreenH, argb(palette_, 31)) !=

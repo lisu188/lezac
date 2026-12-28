@@ -94,6 +94,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(fidelity.fnv1a64(b"a"), "af63dc4c8601ec8c")
         self.assertEqual(fidelity.first_difference({"tiles_hex": "001122"}, {"tiles_hex": "00ff22"})["byte_offset"], 1)
         self.assertIsNotNone(fidelity.first_difference(True, 1))
+        self.assertIsNotNone(fidelity.first_difference(104.0, 104))
 
 
 class ReplayTests(unittest.TestCase):
@@ -142,6 +143,9 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(report["original_fidelity_claim"])
 
     def test_production_input_fire_pause_and_clock(self):
+        for player in self.post[4]["state"]["players"]:
+            for key in ("x", "y"):
+                self.assertIs(type(player[key]), float, key)
         self.assertEqual(self.post[6]["state"]["players"][0]["vx8"], 64)
         self.assertEqual(len(self.post[24]["state"]["bombs"]), 1)
         # Skipping the caption does not interrupt the cue at 1000:2C04.

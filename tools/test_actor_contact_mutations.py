@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_contact.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/actor_contact_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_contact_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('wrong_tile_anchor','case 0x6562:r.ax=arithmetic(r.ax,4);','case 0x6562:r.ax=arithmetic(r.ax,0);'),
         ('wrong_bottom_range','case 0x5d99:arithmetic(lb(-3),82,true,true);','case 0x5d99:arithmetic(lb(-3),76,true,true);'),
@@ -58,7 +59,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Contact mutation changed original sources')

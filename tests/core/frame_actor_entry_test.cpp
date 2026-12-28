@@ -1,89 +1,28 @@
 #include "core/frame_actor_entry.hpp"
+#include "actor_replay.hpp"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) { if (!yes) throw std::runtime_error(message); }
-std::vector<uint8_t> read(const std::filesystem::path& path) {
-    std::ifstream input(path,std::ios::binary);require(input.good(),"Missing frame actor input");
-    return {std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
-}
-struct Write {
-    uint32_t address;uint8_t size;uint16_t value;
-    bool operator==(const Write&) const = default;
-};
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    uint32_t number(unsigned count) {
-        require(count<=4 && at+count<=bytes.size(),"Truncated frame actor fixture");
-        uint32_t value=0;for (unsigned i=0;i<count;++i) value|=uint32_t{bytes[at++]}<<(i*8);return value;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;
-        for (auto* value : {&r.ax,&r.bx,&r.cx,&r.dx,&r.si,&r.di,&r.bp,&r.cs,&r.ds,&r.es,&r.ss,&r.sp,&r.ip})
-            *value=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace(uint32_t count) {
-        std::vector<DosGetTimeRegisters> result(count);
-        for (auto member : {&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-                &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-                &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-                &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip})
-            for (auto& r : result) r.*member=static_cast<uint16_t>(number(2));
-        for (auto& r : result) r.flags=number(4);
-        return result;
-    }
-};
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);
-    std::vector<Write> writes;
-    static uint32_t address(uint16_t s,uint16_t o) { return (uint32_t{s}*16+o)&0xfffffu; }
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t value,uint8_t size=2) {
-        bytes[a]=static_cast<uint8_t>(value);
-        if (size==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(value>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) { return bytes[address(s,o)]; },
-            [this](uint16_t s,uint16_t o) { return word(s,o); },
-            [this](uint16_t s,uint16_t o) { return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16); },
-            [this](uint16_t s,uint16_t o,uint8_t v) { const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v}); },
-            [this](uint16_t s,uint16_t o,uint16_t v) { const auto a=address(s,o);store(a,v);writes.push_back({a,2,v}); },
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t port) -> uint8_t { require(port==0x61,"Unexpected frame actor IRQ input");return 0; },
-            [](uint16_t port,uint8_t) { require(port==0x20 || port==0x61,"Unexpected frame actor IRQ output"); }
-        };
-    }
-};
+namespace traceio = lezac::test::replay;
+using traceio::require;
+using traceio::Write;
+
+constexpr traceio::Input files{"Missing frame actor input", "Truncated frame actor fixture"};
+constexpr traceio::IrqPolicy irqPolicy{traceio::Ports::Basic,
+    "Unexpected frame actor IRQ input", "Unexpected frame actor IRQ output"};
+using Memory = traceio::Memory<irqPolicy>;
+
 Memory image(const std::filesystem::path& root) {
-    Reader exe{read(root/"LEZAC.EXE")};
-    require(exe.bytes.size()>28 && exe.number(2)==0x5a4d,"Frame actor original MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;
-    exe.at=24;const auto table=exe.number(2);
-    require(header<exe.bytes.size() && table+relocations*4<=header,"Frame actor MZ layout differs");
-    Memory result;std::copy(exe.bytes.begin()+header,exe.bytes.end(),result.bytes.begin()+0x10000);
-    exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto offset=exe.number(2),segment=exe.number(2),at=0x10000+segment*16+offset;
-        require(at+1<result.bytes.size(),"Frame actor relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
+    auto exe = files.open(root / "LEZAC.EXE");
+    require(exe.bytes.size() > 28 && exe.number(2) == 0x5a4d, "Frame actor original MZ differs");
+    return Memory::relocate(exe, "Frame actor MZ layout differs", "Frame actor relocation exceeds memory");
 }
 void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned index,size_t row) {
     const bool control=((actual.flags^expected.flags)&~uint32_t{0x8d5})==0;
@@ -133,7 +72,7 @@ void irqCheck(FrameActorEntryOperation operation,Memory memory,const std::vector
     require(ended,"Finished frame actor admitted an IRQ");
 }
 void replay(const char* path,const char* root) {
-    Reader input{read(path)};
+    auto input = files.open(path);
     for (char c : std::string("LZACTR01")) require(input.number(1)==static_cast<uint8_t>(c),"Frame actor magic differs");
     const auto count=input.number(4);require(count==1034,"Frame actor corpus domain differs");
     const auto base=image(root);
@@ -156,7 +95,8 @@ void replay(const char* path,const char* root) {
             std::copy_n(input.bytes.begin()+static_cast<std::ptrdiff_t>(input.at),size,initial.bytes.begin()+at);input.at+=size;
         }
         const auto states=input.number(4);require(states>1 && states<3000000,"Frame actor trace reserve differs");
-        const auto trace=input.trace(states);const auto written=input.number(4);require(written<300000,"Frame actor write reserve differs");
+        const auto trace = input.columns(states);
+        const auto written=input.number(4);require(written<300000,"Frame actor write reserve differs");
         auto expected=initial;std::vector<Write> writes;
         for (unsigned i=0;i<written;++i) {
             const auto at=input.number(4),size=input.number(1),value=input.number(2);

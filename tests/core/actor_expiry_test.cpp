@@ -1,82 +1,29 @@
 #include "core/actor_expiry.hpp"
 #include "core/actor_tile_flags.hpp"
+#include "actor_replay.hpp"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) { if (!yes) throw std::runtime_error(message); }
-std::vector<uint8_t> read(const std::filesystem::path& path) {
-    std::ifstream input(path,std::ios::binary);require(input.good(),"Missing expiry input");
-    return {std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
-}
-struct Write { uint32_t address;uint8_t size;uint16_t value;bool operator==(const Write&) const = default; };
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    uint32_t number(unsigned n) {
-        require(n<=4 && at+n<=bytes.size(),"Truncated expiry fixture");
-        uint32_t value=0;for (unsigned i=0;i<n;++i) value|=uint32_t{bytes[at++]}<<(i*8);return value;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;
-        for (auto* v : {&r.ax,&r.bx,&r.cx,&r.dx,&r.si,&r.di,&r.bp,&r.cs,&r.ds,&r.es,&r.ss,&r.sp,&r.ip})
-            *v=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace(uint32_t n) {
-        std::vector<DosGetTimeRegisters> rows(n);
-        for (auto member : {&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-                &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-                &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-                &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip})
-            for (auto& r : rows) r.*member=static_cast<uint16_t>(number(2));
-        for (auto& r : rows) r.flags=number(4);
-        return rows;
-    }
-};
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);std::vector<Write> writes;
-    static uint32_t address(uint16_t s,uint16_t o) { return (uint32_t{s}*16+o)&0xfffffu; }
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t v,uint8_t n=2) {
-        bytes[a]=static_cast<uint8_t>(v);if (n==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(v>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) { return bytes[address(s,o)]; },
-            [this](uint16_t s,uint16_t o) { return word(s,o); },
-            [this](uint16_t s,uint16_t o) { return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16); },
-            [this](uint16_t s,uint16_t o,uint8_t v) { const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v}); },
-            [this](uint16_t s,uint16_t o,uint16_t v) { const auto a=address(s,o);store(a,v);writes.push_back({a,2,v}); },
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t p) -> uint8_t { require(p==0x61,"Unexpected expiry IRQ input");return 0; },
-            [](uint16_t p,uint8_t) { require(p==0x20 || p==0x61 || p==0x42 || p==0x43,"Unexpected expiry IRQ output"); }
-        };
-    }
-};
+namespace traceio = lezac::test::replay;
+using traceio::require;
+using traceio::Write;
+
+constexpr traceio::Input files{"Missing expiry input", "Truncated expiry fixture"};
+constexpr traceio::IrqPolicy irqPolicy{traceio::Ports::WithTimer,
+    "Unexpected expiry IRQ input", "Unexpected expiry IRQ output"};
+using Memory = traceio::Memory<irqPolicy>;
+
 Memory image(const std::filesystem::path& root) {
-    Reader exe{read(root/"LEZAC.EXE")};require(exe.bytes.size()>28 && exe.number(2)==0x5a4d,"Expiry MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;exe.at=24;const auto table=exe.number(2);
-    require(header<exe.bytes.size() && table+relocations*4<=header && exe.bytes.size()-header+0x10000<=1048576,"Expiry MZ layout differs");
-    Memory result;std::copy(exe.bytes.begin()+header,exe.bytes.end(),result.bytes.begin()+0x10000);exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto offset=exe.number(4),at=0x10000+(offset>>16)*16+(offset&65535);
-        require(at+1<result.bytes.size(),"Expiry relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
+    auto exe = files.open(root / "LEZAC.EXE");
+    require(exe.bytes.size() > 28 && exe.number(2) == 0x5a4d, "Expiry MZ differs");
+    return Memory::relocate(exe, "Expiry MZ layout differs", "Expiry relocation exceeds memory");
 }
 struct Execution {
     std::optional<FrameActorContactOperation> prefix;
@@ -150,7 +97,8 @@ uint64_t irqCheck(ActorExpiryOperation operation,Memory memory,bool partial) {
     require(ended,"Finished expiry admitted IRQ");return operation.snapshot().cpu.timerInstructions;
 }
 void replay(const char* path,const char* root,bool oneGrant) {
-    Reader input{read(path)};for (char c : std::string("LZEXPI01")) require(input.number(1)==static_cast<uint8_t>(c),"Expiry magic differs");
+    auto input = files.open(path);
+    for (char c : std::string("LZEXPI01")) require(input.number(1)==static_cast<uint8_t>(c),"Expiry magic differs");
     const auto count=input.number(4);require(count==3258,"Expiry corpus domain differs");const auto base=image(root);
     uint64_t comparisons=0,dispatches=0,totalWrites=0,replays=0,irqInstructions=0;
     std::array<unsigned,3> outcomes{};std::array<unsigned,2> domains{};
@@ -172,7 +120,8 @@ void replay(const char* path,const char* root,bool oneGrant) {
             std::copy_n(input.bytes.begin()+static_cast<std::ptrdiff_t>(input.at),size,initial.bytes.begin()+at);input.at+=size;
         }
         const auto states=input.number(4);require(states>1 && states<3000000,"Expiry trace reserve differs");
-        const auto trace=input.trace(states);const auto written=input.number(4);require(written<300000,"Expiry write reserve differs");
+        const auto trace = input.columns(states);
+        const auto written=input.number(4);require(written<300000,"Expiry write reserve differs");
         auto expected=initial;std::vector<Write> writes;
         for (unsigned i=0;i<written;++i) {
             const auto at=input.number(4),size=input.number(1),value=input.number(2);

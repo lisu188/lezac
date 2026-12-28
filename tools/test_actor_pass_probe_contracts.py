@@ -35,7 +35,7 @@ class ProbeContracts(unittest.TestCase):
     def test_failed_mutation_preflight_retains_report(self):
         with tempfile.TemporaryDirectory(prefix='lezac-probe-contract-') as temporary:
             root = Path(temporary)
-            for name in (mutations.HEADER, mutations.TEST):
+            for name in (mutations.HEADER, mutations.TEST, mutations.REPLAY):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'synthetic missing anchor')
@@ -52,6 +52,8 @@ class ProbeContracts(unittest.TestCase):
             reports = list(args.out.glob('run-*/report.json'))
             self.assertEqual(len(reports), 1)
             report = json.loads(reports[0].read_bytes())
+            self.assertEqual(report['protected_sources'][mutations.REPLAY],
+                             hashlib.sha256(b'synthetic missing anchor').hexdigest())
             self.assertEqual(report['status'], 'failed')
             self.assertEqual(report['results'], [])
             self.assertEqual(report['error'], 'Pass mutation anchor differs: caller_ss')

@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_expiry.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/actor_expiry_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_expiry_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('lost_tick_parity','case 0x65ab:r.ax=logic(r.ax&1u);','case 0x65ab:r.ax=logic(0);'),
         ('wrong_life_direction','arithmetic(byte(2),r.ax&255u,true,true)','arithmetic(byte(2),r.ax&255u,false,true)'),
@@ -70,7 +71,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Expiry mutation changed original sources')

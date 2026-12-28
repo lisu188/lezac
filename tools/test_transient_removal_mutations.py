@@ -32,6 +32,7 @@ def run(cxx,out):
     out.mkdir(parents=True,exist_ok=True)
     work=Path(tempfile.mkdtemp(prefix='run-',dir=out))
     protected=[*sorted((ROOT/'src/core').glob('*.*')),ROOT/'tests/core/transient_removal_test.cpp',
+               ROOT/'tests/core/actor_replay.hpp',
         *[ROOT/name for name in fixture.INPUTS],fixture.FIXTURE/'manifest.json',fixture.FIXTURE/'oracle.bin.gz']
     before={str(p):fixture.sha(p.read_bytes()) for p in protected}
     source=HEADER.read_text();raw=fixture.read_fixture();oracle=work/'oracle.bin';oracle.write_bytes(raw)

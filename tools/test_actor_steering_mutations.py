@@ -12,7 +12,8 @@ ROOT=Path(__file__).resolve().parents[1]
 def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_steering.hpp';source=header.read_bytes()
-    test=ROOT/'tests/core/actor_steering_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_steering_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('unsigned_x','case 0x347f:r.dx=(r.ax&0x8000u) ? uint16_t{65535} : uint16_t{0};',
             'case 0x347f:r.dx=0;'),
@@ -67,7 +68,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Steering mutation changed original sources')

@@ -13,7 +13,8 @@ def run(cxx,fixture,out):
     out=out/str(time.time_ns());out.mkdir(parents=True)
     header=ROOT/'src/core/actor_finish.hpp';source=header.read_bytes()
     real_header=ROOT/'src/core/actor_real48.hpp';real_source=real_header.read_bytes()
-    test=ROOT/'tests/core/actor_finish_test.cpp';test_bytes=test.read_bytes()
+    test=ROOT/'tests/core/actor_finish_test.cpp'
+    test_bytes = {p: p.read_bytes() for p in (test, test.with_name('actor_replay.hpp'))}
     faults=(
         ('vertical_fraction_carry','case 0x73fd:store(-46,arithmetic(local(-46),r.ax,false,false,true));','case 0x73fd:store(-46,arithmetic(local(-46),r.ax));'),
         ('horizontal_fraction_carry','case 0x741b:store(-44,arithmetic(local(-44),r.ax,false,false,true));','case 0x741b:store(-44,arithmetic(local(-44),r.ax));'),
@@ -70,7 +71,7 @@ def run(cxx,fixture,out):
     except Exception as error:
         report['error']=str(error);raise
     finally:
-        report['source_preserved']=header.read_bytes()==source and real_header.read_bytes()==real_source and test.read_bytes()==test_bytes
+        report['source_preserved']=header.read_bytes()==source and real_header.read_bytes()==real_source and all(p.read_bytes() == raw for p, raw in test_bytes.items())
         (out/'report.json').write_text(json.dumps(report,indent=2,sort_keys=True)+'\n')
     if not report['source_preserved']:
         raise ValueError('Finish mutation changed original sources')

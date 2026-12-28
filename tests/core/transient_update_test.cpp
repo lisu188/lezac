@@ -1,81 +1,21 @@
 #include "core/transient_update.hpp"
+#include "updater_replay.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace lezac::core;
 namespace {
-void require(bool yes,const char* message) {if (!yes) throw std::runtime_error(message);}
-struct Write {uint32_t address;uint8_t size;uint16_t value;bool operator==(const Write&) const = default;};
-struct Memory {
-    std::vector<uint8_t> bytes=std::vector<uint8_t>(1048576);std::vector<Write> writes;
-    static uint32_t address(uint16_t s,uint16_t o) {return (uint32_t{s}*16+o)&0xfffffu;}
-    uint16_t word(uint16_t s,uint16_t o) const {
-        const auto a=address(s,o);return static_cast<uint16_t>(bytes[a]|(uint16_t{bytes[(a+1u)&0xfffffu]}<<8));
-    }
-    void store(uint32_t a,uint16_t v,uint8_t size=2) {
-        bytes[a]=static_cast<uint8_t>(v);if (size==2) bytes[(a+1u)&0xfffffu]=static_cast<uint8_t>(v>>8);
-    }
-    TimerIrqBus bus() {
-        return {
-            [this](uint16_t s,uint16_t o) {return bytes[address(s,o)];},
-            [this](uint16_t s,uint16_t o) {return word(s,o);},
-            [this](uint16_t s,uint16_t o) {return uint32_t{word(s,o)}|(uint32_t{word(s,static_cast<uint16_t>(o+2u))}<<16);},
-            [this](uint16_t s,uint16_t o,uint8_t v) {const auto a=address(s,o);store(a,v,1);writes.push_back({a,1,v});},
-            [this](uint16_t s,uint16_t o,uint16_t v) {const auto a=address(s,o);store(a,v);writes.push_back({a,2,v});},
-            [this](uint16_t s,uint16_t o,uint32_t v) {
-                const auto a=address(s,o);store(a,static_cast<uint16_t>(v));store((a+2u)&0xfffffu,static_cast<uint16_t>(v>>16));
-                writes.push_back({a,2,static_cast<uint16_t>(v)});writes.push_back({(a+2u)&0xfffffu,2,static_cast<uint16_t>(v>>16)});
-            },
-            [](uint16_t p)->uint8_t {require(p==0x61,"Unexpected updater IRQ input");return 0;},
-            [](uint16_t p,uint8_t) {require(p==0x20 || p==0x61 || p==0x42 || p==0x43,"Unexpected updater IRQ output");}
-        };
-    }
-};
-std::vector<uint8_t> read(const std::filesystem::path& path) {
-    std::ifstream input(path,std::ios::binary);require(input.good(),"Missing updater input");
-    return {std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
-}
-struct Reader {
-    std::vector<uint8_t> bytes;size_t at=0;
-    uint32_t number(unsigned n) {
-        require(n<=4 && at+n<=bytes.size(),"Truncated updater fixture");
-        uint32_t v=0;for (unsigned i=0;i<n;++i) v|=uint32_t{bytes[at++]}<<(i*8);return v;
-    }
-    DosGetTimeRegisters registers() {
-        DosGetTimeRegisters r;
-        for (auto* v : {&r.ax,&r.bx,&r.cx,&r.dx,&r.si,&r.di,&r.bp,&r.cs,&r.ds,&r.es,&r.ss,&r.sp,&r.ip})
-            *v=static_cast<uint16_t>(number(2));
-        r.flags=number(4);return r;
-    }
-    std::vector<DosGetTimeRegisters> trace(uint32_t n) {
-        std::vector<DosGetTimeRegisters> rows(n);
-        for (auto member : {&DosGetTimeRegisters::ax,&DosGetTimeRegisters::bx,&DosGetTimeRegisters::cx,
-                &DosGetTimeRegisters::dx,&DosGetTimeRegisters::si,&DosGetTimeRegisters::di,&DosGetTimeRegisters::bp,
-                &DosGetTimeRegisters::cs,&DosGetTimeRegisters::ds,&DosGetTimeRegisters::es,&DosGetTimeRegisters::ss,
-                &DosGetTimeRegisters::sp,&DosGetTimeRegisters::ip})
-            for (auto& r : rows) r.*member=static_cast<uint16_t>(number(2));
-        for (auto& r : rows) r.flags=number(4);
-        return rows;
-    }
-};
-Memory image(const std::vector<uint8_t>& raw) {
-    Reader exe{raw};require(exe.number(2)==0x5a4d,"Updater MZ differs");
-    exe.at=6;const auto relocations=exe.number(2),header=exe.number(2)*16;exe.at=24;const auto table=exe.number(2);
-    require(header<raw.size() && table+relocations*4<=header && raw.size()-header+0x10000<=1048576,"Updater MZ layout differs");
-    Memory result;std::copy(raw.begin()+header,raw.end(),result.bytes.begin()+0x10000);exe.at=table;
-    for (unsigned i=0;i<relocations;++i) {
-        const auto value=exe.number(4),at=0x10000+(value>>16)*16+(value&65535);
-        require(at+1<result.bytes.size(),"Updater relocation exceeds memory");
-        result.store(at,static_cast<uint16_t>(result.bytes[at]+(uint16_t{result.bytes[at+1]}<<8)+0x1000));
-    }
-    return result;
-}
+namespace updater = lezac::test::updater;
+using lezac::test::replay::require;
+using lezac::test::replay::Write;
+using updater::Memory;
+
 void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned index,size_t row,uint32_t undefined=0x8d5) {
     const bool flags=((actual.flags^expected.flags)&~undefined)==0;
     const auto actualFlags=actual.flags;actual.flags=expected.flags;
@@ -174,14 +114,18 @@ void copyControl(const TransientUpdateOperation& source,const Memory& original) 
     op=TransientUpdateOperation(op.snapshot());irqControl(op,memory,true);copyGrantControls=3;
 }
 void replay(const char* path,const char* root) {
-    Reader input{read(path)};require(input.bytes.size()>=16 && input.bytes.size()<=32*1024*1024,"Updater fixture exceeds reserve");
+    auto input = updater::files.open(path);
+    require(input.bytes.size()>=16 && input.bytes.size()<=32*1024*1024,"Updater fixture exceeds reserve");
     const std::string magic(input.bytes.begin(),input.bytes.begin()+8);const bool collapse=magic=="LZCLUP01";
     require(collapse || magic=="LZTRUP01","Updater magic differs");input.at=8;
     const auto mode=collapse ? TransientUpdateEntry::Collapse : TransientUpdateEntry::SparksAndDebris;
-    const auto count=input.number(4),mzBytes=input.number(4);const auto mz=read(std::filesystem::path(root)/"LEZAC.EXE");
+    const auto count=input.number(4),mzBytes=input.number(4);
+    const auto mz = updater::files.read(std::filesystem::path(root) / "LEZAC.EXE");
     require(count==(collapse ? 2551u : 1142u) && mzBytes==mz.size() && input.at+mzBytes<=input.bytes.size(),"Updater corpus/MZ size differs");
     require(std::equal(mz.begin(),mz.end(),input.bytes.begin()+static_cast<std::ptrdiff_t>(input.at)),"Updater canonical MZ bytes differ");
-    input.at+=mzBytes;const auto base=image(mz);uint64_t comparisons=0,dispatches=0,totalWrites=0,replays=0;
+    input.at += mzBytes;
+    const auto base = updater::image(mz);
+    uint64_t comparisons=0,dispatches=0,totalWrites=0,replays=0;
     std::array<unsigned,4> outcomes{};unsigned denseCases=0,terminalRejections=0;
     for (unsigned index=0;index<count;++index) {
         try {
@@ -195,7 +139,7 @@ void replay(const char* path,const char* root) {
                 std::copy_n(input.bytes.begin()+static_cast<std::ptrdiff_t>(input.at),size,initial.bytes.begin()+at);input.at+=size;
             }
             const auto states=input.number(4);require(states>=2 && states<=4001,"Updater trace reserve differs");
-            const auto trace=input.trace(states);const auto written=input.number(4);require(written<200000,"Updater write reserve differs");
+            const auto trace=input.columns(states);const auto written=input.number(4);require(written<200000,"Updater write reserve differs");
             auto expected=initial;std::vector<Write> writes;
             for (unsigned i=0;i<written;++i) {
                 const auto at=input.number(4),size=input.number(1),value=input.number(2);

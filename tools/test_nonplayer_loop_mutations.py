@@ -36,7 +36,7 @@ def main():
     args=parser.parse_args()
     args.out.mkdir(parents=True,exist_ok=True)
     out=Path(tempfile.mkdtemp(prefix='run-',dir=args.out))
-    originals={name:(ROOT/name).read_bytes() for name in (CALLER,LOOP)}
+    originals={name:(ROOT/name).read_bytes() for name in (CALLER, LOOP, 'tests/core/nonplayer_loop_test.cpp', 'tests/core/actor_replay.hpp')}
     environment=dict(os.environ,SDL_AUDIODRIVER='dummy',SDL_VIDEODRIVER='dummy')
     results=[]
     for name,relative,before,after in FAULTS:

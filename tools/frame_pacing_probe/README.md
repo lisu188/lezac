@@ -14,7 +14,7 @@ Apply `normal_core_hook.patch` and copy `lezac_work_probe.h` beside
 `src/cpu/core_normal.cpp`. Configure with `--disable-debug --disable-opengl` and
 the existing SDL 1.2 development/runtime environment. The captured host used
 GNU C++13.3, `-O2 -g -std=gnu++17`, no package installation, and preserved
-release-generated Autotools files. The recovered game remains C++23. This is
+release-generated Autotools files. The recovered game uses C++26. This is
 build provenance, not a reproducible-host-binary claim.
 
 The successful host SHA256 is

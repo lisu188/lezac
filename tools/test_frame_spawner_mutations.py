@@ -44,7 +44,7 @@ def run(compiler, fixture, out):
                 text = text.replace(before, after, 1)
             (target / 'core/frame_spawner.hpp').write_text(text)
             binary = target / 'replay'
-            built = subprocess.run([compiler, '-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
+            built = subprocess.run([compiler, '-std=c++26', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
                 '-I', str(target), '-I', str(ROOT / 'src'), str(ROOT / 'tests/core/frame_spawner_test.cpp'),
                 '-o', str(binary)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             (target / 'compile.log').write_bytes(built.stdout)

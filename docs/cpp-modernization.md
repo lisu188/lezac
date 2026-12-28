@@ -1,10 +1,10 @@
 # C++ Modernization Contract
 
-Checked against primary sources on 2026-10-13. Use C++23 as the required portable
-baseline, without GNU extensions or silent standard fallback. ISO lists
-ISO/IEC 14882:2024 (C++23) as published and its 2026 successor as a draft;
-GCC and Clang still document incomplete or experimental C++26 support.
-CMake 3.20 is the minimum version that recognizes `CXX_STANDARD 23`.
+All LEZAC targets and standalone test builds require C++26 mode. CMake 3.30+
+selects it without GNU extensions or silent fallback. Linux CI uses GCC 14.
+For MSVC versions where CMake does not yet expose `cxx_std_26`, configuration
+checks that `/std:c++latest /Zc:__cplusplus` reports a post-C++23 language mode.
+This is a mode requirement, not a claim of complete C++26 library support.
 
 ## Coding Rules
 
@@ -21,16 +21,17 @@ CMake 3.20 is the minimum version that recognizes `CXX_STANDARD 23`.
   Modernization is not permission to redesign gameplay or introduce an ECS.
 - Keep changes reviewable by subsystem. Add boundary and failure-path tests.
   Retain pinned original producers and fixtures unchanged; old extraction modes
-  remain explicitly scoped historical evidence, not a C++23 full-App result.
+  remain explicitly scoped historical evidence, not a C++26 full-App result.
 - Keep tests and game execution silent. Source checks, compiler checks, unit tests,
   actual packaged execution, original comparisons, and visual acceptance are
   distinct evidence levels.
 
-## First Batch
+## Build and Ownership Checks
 
-The build requires C++23 for all project targets and propagates this requirement
-from the two independent library roots. A compile/run contract checks
-`std::to_underlying`, `std::byteswap`, `string_view::contains`, and `std::span`.
+The `cpp26_standard_contract` test rejects older language modes at compile time
+and checks `std::to_underlying`, `std::byteswap`, `string_view::contains`, and
+`std::span`. Standalone GNU-style test compilers must accept `-std=c++26`. Use
+`CXX=g++-14` or the script's compiler option when the default compiler is older.
 
 `SdlDisplay` builds a complete replacement in local RAII owners and commits it only
 after all SDL operations succeed. Existing display resources survive a failed
@@ -50,3 +51,5 @@ contracts. The entire codebase is not yet audited against every guideline.
 - [GCC C++ implementation status](https://gcc.gnu.org/projects/cxx-status.html)
 - [Clang C++ implementation status](https://clang.llvm.org/cxx_status.html)
 - [CMake CXX_STANDARD](https://cmake.org/cmake/help/latest/prop_tgt/CXX_STANDARD.html)
+- [CMake 3.30 language features](https://cmake.org/cmake/help/latest/release/3.30.html)
+- [MSVC language modes](https://learn.microsoft.com/en-us/cpp/build/reference/std-specify-language-standard-version?view=msvc-170)

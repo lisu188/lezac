@@ -36,7 +36,7 @@ def run(out):
             if mutation and path==mutation[0]:
                 assert text.count(mutation[1])==1;text=text.replace(mutation[1],mutation[2])
             (folder/'core'/path).write_text(text)
-        exe=folder/'hud';built=subprocess.run(['g++','-std=c++23','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
+        exe=folder/'hud';built=subprocess.run([os.environ.get('CXX', 'c++'),'-std=c++26','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
             '-I',str(ROOT/'src'),str(ROOT/'tests/core/frame_hud_test.cpp'),'-o',str(exe)],capture_output=True,env=environment,timeout=180)
         (folder/'build.log').write_bytes(built.stdout+built.stderr);built.check_returncode();failures=[]
         for index,args in enumerate([[],['--original',str(out/'cpu.bin'),str(out/'clock.bin')],['--oracle',str(out/'oracle.bin')]]):

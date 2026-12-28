@@ -27,7 +27,7 @@ def run(cxx,out):
             variant=out/name;(variant/'core').mkdir(parents=True)
             (variant/'core/frame_world_raster.hpp').write_text(source.replace(before,after),encoding='ascii')
             exe=variant/'test'
-            built=subprocess.run([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(variant),
+            built=subprocess.run([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(variant),
                 '-I',str(ROOT/'src'),str(ROOT/'tests/core/frame_world_raster_test.cpp'),'-o',str(exe)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
             (variant/'build.log').write_bytes(built.stdout)
             if built.returncode:

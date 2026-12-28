@@ -45,7 +45,7 @@ def run(cxx,out):
     def build(name,text):
         overlay=work/name/'core';overlay.mkdir(parents=True);(overlay/'transient_removal.hpp').write_text(text)
         exe=work/name/'probe'
-        result=command([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic','-pipe',
+        result=command([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic','-pipe',
             '-I'+str(overlay.parent),'-I'+str(ROOT/'src'),ROOT/'tests/core/transient_removal_test.cpp','-o',exe],name+'-build')
         if result.returncode:
             raise ValueError('Mutation compilation failed: '+name+' '+result.stderr.decode(errors='replace')[-2000:])

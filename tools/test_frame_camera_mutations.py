@@ -31,7 +31,7 @@ def run(cxx,out):
             (variant/'core').mkdir(parents=True)
             (variant/'core/frame_camera.hpp').write_text(source.replace(before,after),encoding='ascii')
             exe=variant/'test'
-            command=[cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(variant),
+            command=[cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(variant),
                 '-I',str(ROOT/'src'),str(ROOT/'tests/core/frame_camera_test.cpp'),'-o',str(exe)]
             built=subprocess.run(command,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
             (variant/'build.log').write_bytes(built.stdout)

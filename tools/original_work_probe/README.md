@@ -18,7 +18,7 @@ host hashes are recorded in the fixture manifest.
 Copy `lezac_work_probe.h` beside `src/cpu/core_normal.cpp` and apply
 `normal_core_hook.patch` to that verified source. Configure with
 `--disable-debug --disable-opengl` and the existing SDL 1.2 runtime. The observed
-tool build used GNU C++13.3, `-O2 -g -std=gnu++17`; the game project remains C++23.
+tool build used GNU C++13.3, `-O2 -g -std=gnu++17`; the game project uses C++26.
 OpenGL is not used by these surface-rendered observations. SDL_net and SDL_sound
 development libraries were unavailable and those optional paths were disabled.
 

@@ -25,7 +25,7 @@ def run(out,previous,current):
    text=raw.decode()
    if mutation and path==mutation[0]:assert text.count(mutation[1])==1;text=text.replace(mutation[1],mutation[2])
    (folder/'core'/path).write_text(text)
-  exe=folder/'foreground';built=subprocess.run(['g++','-std=c++23','-O2','-Wall','-Wextra','-Werror','-I',str(folder),'-I',str(ROOT/'src'),str(test),'-o',str(exe)],
+  exe=folder/'foreground';built=subprocess.run([os.environ.get('CXX', 'c++'),'-std=c++26','-O2','-Wall','-Wextra','-Werror','-I',str(folder),'-I',str(ROOT/'src'),str(test),'-o',str(exe)],
    capture_output=True,env=env,timeout=120);(folder/'build.log').write_bytes(built.stdout+built.stderr);built.check_returncode()
   codes=[]
   for label,args in [('previous',[str(previous/'cpu.bin'),str(previous/'clock.bin')]),('live',['--live',str(current/'cpu.bin'),str(current/'clock.bin')])]:

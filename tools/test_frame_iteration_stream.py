@@ -2,7 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -19,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class StreamTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if sys.platform != 'linux' or not shutil.which('g++'):
+        if sys.platform != 'linux':
             raise unittest.SkipTest('Linux Unix-socket observer toolchain required')
         cls.temp = tempfile.TemporaryDirectory(prefix='lezac-stream-tests-', dir='/dev/shm')
         cls.exe = Path(cls.temp.name) / 'sender'
-        subprocess.run(['g++', '-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
+        subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
                         str(ROOT / 'tests/core/frame_memory_stream_test.cpp'), '-o', str(cls.exe)], check=True)
 
     @classmethod

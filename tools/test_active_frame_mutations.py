@@ -30,7 +30,7 @@ def check(cxx,out):
                 text=text.replace(old,new,1)
             target.write_bytes(text.encode('utf-8'))
             exe=work/'unit'
-            result=subprocess.run([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic',
+            result=subprocess.run([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic',
                 '-I'+str(work/'src'),'-I'+str(ROOT/'src'),str(ROOT/'tests/core/frame_active_test.cpp'),'-o',str(exe)],
                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
             (work/'build.log').write_bytes(result.stdout)

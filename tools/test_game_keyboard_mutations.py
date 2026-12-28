@@ -43,7 +43,7 @@ def run(compiler,out):
                 raise ValueError('Mutation no longer identifies one expression: '+name)
             text=text.replace(before,after)
         (folder/'core/game_keyboard.hpp').write_text(text);exe=folder/'keyboard'
-        built=subprocess.run([compiler,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
+        built=subprocess.run([compiler,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
             '-I',str(ROOT/'src'),str(ROOT/'tests/core/game_keyboard_test.cpp'),'-o',str(exe)],
             capture_output=True,env=environment,timeout=180)
         (folder/'build.log').write_bytes(built.stdout+built.stderr);built.check_returncode();failures=[]
@@ -66,5 +66,5 @@ def run(compiler,out):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--compiler',default='g++')
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--compiler',default=os.environ.get('CXX', 'c++'))
     parser.add_argument('--out',type=Path,required=True);args=parser.parse_args();run(args.compiler,args.out)

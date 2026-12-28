@@ -51,7 +51,7 @@ def run(out, cxx):
                     text = text.replace(mutation[1], mutation[2])
                 (case / 'core' / header).write_text(text)
             executable = case / 'probe'
-            built = subprocess.run([cxx, '-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
+            built = subprocess.run([cxx, '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
                 '-I' + str(case), '-I' + str(ROOT / 'src'), str(unit), '-o', str(executable)],
                 capture_output=True, env=environment, timeout=120)
             (case / 'build.log').write_bytes(built.stdout + built.stderr)
@@ -78,6 +78,6 @@ def run(out, cxx):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--cxx', default='g++')
+    parser.add_argument('--cxx', default=os.environ.get('CXX', 'c++'))
     args = parser.parse_args()
     run(args.out, args.cxx)

@@ -142,6 +142,23 @@ std::string joinPath(const std::string& dir, const std::string& name) {
     return (std::filesystem::path(dir) / name).string();
 }
 
+std::ofstream openFrameManifest(const std::string& outDir, auto fail, std::string_view columns,
+                                std::string_view extraColumns = {}) {
+    if (outDir.empty()) return {};
+    std::filesystem::create_directories(outDir);
+    std::ofstream manifest(joinPath(outDir, "manifest.csv"));
+    if (!manifest) fixtureText::reject(fail, "cannot create manifest");
+    manifest << columns << extraColumns << '\n';
+    return manifest;
+}
+
+std::ofstream openPreviewManifest(const std::string& outDir) {
+    const auto path = joinPath(outDir, "manifest.txt");
+    std::ofstream manifest(path);
+    if (!manifest) throw std::runtime_error("cannot create " + path);
+    return manifest;
+}
+
 void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
                   int width, int height) {
     if (pixels.size() != static_cast<size_t>(width) * height) {
@@ -221,6 +238,11 @@ class App {
         int bombTileX = 0;
         int bombTileY = 0;
     };
+
+    void clearFixtureLayers() {
+        std::ranges::fill(level_.tiles, uint8_t{0});
+        std::ranges::fill(level_.wordLayer, uint16_t{0});
+    }
 
     static bool sameSoundLatch(const SoundLatch& lhs, const SoundLatch& rhs) {
         return lhs.active == rhs.active &&
@@ -1394,13 +1416,8 @@ public:
         const auto number = fixtureText::integerReader("invalid render-boundary integer");
         const auto decodeRle = fixtureText::pixelReader(number, bytes, fixtureText::error,
             {"invalid render-boundary run", "render-boundary run overflow", "truncated render-boundary pixels", true});
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create render-boundary manifest");
-            manifest << "name,original_frame,view_width,x,y,shake,background,camera_x,camera_y,different_pixels,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create render-boundary manifest",
+            "name,original_frame,view_width,x,y,shake,background,camera_x,camera_y,different_pixels,frame_hash");
         std::string line;
         bool header = false, map = false, backdrop = false, sprites = false, complete = false;
         int viewWidth = 0;
@@ -1416,12 +1433,10 @@ public:
         }
         for (int i = 0; i < 8; ++i) expectedNames.insert("shake_phase_" + std::to_string(i));
         size_t mismatches = 0, compared = 0;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) throw std::runtime_error("data after render-boundary completion");
             const auto fields = fixtureText::fields(line, "duplicate render-boundary field");
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 aliasProbe = fields.at("capture") == "render_boundary_tall_original_v2";
                 tall = aliasProbe || fields.at("capture") == "render_boundary_tall_original_v1";
                 const int level = number(fields.at("level"));
@@ -1447,13 +1462,13 @@ public:
                 // The original split-view probe disables P2 after initialization.
                 playerCount_ = 1;
                 header = true;
-            } else if (line.rfind("map ", 0) == 0) {
+            } else if (line.starts_with("map ")) {
                 if (!header || map || number(fields.at("width")) != level_.width || number(fields.at("height")) != level_.height)
                     throw std::runtime_error("invalid render-boundary map");
                 level_.tiles = bytes(fields.at("bytes"), static_cast<size_t>(level_.width) * level_.height);
                 originalMap = level_.tiles;
                 map = true;
-            } else if (line.rfind("backdrop ", 0) == 0) {
+            } else if (line.starts_with("backdrop ")) {
                 if (!map || backdrop) throw std::runtime_error("invalid render-boundary backdrop");
                 const auto original = decodeRle(fields.at("bytes"), 60000);
                 for (size_t i = 0; i < original.size(); ++i) {
@@ -1463,7 +1478,7 @@ public:
                 }
                 presentation_.writeBackdropPrefix(original);
                 backdrop = true;
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 if (!backdrop || sprites) throw std::runtime_error("invalid render-boundary descriptors");
                 const auto descriptors = bytes(fields.at("descriptors"), 368);
                 size_t offset = 0;
@@ -1477,7 +1492,7 @@ public:
                     offset += static_cast<size_t>(sprite.width) * sprite.height;
                 }
                 sprites = true;
-            } else if (line.rfind("heap ", 0) == 0) {
+            } else if (line.starts_with("heap ")) {
                 if (!tall || !sprites || heap || number(fields.at("offset")) != 8 ||
                     number(fields.at("map_segment")) * 16 != number(fields.at("segment")) * 16 + 60016)
                     throw std::runtime_error("invalid render-boundary heap");
@@ -1499,7 +1514,7 @@ public:
                         throw std::runtime_error("render-boundary heap/map alias mismatch");
                 }
                 heap = true;
-            } else if (line.rfind("view ", 0) == 0) {
+            } else if (line.starts_with("view ")) {
                 const std::string name = fields.at("name");
                 if (!sprites || (tall && !heap) || name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz_0123456789") != std::string::npos ||
                     !names.insert(name).second || fields.at("sprite") != "0" ||
@@ -1541,7 +1556,7 @@ public:
                     throw std::runtime_error("render-boundary camera/driver mismatch");
                 if (tall) {
                     const std::string mode = fields.at("map_mode");
-                    if (mode != (name.rfind("alias_", 0) == 0 ? "alias" : name.rfind("clear_", 0) == 0 ? "clear" : "level"))
+                    if (mode != (name.starts_with("alias_") ? "alias" : name.starts_with("clear_") ? "clear" : "level"))
                         throw std::runtime_error("invalid render-boundary map mode");
                     level_.tiles = originalMap;
                     if (mode != "level") std::fill(level_.tiles.begin(), level_.tiles.end(), 0);
@@ -1576,7 +1591,7 @@ public:
                 std::cout << "render_boundary_view=" << name << " different_pixels=" << different << '\n';
                 mismatches += different;
                 compared += expected.size();
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 if (!sprites || names != expectedNames || number(fields.at("views")) != static_cast<int>(expectedNames.size()))
                     throw std::runtime_error("incomplete render-boundary coverage");
                 complete = true;
@@ -1610,13 +1625,8 @@ public:
         };
         std::ifstream input(fixture);
         if (!input) throw std::runtime_error("cannot open red palette fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create red palette manifest");
-            manifest << "case,sample,frame,before_phase,after_phase,different_pixels,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create red palette manifest",
+            "case,sample,frame,before_phase,after_phase,different_pixels,frame_hash");
         const std::array<std::string, 4> cases{"continuous", "frame_wrap", "zero_phase", "byte_wrap"};
         const std::array<int, 4> counts{71, 24, 16, 11}, frames{0, 65520, 0, 0}, phases{0, 62, 0, 250};
         int stage = 0, caseIndex = -1, sample = 0, expectedFrame = 0, total = 0, writes = 0;
@@ -1624,13 +1634,11 @@ public:
         std::vector<uint8_t> indexed;
         std::string pixelDigest, line;
         size_t compared = 0, differences = 0;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) throw std::runtime_error("data after palette completion");
             const auto fields = fixtureText::fields(line, "duplicate palette field");
             auto value = [&](const std::string& key) { return number(fields.at(key)); };
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 const int level = value("level");
                 if (stage || fields.at("capture") != "red_palette_original_v1" || (level != 1 && level != 4) ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1" || fields.at("before") != "7a13" ||
@@ -1641,16 +1649,16 @@ public:
                 monsters_.clear();
                 buildBackdropBuffer();
                 stage = 1;
-            } else if (line.rfind("map ", 0) == 0) {
+            } else if (line.starts_with("map ")) {
                 if (stage != 1 || value("width") != level_.width || value("height") != level_.height)
                     throw std::runtime_error("invalid palette map");
                 level_.tiles = bytes(fields.at("bytes"), static_cast<size_t>(level_.width) * level_.height);
                 stage = 2;
-            } else if (line.rfind("backdrop ", 0) == 0) {
+            } else if (line.starts_with("backdrop ")) {
                 if (stage != 2) throw std::runtime_error("invalid palette backdrop");
                 presentation_.restoreBackdrop(rle(fields.at("bytes"), 60000));
                 stage = 3;
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 if (stage != 3) throw std::runtime_error("invalid palette descriptors");
                 const auto descriptors = bytes(fields.at("descriptors"), 368);
                 size_t offset = 0;
@@ -1663,7 +1671,7 @@ public:
                     offset += static_cast<size_t>(sprite.width) * sprite.height;
                 }
                 stage = 4;
-            } else if (line.rfind("case ", 0) == 0) {
+            } else if (line.starts_with("case ")) {
                 if (stage != 4 || caseIndex == 3 || (caseIndex >= 0 && sample != counts[caseIndex]))
                     throw std::runtime_error("incomplete palette case");
                 ++caseIndex;
@@ -1678,7 +1686,7 @@ public:
                 } else presentation_.restoreRedPalettePhase(static_cast<uint8_t>(phases[caseIndex]));
                 if (presentation_.redPalettePhase() != value("phase")) throw std::runtime_error("palette initial phase mismatch");
                 sample = 0;
-            } else if (line.rfind("view ", 0) == 0) {
+            } else if (line.starts_with("view ")) {
                 if (caseIndex != 0 || sample || view || value("x") != (levelIndex_ == 0 ? 104 : 248) ||
                     value("y") != (levelIndex_ == 0 ? 168 : 360) || value("sprite") || value("shake"))
                     throw std::runtime_error("invalid palette view");
@@ -1689,7 +1697,7 @@ public:
                 if (std::set<uint8_t>(indexed.begin(), indexed.end()).size() < 16)
                     throw std::runtime_error("palette view lacks gameplay variation");
                 view = true;
-            } else if (line.rfind("sample ", 0) == 0) {
+            } else if (line.starts_with("sample ")) {
                 if (!view || caseIndex < 0 || fields.at("case") != cases[caseIndex] || value("index") != sample ||
                     sample >= counts[caseIndex] || value("frame") != expectedFrame)
                     throw std::runtime_error("nonconsecutive palette sample");
@@ -1735,7 +1743,7 @@ public:
                 expectedFrame = (expectedFrame + 1) & 65535;
                 ++sample;
                 ++total;
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 if (caseIndex != 3 || sample != counts[3] || value("cases") != 4 || value("samples") != 122 || total != 122)
                     throw std::runtime_error("incomplete palette coverage");
                 complete = true;
@@ -1965,13 +1973,8 @@ public:
             }
         };
         std::ifstream input(fixture); if (!input) fail("cannot open fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) fail("cannot create manifest");
-            manifest << "case,sample,frame,p1_x,p1_y,energy,head_x,head_y,different_pixels\n";
-        }
+        auto manifest = openFrameManifest(outDir, fail,
+            "case,sample,frame,p1_x,p1_y,energy,head_x,head_y,different_pixels");
         if (reentry) debugReentryBoundaryObserver_ = [&](const char* phase) {
             if (boundaryIndex >= pendingBoundaries.size()) fail("unexpected lifecycle boundary " + std::string(phase));
             const auto& f = pendingBoundaries[boundaryIndex++];
@@ -1997,9 +2000,7 @@ public:
             }
         };
         std::string line; bool complete = false;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) fail("record after completion");
             const auto [tag, f] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             if (tag == "capture=" + (activeCombat ? replay : reentry ? "boss_mass" : replay) + (extendedCombat ? "_candidate_v1" : bombProbe ? "_probe_v1" : "_original_v1")) {
@@ -2225,18 +2226,11 @@ public:
         };
         std::ifstream input(fixture);
         if (!input) fail("cannot open fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) fail("cannot create manifest");
-            manifest << "case,sample,frame,x,y,vy8,fraction_y,markers,actors,different_pixels\n";
-        }
+        auto manifest = openFrameManifest(outDir, fail,
+            "case,sample,frame,x,y,vy8,fraction_y,markers,actors,different_pixels");
         std::string line;
         bool complete = false;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) fail("record after completion");
             const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             const auto requireFields = fixtureText::fieldCheck(fields, fail);
@@ -2412,13 +2406,8 @@ public:
         const auto decodeRle = fixtureText::pixelReader(number, bytes, fail);
         std::ifstream input(fixture);
         if (!input) fail("cannot open fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) fail("cannot create manifest");
-            manifest << "name,frame,pitch,visuals,shake,different_pixels,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, fail,
+            "name,frame,pitch,visuals,shake,different_pixels,frame_hash");
         std::string line;
         int stage = 0, pitch = 0, lastFrame = -1;
         size_t mismatches = 0, compared = 0;
@@ -2426,9 +2415,7 @@ public:
         std::set<std::string> names;
         std::map<std::string, std::vector<uint8_t>> originalViews;
         std::vector<uint8_t> descriptors;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) fail("record after completion");
             const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             const auto requireFields = fixtureText::fieldCheck(fields, fail);
@@ -2567,21 +2554,14 @@ public:
             "corpse_bomb_full", "bomb_corpse_full", "two_bombs_full", "two_corpses_full", "mixed_forward", "mixed_reverse"};
         std::ifstream input(fixture);
         if (!input) throw std::runtime_error("cannot open shared-order fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create shared-order manifest");
-            manifest << "case,sample,frame,actors,rng,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create shared-order manifest",
+            "case,sample,frame,actors,rng,frame_hash");
         std::vector<uint8_t> baseline, words, descriptors;
         std::string line, name;
         int stage = 0, cases = 0, sample = 0, total = 0, compared = 0;
         bool complete = false;
         auto fail = [&](const std::string& what) { throw std::runtime_error("shared-order " + name + " sample=" + std::to_string(sample) + ": " + what); };
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) fail("record after completion");
             const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             const auto requireFields = fixtureText::fieldCheck(fields, fail);
@@ -2777,13 +2757,8 @@ public:
         const auto number = fixtureText::integerReader("invalid shared-capacity integer", 0, 65535);
         std::ifstream input(fixture);
         if (!input) throw std::runtime_error("cannot open shared-capacity fixture");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create shared-capacity manifest");
-            manifest << "case,frame,actors,bombs,monsters,effects,rng,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create shared-capacity manifest",
+            "case,frame,actors,bombs,monsters,effects,rng,frame_hash");
         std::string line, mode, name;
         std::map<std::string, std::string> before;
         std::vector<uint8_t> descriptors;
@@ -2791,9 +2766,7 @@ public:
         int stage = 0, cases = 0, weapon = 0, count = 0, frame = 0, accepted = 0, rejected = 0;
         bool complete = false;
         auto fail = [&](const std::string& what) { throw std::runtime_error("shared-capacity " + name + ": " + what); };
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) fail("record after completion");
             const auto [tag, fields] = fixtureText::tagged(line, fail, fixtureText::Tag::IncludeAssignment);
             if (tag == "capture=shared_capacity_original_v1") {
@@ -3509,10 +3482,7 @@ public:
             throw std::runtime_error("unknown frame sequence scenario " + scenario);
         }
 
-        std::ofstream manifest(joinPath(outDir, "manifest.txt"));
-        if (!manifest) {
-            throw std::runtime_error("cannot create " + joinPath(outDir, "manifest.txt"));
-        }
+        auto manifest = openPreviewManifest(outDir);
         manifest << "scenario=" << scenario << '\n';
         manifest << "source=lezac_cpp\n";
         manifest << "size=" << kScreenW << 'x' << kScreenH << '\n';
@@ -5279,8 +5249,7 @@ public:
             levelFlow_.setIntroActiveForFixture(false);
             spawnerStates_.clear();
             monsters_.clear();
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             // Keep the real death gate open despite the empty fixture terrain.
             collected_ = level_.requiredBonus;
             playerCount_ = 2;
@@ -7675,9 +7644,7 @@ public:
         int headBehavior = -1;
         int segmentKind = -1;
         int segmentBehavior = -1;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(in, line)) {
             auto eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string key = line.substr(0, eq), val = line.substr(eq + 1);
@@ -9574,10 +9541,7 @@ public:
             previews.push_back(std::move(preview));
         }
 
-        std::ofstream manifest(joinPath(outDir, "manifest.txt"));
-        if (!manifest) {
-            throw std::runtime_error("cannot create " + joinPath(outDir, "manifest.txt"));
-        }
+        auto manifest = openPreviewManifest(outDir);
         manifest << "scenario=state2_visual_row_preview\n";
         manifest << "source=lezac_cpp\n";
         manifest << "bank=BOMOMIMK\n";
@@ -9688,10 +9652,7 @@ public:
         }
         state2VisualCursorPreview_ = false;
 
-        std::ofstream manifest(joinPath(outDir, "manifest.txt"));
-        if (!manifest) {
-            throw std::runtime_error("cannot create " + joinPath(outDir, "manifest.txt"));
-        }
+        auto manifest = openPreviewManifest(outDir);
         manifest << "scenario=state2_visual_row_game_preview\n";
         manifest << "source=lezac_cpp\n";
         manifest << "bank=BOMOMIMK\n";
@@ -10143,9 +10104,7 @@ public:
         bool header = false, complete = false;
         int firstFrame = -1;
         std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty()) continue;
+        while (fixtureText::nextRecord(input, line, fixtureText::Comments::Keep)) {
             if (complete) fail("record after completion");
             const auto [tag, fields] = fixtureText::tagged(line, fail);
             if (tag == "capture" && !header) {
@@ -10619,9 +10578,7 @@ public:
         int cases = 0;
         bool header = false, complete = false;
         std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty()) continue;
+        while (fixtureText::nextRecord(input, line, fixtureText::Comments::Keep)) {
             if (complete) fail("record after completion");
             const auto [tag, f] = fixtureText::tagged(line, fail);
             if (tag == "capture" && !header) {
@@ -10833,9 +10790,7 @@ public:
         std::vector<uint8_t> descriptors;
         std::set<std::string> names;
         std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty()) continue;
+        while (fixtureText::nextRecord(input, line, fixtureText::Comments::Keep)) {
             if (complete) fail("record after completion");
             const auto [tag, f] = fixtureText::tagged(line, fail);
             if (tag == "capture" && stage == 0) {
@@ -10853,7 +10808,7 @@ public:
             } else if (tag == "case" && stage == 2) {
                 if (f.size() != 20 || !names.insert(f.at("name")).second || cases >= 54) fail("case fields/count");
                 const int marker = number(f.at("player"));
-                if (marker != 1 + cases / 27 || f.at("name").rfind("p" + std::to_string(marker) + "_", 0) != 0) fail("player order");
+                if (marker != 1 + cases / 27 || !f.at("name").starts_with("p" + std::to_string(marker) + "_")) fail("player order");
                 const auto before = bytes(f.at("before"), 38), visual = bytes(f.at("visual"), 8);
                 const auto expected = bytes(f.at("after"), 38), expectedVisual = bytes(f.at("visual_after"), 8);
                 const auto inventory = bytes(f.at("inventory"), 4), expectedInventory = bytes(f.at("inventory_after"), 4);
@@ -12727,9 +12682,7 @@ public:
         bool header = false, complete = false;
         int observations = 0, previousTick = 0, previousPhase = -1;
         std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty()) continue;
+        while (fixtureText::nextRecord(input, line, fixtureText::Comments::Keep)) {
             if (complete) fail("data after completion");
             std::istringstream stream(line);
             std::string tag, token;
@@ -13238,8 +13191,7 @@ public:
         for (size_t index = 0; index < 176; ++index) {
             const size_t offset = 64 + index * 36;
             rejectIf(le16(bytes, offset) != index, "flyer contact case order changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const uint8_t mask = bytes[offset + 3], glyph = bytes[offset + 4];
             if (mask & 1) tileRef(41, 12) = tileRef(41, 13) = glyph;
             if (mask & 2) tileRef(44, 12) = tileRef(44, 13) = glyph;
@@ -13375,8 +13327,7 @@ public:
         for (size_t index = 0; index < caseCount; ++index) {
             const size_t offset = 64 + index * 32;
             rejectIf(le16(bytes, offset) != index, "monster writeback case order changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             ActiveMonster seed;
             seed.kind = bytes[offset + 2];
             seed.behavior = 4;
@@ -13460,8 +13411,7 @@ public:
             const size_t at = 64 + index * 80, actor = at + 34, visual = at + 72;
             rejectIf(le16(bytes, at) != index || bytes[at + 18] != 0,
                      "monster tile-damage input order/edges changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const int profile = bytes[at + 19];
             const int shiftX = profile == 2 ? word(at + 10) / 2048 : 0;
             const int shiftY = profile == 2 ? 4 : 0;
@@ -13569,8 +13519,7 @@ public:
         for (size_t index = 0; index < 32; ++index) {
             const size_t offset = 102 + index * 12;
             rejectIf(bytes[offset] != index, "walker gravity case order changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const bool bottom = bytes[offset + 1] != 0;
             if (bottom) {
                 tileRef(42, 14) = tileRef(43, 14) = 0x52;
@@ -13638,8 +13587,7 @@ public:
             const uint8_t kind = bytes[offset + 10];
             rejectIf(bytes[offset] != index || kind != 12 + index / 32 || bytes[offset + 11] != 2,
                      "timed gravity case order/kind changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const bool bottom = bytes[offset + 1] != 0;
             if (bottom) tileRef(42, 14) = tileRef(43, 14) = 0x52;
             const int beforeY = word(offset + 6);
@@ -13783,8 +13731,7 @@ public:
             const int kind = bytes[at + 2], hotspot = bytes[actor + 20];
             rejectIf(le16(bytes, at) != index || (kind != 12 && kind != 13),
                      "timed actor writeback case order/kind changed");
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const std::array<std::array<std::array<int, 2>, 2>, 4> cells{{
                 {{{{41, 12}}, {{41, 13}}}}, {{{{44, 12}}, {{44, 13}}}},
                 {{{{42, 11}}, {{43, 11}}}}, {{{{42, 14}}, {{43, 14}}}}
@@ -13912,8 +13859,7 @@ public:
             ui_.setMenu(false);
             level_.monsterSpawners.clear();
             spawnerStates_.clear();
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const bool bottom = bytes[offset + 1] != 0;
             if (bottom) tileRef(42, 14) = tileRef(43, 14) = 0x52;
             const int beforeY = word(offset + 6);
@@ -13985,8 +13931,7 @@ public:
             ui_.setMenu(false);
             level_.monsterSpawners.clear();
             spawnerStates_.clear();
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             const int beforeY = word(offset + 6), expectedY = word(offset + 8);
             const int16_t beforeVy = word(offset + 2), expectedVy = word(offset + 4);
             const auto edges = scanActorEdges(336, beforeY);
@@ -14876,9 +14821,7 @@ public:
         bool staleTailExcluded = false;
         uint64_t lastHash = 0;
         std::string line;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             const std::string expectedHeader = "capture=" +
                 std::string(collapseSuite ? "collapse_steps" : restSuite ? "debris_rest" : "debris_impacts") +
                 "_original_v1 seeded=1 temp_copy=1 visual_claim=0";
@@ -15375,8 +15318,7 @@ public:
                  "passable object coverage did not find required tile types");
 
         resetLevel(0);
-        std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-        std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+        clearFixtureLayers();
         constexpr int kPassableX = 6;
         constexpr int kPassableY = 6;
         tileRef(kPassableX, kPassableY) = 0x45;
@@ -15598,8 +15540,7 @@ public:
     void debugCollisionPushout() {
         load();
         resetLevel(0);
-        std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-        std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+        clearFixtureLayers();
 
         auto setTile = [&](int x, int y, uint8_t tile) {
             rejectIf(x < 0 || y < 0 || x >= level_.width || y >= level_.height,
@@ -17943,10 +17884,8 @@ public:
         std::vector<ConsumptionTick> ticks;
         std::vector<ConsumptionCheckpoint> checkpoints;
         std::string line;
-        while (std::getline(in, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
-            if (line.rfind("tick ", 0) == 0) {
+        while (fixtureText::nextRecord(in, line)) {
+            if (line.starts_with("tick ")) {
                 ConsumptionTick tick;
                 std::set<std::string> seen;
                 std::istringstream row(line.substr(5));
@@ -18027,7 +17966,7 @@ public:
                 ticks.push_back(std::move(tick));
                 continue;
             }
-            if (line.rfind("checkpoint ", 0) == 0) {
+            if (line.starts_with("checkpoint ")) {
                 ConsumptionCheckpoint checkpoint;
                 std::set<std::string> seen;
                 std::istringstream row(line.substr(11));
@@ -18794,19 +18733,12 @@ public:
         int targetRawHp = 255, corpseStates = 0, rewardStates = 0, effectStates = 0;
         int seededPoolRecords = 0, peakFlames = 0;
         uint64_t lastHash = 0;
-        std::ofstream frameManifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            frameManifest.open(joinPath(outDir, "manifest.csv"));
-            if (!frameManifest) throw std::runtime_error("cannot create flame frame manifest");
-            frameManifest << "case,sample,frame,player_x,player_y,energy,dead,death_timer,target_visual_x,target_visual_y,hp,flames,debris,collapse,rng,frame_hash\n";
-        }
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        auto frameManifest = openFrameManifest(outDir, "cannot create flame frame manifest",
+            "case,sample,frame,player_x,player_y,energy,dead,death_timer,target_visual_x,target_visual_y,hp,flames,debris,collapse,rng,frame_hash");
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) throw std::runtime_error("data after flame completion");
             const auto fields = fixtureText::fields(line, "duplicate flame field");
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 if (header || fields.at("capture") != "flame_lifecycle_original_v1" ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
                     fields.at("player") != "240,168" || fields.at("spawners") != "0")
@@ -18814,10 +18746,10 @@ public:
                 header = true;
                 if (fields.count("target_raw_hp")) targetRawHp = std::stoi(fields.at("target_raw_hp"));
                 if (targetRawHp < 0 || targetRawHp > 255) throw std::runtime_error("invalid flame target HP");
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 if (!header || !descriptors.empty()) throw std::runtime_error("invalid flame descriptors");
                 descriptors = bytes(fields.at("descriptors"), 368);
-            } else if (line.rfind("case ", 0) == 0) {
+            } else if (line.starts_with("case ")) {
                 if (!name.empty() || descriptors.empty()) throw std::runtime_error("invalid flame case boundary");
                 name = fields.at("name");
                 const auto split = name.find('_');
@@ -18862,7 +18794,7 @@ public:
                 baselineWords = level_.wordLayer;
                 if (!profile.empty()) {
                     const int count = profiles.at(profile);
-                    const bool chain = profile.rfind("chain_", 0) == 0;
+                    const bool chain = profile.starts_with("chain_");
                     const int mover = profile == "chain_reuse" ? count - 2 : count - 1;
                     std::istringstream entries(fields.at("initial_flames"));
                     std::string entry;
@@ -18927,7 +18859,7 @@ public:
                 logicTick_ = frame - 1;
                 randomSeed_ = 0x12345678;
                 sample = 0;
-            } else if (line.rfind("tick ", 0) == 0) {
+            } else if (line.starts_with("tick ")) {
                 if (name.empty() || !tick.empty() || std::stoi(fields.at("sample")) != sample ||
                     std::stoi(fields.at("frame")) != frame || sample >= 65)
                     throw std::runtime_error("nonconsecutive flame tick");
@@ -18949,7 +18881,7 @@ public:
                     player_.animation = {raw[0x16], raw[0x17], raw[0x18], raw[0x19],
                         raw[0x1a], raw[0x1b], static_cast<int8_t>(raw[0x1c])};
                 }
-            } else if (line.rfind("flames ", 0) == 0) {
+            } else if (line.starts_with("flames ")) {
                 if (tick.empty() || std::stoi(fields.at("sample")) != sample) throw std::runtime_error("missing flame tick");
                 auto fail = [&](const std::string& what) {
                     throw std::runtime_error("original flame mismatch: " + name + " sample=" + std::to_string(sample) + " " + what);
@@ -19089,10 +19021,10 @@ public:
                 ++sample;
                 ++frame;
                 ++total;
-            } else if (line.rfind("end ", 0) == 0) {
+            } else if (line.starts_with("end ")) {
                 if (name.empty() || sample != 65 || !tick.empty() || fields.at("samples") != "65") throw std::runtime_error("incomplete flame case");
                 name.clear();
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 if (!name.empty() || seen.empty() || seen.size() != std::stoul(fields.at("cases"))) throw std::runtime_error("incomplete flame fixture");
                 complete = true;
             } else throw std::runtime_error("unknown flame fixture row");
@@ -19118,13 +19050,8 @@ public:
             {"control_air", {1,2048,3,31,98}},
         };
         const auto bytes = fixtureText::byteReader("invalid monster-damage bytes");
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create monster-damage manifest");
-            manifest << "case,sample,frame,x,y,vx,vy,hp,kind,behavior,sprite,cursor,counter,hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create monster-damage manifest",
+            "case,sample,frame,x,y,vx,vy,hp,kind,behavior,sprite,cursor,counter,hash");
         std::string line, name;
         std::set<std::string> seen;
         std::vector<uint8_t> descriptors, baselineMap;
@@ -19132,21 +19059,19 @@ public:
         int sample = 0, total = 0, previousFrame = -1;
         int nonfatalHits = 0, impactStates = 0, fatalTransitions = 0;
         uint64_t lastHash = 0;
-        while (std::getline(input, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || line[0] == '#') continue;
+        while (fixtureText::nextRecord(input, line)) {
             if (complete) throw std::runtime_error("data after monster-damage completion");
             const auto fields = fixtureText::fields(line, "duplicate monster-damage field");
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 rejectIf(header || fields.at("capture") != "monster_damage_original_v1" ||
                          fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
                          fields.at("player") != "240,168" || fields.at("spawners") != "0",
                          "invalid monster-damage provenance");
                 header = true;
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 if (!header || !descriptors.empty()) throw std::runtime_error("invalid monster-damage descriptors");
                 descriptors = bytes(fields.at("descriptors"), 92 * 4);
-            } else if (line.rfind("case ", 0) == 0) {
+            } else if (line.starts_with("case ")) {
                 if (!name.empty() || descriptors.empty()) throw std::runtime_error("invalid monster-damage case boundary");
                 name = fields.at("name");
                 if (!probes.count(name) || !seen.insert(name).second) throw std::runtime_error("unknown monster-damage case");
@@ -19200,7 +19125,7 @@ public:
                 logicTick_ = static_cast<uint64_t>(previousFrame);
                 randomSeed_ = 0x12345678;
                 sample = 0;
-            } else if (line.rfind("tick ", 0) == 0) {
+            } else if (line.starts_with("tick ")) {
                 auto fail = [&] { throw std::runtime_error("original monster-damage mismatch: " + name + " sample=" + std::to_string(sample)); };
                 if (name.empty() || sample >= 13 || std::stoi(fields.at("sample")) != sample ||
                     std::stoi(fields.at("frame")) != previousFrame + 1 || monsters_.size() != 1) fail();
@@ -19254,10 +19179,10 @@ public:
                 ++sample;
                 ++total;
                 ++previousFrame;
-            } else if (line.rfind("end ", 0) == 0) {
+            } else if (line.starts_with("end ")) {
                 if (name.empty() || sample != 13 || fields.at("samples") != "13") throw std::runtime_error("incomplete monster-damage case");
                 name.clear();
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 rejectIf(!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size(),
                          "incomplete monster-damage fixture");
                 complete = true;
@@ -19305,14 +19230,9 @@ public:
         initSdl();
         std::ifstream input(fixturePath);
         if (!input) throw std::runtime_error("cannot open " + fixturePath);
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create death-effects manifest");
-            manifest << "case,sample,frame,actor_count,effect_count,rng,frame_hash,effects,rewards"
-                     << (corpseLifecycle ? ",corpses\n" : "\n");
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create death-effects manifest",
+            "case,sample,frame,actor_count,effect_count,rng,frame_hash,effects,rewards",
+            corpseLifecycle ? ",corpses" : "");
         const auto bytes = fixtureText::byteReader("invalid death-effects bytes");
         using Entry = fixtureText::ActorEntry;
         const auto entries = fixtureText::actorReader(bytes, "invalid death-effects entry");
@@ -19361,23 +19281,23 @@ public:
             if (line.empty() || line.front() == '#') continue;
             const auto fields = fixtureText::fields(line);
             if (complete) throw std::runtime_error("data after death-effects completion");
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 if (header || fields.at("capture") != (corpseLifecycle ? "corpse_lifecycle_original_v1" : rewardLifecycle ? "reward_lifecycle_original_v1" : "death_transients_original_v1") ||
                     fields.at("seeded") != "1" || fields.at("temp_copy") != "1" ||
                     fields.at("spawners") != "0" || fields.at("player") != "240,168") {
                     throw std::runtime_error("invalid death-effects provenance");
                 }
                 header = true;
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 if (!header || !descriptors.empty()) throw std::runtime_error("invalid death-effects descriptors");
                 descriptors = bytes(fields.at("descriptors"), 92 * 4);
-            } else if (line.rfind("case ", 0) == 0) {
+            } else if (line.starts_with("case ")) {
                 if (!header || descriptors.empty() || !name.empty()) throw std::runtime_error("invalid death-effects case");
                 name = fields.at("name");
                 const auto spec = probes.find(name);
-                const int rewardKind = rewardLifecycle && name.rfind("kind_", 0) == 0 ? std::stoi(name.substr(5)) : -1;
+                const int rewardKind = rewardLifecycle && name.starts_with("kind_") ? std::stoi(name.substr(5)) : -1;
                 const bool directReward = rewardKind >= 0;
-                const bool fatal = corpseLifecycle && name.rfind("fatal_", 0) == 0;
+                const bool fatal = corpseLifecycle && name.starts_with("fatal_");
                 const auto motion = corpseLifecycle ? corpseMotion.at(name) : directReward && rewardKind < 7 ? rewardMotion.at(rewardKind) : std::array<int, 4>{336, 174, 0, 0};
                 rejectIf(spec == probes.end() || !seen.insert(name).second ||
                          std::stoul(fields.at("rng"), nullptr, 16) != spec->second[0] ||
@@ -19441,7 +19361,7 @@ public:
                 randomSeed_ = spec->second[0];
                 samples = 0;
                 previousFrame = -1;
-            } else if (line.rfind("tick ", 0) == 0) {
+            } else if (line.starts_with("tick ")) {
                 rejectIf(name.empty() || samples >= samplesPerCase || std::stoi(fields.at("sample")) != samples,
                          "invalid death-effects sample");
                 const int frame = std::stoi(fields.at("frame"));
@@ -19533,13 +19453,13 @@ public:
                 ++samples;
                 ++totalSamples;
                 previousFrame = frame;
-            } else if (line.rfind("end ", 0) == 0) {
+            } else if (line.starts_with("end ")) {
                 if (name.empty() || samples != samplesPerCase || std::stoi(fields.at("samples")) != samplesPerCase ||
                     !transientActors_.empty() || (lifecycle && !bonusDrops_.empty()) || (corpseLifecycle && !monsters_.empty())) {
                     throw std::runtime_error("incomplete death-effects lifecycle");
                 }
                 name.clear();
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 rejectIf(!name.empty() || seen.size() != probes.size() || std::stoul(fields.at("cases")) != probes.size(),
                          "incomplete death-effects fixture");
                 complete = true;
@@ -19573,12 +19493,12 @@ public:
         while (std::getline(input, line)) {
             if (line.empty() || line.front() == '#') continue;
             const auto fields = fixtureText::fields(line);
-            if (line.rfind("capture=", 0) == 0) {
+            if (line.starts_with("capture=")) {
                 rejectIf(header || fields.at("capture") != "fracture_actor_original_v1" ||
                          fields.at("seeded") != "1" || fields.at("temp_copy") != "1",
                          "invalid fracture actor provenance");
                 header = true;
-            } else if (line.rfind("seed ", 0) == 0) {
+            } else if (line.starts_with("seed ")) {
                 rejectIf(!header || seeded || samples || fields.at("width") != "60" ||
                          fields.at("first") != "1223" || fields.at("last") != "1224" ||
                          fields.at("vy") != "64" || fields.at("sub_y") != "100" ||
@@ -19603,17 +19523,17 @@ public:
                 randomSeed_ = 0x12345678;
                 nextCollapseFragmentWord_ = 0x4000;
                 seeded = true;
-            } else if (line.rfind("sprites ", 0) == 0) {
+            } else if (line.starts_with("sprites ")) {
                 descriptors = bytes(fields.at("descriptors"), 92 * 4);
-            } else if (line.rfind("creation_rng=", 0) == 0) {
+            } else if (line.starts_with("creation_rng=")) {
                 rejectIf(samples != 1 || randomSeed_ != le32(bytes(fields.at("creation_rng"), 4), 0),
                          "fracture creation RNG mismatch");
                 rngChecked = true;
-            } else if (line.rfind("complete ", 0) == 0) {
+            } else if (line.starts_with("complete ")) {
                 rejectIf(complete || samples != 21 || fields.at("samples") != "21",
                          "incomplete fracture actor trace");
                 complete = true;
-            } else if (line.rfind("tick ", 0) == 0) {
+            } else if (line.starts_with("tick ")) {
                 const int frame = std::stoi(fields.at("frame"));
                 rejectIf(!header || !seeded || complete || descriptors.empty() ||
                          (samples && frame != ((previousFrame + 1) & 0xffff)),
@@ -19755,8 +19675,7 @@ public:
             const auto placed = [&] { return target.x == x && target.y == y && target.idleTicks == 0; };
             placePlayerAtStart(target, static_cast<uint8_t>(marker));
             if (!placed()) throw std::runtime_error("player start startup mismatch case " + std::to_string(index));
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             mapPlaneMemory_.restoreSeparatedPlanesForFixture();
             target.x = 400; target.y = 500; target.idleTicks = 86;
             target.vx8 = -111; target.vy8 = 222; target.fracX = 33; target.fracY = 44;
@@ -20158,8 +20077,7 @@ public:
         levelFlow_.setInteractiveEnabled(false);
         playerCount_ = 2; lives_ = lives2_ = 2;
         ui_.setMenu(true); beginLevelForPlay(0); ui_.setMenu(false);
-        std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-        std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+        clearFixtureLayers();
         size_t cases = 0;
         for (size_t index = 0; index < 2; ++index) for (bool left : {false, true}) {
             const uint8_t base = index == 0 ? 0 : 19;
@@ -20424,8 +20342,7 @@ public:
     void debugPlayerTerrainScratch(const std::filesystem::path& outputPath = {}) {
         load(); initSdl(); legacyActorSeedsEnabled_ = false;
         playerCount_ = 2; resetLevel(0); ui_.setMenu(false);
-        std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-        std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+        clearFixtureLayers();
         sound_.setRequestAttemptCounting(true);
         std::vector<uint8_t> bytes{'P','T','D','S','v','1',0,0};
         const auto word = [&](uint16_t value) {
@@ -20693,8 +20610,7 @@ public:
                     "health regression did not count the damage and death requests");
             }
             sound_.setRequestAttemptCounting(false);
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             flameRecords_.clear(); player.x = player.y = 16;
             const std::array<std::array<int, 2>, 4> cells{{{2,2},{3,2},{3,3},{2,3}}};
             for (int health = 0; health < 256; ++health) for (size_t flames = 0; flames <= 4; ++flames) {
@@ -21215,8 +21131,7 @@ public:
         constexpr uint16_t first = 822, second = 883;
         for (size_t index = 0; index < 1024; ++index) {
             const size_t at = 12 + index * 24;
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             level_.tiles[first] = bytes[at]; level_.tiles[second] = bytes[at + 1];
             level_.wordLayer[first] = le16(bytes, at + 2); level_.wordLayer[second] = le16(bytes, at + 4);
             corpseRewardRoll_ = 0xa5; monsterTileDamageDelta_ = 0x5a;
@@ -21279,8 +21194,7 @@ public:
         size_t debris = 0, collapse = 0, requests = 0;
         for (size_t index = 0; index < 896; ++index) {
             const size_t at = 16 + index * 5993;
-            std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-            std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+            clearFixtureLayers();
             debrisQueue_.clear(); collapseQueue_.clear();
             debrisQueue_.retainedSlot(0) = {};
             collapseQueue_.retainedSlot(0) = {};
@@ -21382,8 +21296,7 @@ public:
                 for (size_t cell = 0; cell < level_.wordLayer.size(); ++cell)
                     level_.wordLayer[cell] = le16(bytes, at + 9 + 1980 + cell * 2);
             } else {
-                std::fill(level_.tiles.begin(), level_.tiles.end(), uint8_t{0});
-                std::fill(level_.wordLayer.begin(), level_.wordLayer.end(), uint16_t{0});
+                clearFixtureLayers();
                 level_.tiles[seed] = 77; level_.wordLayer[seed] = le16(bytes, at);
             }
             const uint16_t inputWord = level_.wordLayer[seed];
@@ -21804,13 +21717,8 @@ public:
         const bool checkPosture = kind == PlayerReplayKind::Posture || checkTransients;
         load();
         initSdl();
-        std::ofstream manifest;
-        if (!outDir.empty()) {
-            std::filesystem::create_directories(outDir);
-            manifest.open(joinPath(outDir, "manifest.csv"));
-            if (!manifest) throw std::runtime_error("cannot create player walk manifest");
-            manifest << "route,sample,phase,frame,x,y,vx8,vy8,frac_x,frac_y,sprite,cursor,idle,drop,collapse,frame_hash\n";
-        }
+        auto manifest = openFrameManifest(outDir, "cannot create player walk manifest",
+            "route,sample,phase,frame,x,y,vx8,vy8,frac_x,frac_y,sprite,cursor,idle,drop,collapse,frame_hash");
         const auto bytes = fixtureText::byteReader("invalid original player record");
         auto localWord = [](const std::vector<uint8_t>& raw, int offset) {
             return static_cast<int16_t>(le16(raw, static_cast<size_t>(0x3A + offset)));
@@ -21878,7 +21786,7 @@ public:
                     const size_t equal = field.find('=');
                     if (equal != std::string::npos) fields.emplace(field.substr(0, equal), field.substr(equal + 1));
                 }
-                if (line.rfind("capture=", 0) == 0) {
+                if (line.starts_with("capture=")) {
                     if (header || fields.at("capture") != (checkAnimation ? "player_animation_original_v1" : "player_walk_original_v1") ||
                         fields.at("route") != route || fields.at("temp_copy") != "1") {
                         throw std::runtime_error("invalid original player header");
@@ -21890,7 +21798,7 @@ public:
                     header = true;
                     continue;
                 }
-                if (line.rfind("sprites ", 0) == 0) {
+                if (line.starts_with("sprites ")) {
                     rejectIf(!checkAnimation || !header || !descriptors.empty() || count,
                              "unexpected original sprite descriptor table");
                     descriptors = bytes(fields.at("descriptors"), 92 * 4);
@@ -21906,7 +21814,7 @@ public:
                     }
                     continue;
                 }
-                if (line.rfind("transients ", 0) == 0) {
+                if (line.starts_with("transients ")) {
                     rejectIf(!checkTransients || !header || count || transientHeader ||
                              fields.at("behavior") != "5" || fields.at("actor_capacity") != "30" ||
                              fields.at("pickup_capacity") != "14" || fields.at("seeded") != "0",
@@ -21914,7 +21822,7 @@ public:
                     transientHeader = true;
                     continue;
                 }
-                if (line.rfind("world ", 0) == 0) {
+                if (line.starts_with("world ")) {
                     rejectIf(!header || count || world || fields.at("width") != "60" || fields.at("height") != "33",
                              "invalid original world header");
                     world = true;
@@ -21951,13 +21859,13 @@ public:
                     // report those initial tail differences, never seed them.
                     continue;
                 }
-                if (line.rfind("complete ", 0) == 0) {
+                if (line.starts_with("complete ")) {
                     rejectIf(!header || complete || count != expectedCount || std::stoi(fields.at("samples")) != count,
                              "incomplete original player route");
                     complete = true;
                     continue;
                 }
-                rejectIf(line.rfind("tick ", 0) != 0 || !header || complete ||
+                rejectIf(!line.starts_with("tick ") || !header || complete ||
                          (checkAnimation && descriptors.empty()),
                          "unexpected original player row");
                 const auto raw = bytes(fields.at("raw"), 0x26);

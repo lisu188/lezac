@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <istream>
 #include <limits>
 #include <map>
 #include <ranges>
@@ -23,6 +24,16 @@ namespace lezac::diagnostics::text {
 [[noreturn]] inline void reject(const auto& fail, const char* message) {
     fail(message);
     error(message);
+}
+
+enum class Comments { Skip, Keep };
+
+inline bool nextRecord(std::istream& input, std::string& line, Comments comments = Comments::Skip) {
+    while (std::getline(input, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        if (!line.empty() && (comments == Comments::Keep || !line.starts_with('#'))) return true;
+    }
+    return false;
 }
 
 enum class HexCase { Lower, Mixed };

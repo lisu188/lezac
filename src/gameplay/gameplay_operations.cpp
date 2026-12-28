@@ -1,5 +1,6 @@
 #include "gameplay/gameplay_operations.hpp"
 #include "core/actor_motion_prefix.hpp"
+#include "core/progress.hpp"
 #include "gameplay/actor_edges.hpp"
 #include "gameplay/flame_contact.hpp"
 #include "gameplay/flame_pattern.hpp"
@@ -770,7 +771,8 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
     }
 
 void GameplayOperations::prepareHudObjectives() {
-        presentation_.prepareHudObjectives(static_cast<uint16_t>(logicTick_), collected_, destructionPercent(),
+        presentation_.prepareHudObjectives(static_cast<uint16_t>(logicTick_), collected_,
+                                           core::hudDestructionByte(destroyed_, level_.fieldB),
                                            level_.requiredBonus, level_.requiredDestruction,
                                            [this](uint16_t value) { actorSlots_.setSharedResult(value); },
                                            [this](uint16_t value) { sound_.writeSharedCursor(value); });

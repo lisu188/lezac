@@ -35,7 +35,7 @@ def run(cxx,fixture,out):
                 if text.count(before)!=1: raise ValueError('Vector mutation location differs: '+name)
                 text=text.replace(before,after)
             cpp=variant/'vector.cpp';cpp.write_text(text,encoding='ascii');exe=variant/'test'
-            built=subprocess.run([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(ROOT/'src'),
+            built=subprocess.run([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic','-I',str(ROOT/'src'),
                 str(test),str(cpp),'-o',str(exe)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
             (variant/'build.log').write_bytes(built.stdout)
             if built.returncode: raise ValueError('Vector fault did not compile: '+name)

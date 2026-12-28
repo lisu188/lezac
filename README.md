@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/lisu188/lezac/actions/workflows/ci.yml/badge.svg)](https://github.com/lisu188/lezac/actions/workflows/ci.yml)
 
-An unofficial, evidence-driven **C++23 / SDL3 reconstruction** of *Larax & Zaco v1.0*, the 1996 DOS platform-strategy game by Zanobi Software. The project reconstructs the game's rules, presentation, data formats, and runtime behavior by comparing a native implementation with the original `LEZAC.EXE`.
+An unofficial, evidence-driven **C++26 / SDL3 reconstruction** of *Larax & Zaco v1.0*, the 1996 DOS platform-strategy game by Zanobi Software. The project reconstructs the game's rules, presentation, data formats, and runtime behavior by comparing a native implementation with the original `LEZAC.EXE`.
 
 > **Work in progress:** the port is not functionally complete. Passing targeted comparisons does **not** establish whole-game playability, universal pixel parity, or original audio/timing fidelity. See the [current recovery status](docs/recovery/port_completion_status.md).
 
@@ -43,18 +43,19 @@ These are **implemented subsystems and tested scenarios**, not a claim that ever
 
 ## Build and run
 
-Requirements: **CMake 3.20+**, a compiler and standard library with **C++23** support (including `std::views::zip` and `std::format`), and **SDL3 3.2+** with its shared library and CMake configuration. Ninja is used below but is optional for the game.
+Requirements: **CMake 3.30+**, a compiler with **C++26 mode** and a standard library providing `std::views::zip` and `std::format`, and **SDL3 3.2+** with its shared library and CMake configuration. Ninja is optional for the game.
 
-CMake selects C++26 when the toolchain advertises it, otherwise C++23. Use `-DCMAKE_CXX_STANDARD=23` to match the Linux CI baseline or `-DCMAKE_CXX_STANDARD=26` to require C++26.
+Linux CI uses GCC 14. On Visual Studio 2022, CMake checks that `/std:c++latest` selects a post-C++23 draft mode. Older language modes are rejected. Use a fresh build directory when changing compilers.
 
 CMake reads the included `LEZAC.EXE` as data to extract [the bilingual information and instruction screens](docs/recovery/title_text_banks.md). The installed port does not need the DOS executable.
 
-On distributions providing SDL3, install the development package (e.g. `libsdl3-dev`). On Ubuntu 24.04, the CI helper builds the checksum-pinned SDL 3.4.22 release in a private directory. Only that explicit step downloads SDL:
+On distributions providing SDL3, install the development package (e.g. `libsdl3-dev`). On Ubuntu 24.04, first install [CMake 3.30 or newer](https://cmake.org/download/). The CI helper builds the checksum-pinned SDL 3.4.22 release in a private directory. Only that explicit step downloads SDL:
 
 ```sh
-sudo apt-get install cmake ninja-build pkg-config g++ \
+sudo apt-get install ninja-build pkg-config g++-14 \
   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libgl-dev libegl-dev libasound2-dev libpulse-dev libwayland-dev libdecor-0-dev
+export CXX=g++-14
 cmake -DSDL3_WORK="$PWD/build/sdl3-sdk" -P tools/build_sdl3.cmake
 export SDL3_DIR="$PWD/build/sdl3-sdk/prefix/lib/cmake/SDL3"
 ```

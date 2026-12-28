@@ -67,7 +67,7 @@ def main():
             altered.parent.mkdir(parents=True)
             altered.write_text(text.replace(before, after), encoding='utf-8')
             exe = stage / 'probe'
-            build = subprocess.run([args.cxx, '-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
+            build = subprocess.run([args.cxx, '-std=c++26', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
                 '-I' + str(stage / 'src'), '-I' + str(ROOT / 'src'),
                 str(ROOT / 'tests/core/actor_update_test.cpp'), '-o', str(exe)],
                 env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)

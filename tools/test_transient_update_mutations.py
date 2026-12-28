@@ -55,7 +55,7 @@ def run(cxx,out,corpus=fixture,faults=FAULTS,family='transient_update',
         overlay=work/name/'core';overlay.mkdir(parents=True)
         for header,text in changes.items(): (overlay/header).write_text(text)
         exe=work/name/'probe'
-        result=command([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic','-pipe',
+        result=command([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic','-pipe',
             '-I'+str(overlay.parent),'-I'+str(ROOT/'src'),ROOT/test_source,'-o',exe],name+'-build')
         if result.returncode: raise ValueError('Updater mutation compilation failed: '+name+' '+result.stderr.decode(errors='replace')[-2000:])
         return exe

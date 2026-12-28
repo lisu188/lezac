@@ -36,7 +36,7 @@ def run(out,corpus):
    text=raw.decode()
    if mutation and path==mutation[0]:assert text.count(mutation[1])==1;text=text.replace(mutation[1],mutation[2])
    (folder/'core'/path).write_text(text)
-  exe=folder/'foreground';built=subprocess.run(['g++','-std=c++23','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
+  exe=folder/'foreground';built=subprocess.run([os.environ.get('CXX', 'c++'),'-std=c++26','-O2','-Wall','-Wextra','-Werror','-I',str(folder),
    '-I',str(ROOT/'src'),str(ROOT/'tests/core/frame_foreground_test.cpp'),'-o',str(exe)],capture_output=True,env=env,timeout=120)
   (folder/'build.log').write_bytes(built.stdout+built.stderr);built.check_returncode();failures=[]
   for index,args in enumerate([['--palette-oracle',str(palette)],[str(cpu),str(clock)]]):

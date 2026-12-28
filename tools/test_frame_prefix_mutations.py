@@ -48,7 +48,7 @@ def run(compiler, fixture, out):
             executable = case / 'replay'
             environment = dict(os.environ, TMPDIR=str(case), TMP=str(case), TEMP=str(case),
                                SDL_AUDIODRIVER='dummy', PYTHONDONTWRITEBYTECODE='1')
-            compiled = subprocess.run([compiler, '-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror',
+            compiled = subprocess.run([compiler, '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror',
                 '-pedantic', '-I' + str(case), str(ROOT / 'tests/core/frame_prefix_test.cpp'), '-o', str(executable)],
                 capture_output=True, text=True, timeout=120, env=environment)
             if compiled.returncode:

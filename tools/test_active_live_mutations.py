@@ -43,7 +43,7 @@ def check(cxx,cpu,clock,out,prefix=False):
                     raise ValueError('Mutation anchor differs: '+name)
                 (work/'src/core'/header).write_text(source.replace(old,new,1))
             exe=work/'replay'
-            result=subprocess.run([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic',
+            result=subprocess.run([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic',
                 *(['-DLEZAC_TEST_FRAME_PREFIX=1'] if prefix else []),
                 '-I'+str(work/'src'),'-I'+str(ROOT/'src'),str(ROOT/'tests/core/frame_active_live_test.cpp'),'-o',str(exe)],
                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120,env=environment)

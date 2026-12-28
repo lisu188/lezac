@@ -50,13 +50,13 @@ int main() {
 out.mkdir()
 (out / 'clock.cpp').write_text(wrapper)
 environment = dict(os.environ, TMPDIR='/dev/shm', SDL_AUDIODRIVER='dummy')
-command = ['g++', '-std=c++23', '-O3', '-Wall', '-Wextra', '-I' + str(root / 'src'),
+command = [os.environ.get('CXX', 'c++'), '-std=c++26', '-O3', '-Wall', '-Wextra', '-I' + str(root / 'src'),
            str(out / 'clock.cpp'), '-o', str(out / 'clock')]
 report = dict(original_dos_source_sha256=sha(source), extracted_expression_sha256=sha(body.encode()),
     wrapper_sha256=sha(wrapper.encode()), header_sha256=sha((root / 'src/core/dos_time.hpp').read_bytes()),
     inputs=args.count, source_expression=True, memory_read_shim=True, full_handler=False,
     guest_cpu_replay=False, natural_clock=False, whole_game_parity=False, compile_command=command,
-    compiler=subprocess.check_output(['g++', '--version'], text=True))
+    compiler=subprocess.check_output([command[0], '--version'], text=True))
 try:
     built = subprocess.run(command, env=environment, capture_output=True, timeout=120)
     (out / 'build.log').write_bytes(built.stdout + built.stderr)

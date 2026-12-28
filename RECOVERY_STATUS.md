@@ -6,7 +6,7 @@ Baseline: `origin/main` at PR #234
 
 ## Current Runtime
 
-The native C++23 application uses SDL3 for video, input and streamed audio.
+The native C++26 application uses SDL3 for video, input and streamed audio.
 See the [build instructions](README.md#build-and-run) and
 [native validation helper](README_RECONSTRUCTION.md#native-windows-validation).
 Older SDL2 build and validation entries below describe their original runs.

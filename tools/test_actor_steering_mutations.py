@@ -48,7 +48,7 @@ def run(cxx,fixture,out):
                 text=text.replace(before,after)
             (variant/'core/actor_steering.hpp').write_text(text,encoding='ascii')
             exe=variant/'test'
-            built=subprocess.run([cxx,'-std=c++23','-O2','-Wall','-Wextra','-Werror','-pedantic',
+            built=subprocess.run([cxx,'-std=c++26','-O2','-Wall','-Wextra','-Werror','-pedantic',
                 '-I',str(variant),'-I',str(ROOT/'src'),str(test),'-o',str(exe)],
                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
             (variant/'build.log').write_bytes(built.stdout)

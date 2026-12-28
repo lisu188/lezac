@@ -51,7 +51,7 @@ def run(compiler, out):
             text = text.replace(before, after)
         (folder / 'core/crt_keyboard.hpp').write_text(text)
         executable = folder / 'keyboard'
-        command = [compiler, '-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(folder),
+        command = [compiler, '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(folder),
             '-I', str(ROOT / 'src'), str(ROOT / 'tests/core/crt_keyboard_test.cpp'), '-o', str(executable)]
         built = subprocess.run(command, capture_output=True, env=environment, timeout=180)
         (folder / 'build.log').write_bytes(built.stdout + built.stderr)
@@ -78,7 +78,7 @@ def run(compiler, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--compiler', default='g++')
+    parser.add_argument('--compiler', default=os.environ.get('CXX', 'c++'))
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     run(args.compiler, args.out)

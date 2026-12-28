@@ -1,6 +1,6 @@
 # Larax & Zaco C++ Reconstruction
 
-This directory now contains a C++23/SDL3 source reconstruction of
+This directory now contains a C++26/SDL3 source reconstruction of
 `LEZAC.EXE`, the DOS shareware game released as "Larax & Zaco" 1.0 in 1996.
 
 This is not a mechanical C decompiler output. The original is a 16-bit
@@ -153,6 +153,8 @@ See
 addresses, all six observed transitions, and the live GRAN table mapping.
 
 ## Build
+
+See the [build requirements](README.md#build-and-run) for CMake 3.30+, C++26 and SDL3.
 
 ```sh
 cmake -S . -B build

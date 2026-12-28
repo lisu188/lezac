@@ -21,7 +21,7 @@ The unmodified upstream normal-core source SHA-256 is
 
 `build.py` copies that configured tree and its existing products into a new
 RAM directory, replaces only the observation header and rebuilds with `make`.
-The captured tool uses GNU C++13.3, `-O2 -g -std=gnu++17`; the game remains C++23.
+The captured tool uses GNU C++13.3, `-O2 -g -std=gnu++17`; the game uses C++26.
 Optional OpenGL/SDL_net/SDL_sound paths are disabled. No packages are installed.
 The existing SDK stays external and read-only. This is a pinned partial host
 rebuild, not a clean reproducible-ELF claim. Debug paths can affect the ELF hash.

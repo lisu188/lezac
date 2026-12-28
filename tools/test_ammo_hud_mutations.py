@@ -45,7 +45,7 @@ def run(compiler, fixture, out):
                     raise ValueError('Mutation anchor differs: ' + name)
                 (target / 'core' / Path(relative).name).write_text(text.replace(before, after, 1))
             binary = target / 'replay'
-            built = subprocess.run([compiler, '-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
+            built = subprocess.run([compiler, '-std=c++26', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
                 '-I', str(target), '-I', str(ROOT / 'src'), str(ROOT / 'tests/core/ammo_hud_test.cpp'),
                 '-o', str(binary)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             (target / 'compile.log').write_bytes(built.stdout)

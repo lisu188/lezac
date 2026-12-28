@@ -44,7 +44,7 @@ def run(compiler, fixture, out):
                     raise ValueError('Mutation target missing: ' + name)
                 (case / 'core/frame_waiting.hpp').write_text(source.replace(old, new))
             executable = case / 'replay'
-            compile_result = subprocess.run([compiler, '-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror',
+            compile_result = subprocess.run([compiler, '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror',
                 '-I' + str(case), str(ROOT / 'tests/core/frame_waiting_test.cpp'), '-o', str(executable)],
                 capture_output=True, text=True, timeout=120)
             if compile_result.returncode:

@@ -121,7 +121,7 @@ def main():
 
     def compile_probe(stage):
         exe = stage / 'probe'
-        built = subprocess.run([args.cxx, '-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
+        built = subprocess.run([args.cxx, '-std=c++26', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
             '-I' + str(stage / 'src'), '-I' + str(ROOT / 'src'), str(ROOT / TEST), '-o', str(exe)],
             env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         (stage / 'build.log').write_bytes(built.stdout)

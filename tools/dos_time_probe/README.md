@@ -71,13 +71,13 @@ The optional exhaustive arithmetic check extracts the exact expression from
 the hash-pinned DOS source and compiles it with only a memory-read shim:
 
 ```sh
-python3 -B tools/dos_time_probe/exhaustive_clock.py --source /dev/shm/pinned-dosbox-source/src/dos/dos.cpp --out /dev/shm/dos-time-expression
+CXX=g++-14 python3 -B tools/dos_time_probe/exhaustive_clock.py --source /dev/shm/pinned-dosbox-source/src/dos/dos.cpp --out /dev/shm/dos-time-expression
 ```
 
 All 4,294,967,296 uint32 inputs matched using GCC 13.3.0 on the current Linux
 host (39.35 seconds for comparison). This is source-expression equivalence,
 not a complete handler or guest CPU replay. Eight targeted mutants were rejected
-by constexpr or native regressions. Default CI needs only C++23 and standard
+by constexpr or native regressions. Default CI needs only C++26 and standard
 Python; it does not rebuild DOSBox or run the exhaustive check.
 
 Live App clock/IRQ ownership, work-budget scheduling, synchronized frame streams,

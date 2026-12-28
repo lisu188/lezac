@@ -1,19 +1,37 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.30)
 
 project(lezac_cpp LANGUAGES CXX)
 
-# Prefer the newest mode the toolchain advertises, retaining the GCC 13 CI baseline.
-if(NOT DEFINED CMAKE_CXX_STANDARD)
-    if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-        set(CMAKE_CXX_STANDARD 26)
-    else()
-        set(CMAKE_CXX_STANDARD 23)
-    endif()
-elseif(CMAKE_CXX_STANDARD LESS 23)
-    message(FATAL_ERROR "LEZAC requires C++23 or newer")
+if(DEFINED CMAKE_CXX_STANDARD AND NOT CMAKE_CXX_STANDARD STREQUAL "26")
+    message(FATAL_ERROR "LEZAC requires C++26; remove the CMAKE_CXX_STANDARD override or set it to 26")
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+add_library(lezac_cxx26 INTERFACE)
+if("cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+    set(CMAKE_CXX_STANDARD 26)
+    target_compile_features(lezac_cxx26 INTERFACE cxx_std_26)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # VS 2022 implements the C++26 draft via /std:c++latest before CMake names it.
+    unset(CMAKE_CXX_STANDARD CACHE)
+    unset(CMAKE_CXX_STANDARD)
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_FLAGS "/std:c++latest /Zc:__cplusplus")
+    check_cxx_source_compiles("static_assert(__cplusplus > 202302L); int main() {}" LEZAC_MSVC_CXX26)
+    unset(CMAKE_REQUIRED_FLAGS)
+    if(NOT LEZAC_MSVC_CXX26)
+        message(FATAL_ERROR "LEZAC requires MSVC with a C++26 draft mode")
+    endif()
+    target_compile_options(lezac_cxx26 INTERFACE /std:c++latest)
+else()
+    message(FATAL_ERROR "LEZAC requires a compiler with C++26 support (for example GCC 14 or newer)")
+endif()
+if(MSVC)
+    target_compile_options(lezac_cxx26 INTERFACE /Zc:__cplusplus)
+endif()
+link_libraries(lezac_cxx26)
 
 find_package(SDL3 3.2 CONFIG REQUIRED COMPONENTS SDL3-shared)
 
@@ -23,7 +41,6 @@ add_library(lezac_core STATIC
     src/core/actor_motion_prefix.cpp
 )
 target_include_directories(lezac_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_compile_features(lezac_core PUBLIC cxx_std_23)
 
 add_library(lezac_resources STATIC
     src/resources/asset_catalog.cpp
@@ -89,7 +106,6 @@ target_link_libraries(lezac_ui_diagnostics PUBLIC lezac_ui)
 
 add_library(lezac_app_loop STATIC src/app/governed_loop.cpp)
 target_include_directories(lezac_app_loop PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_compile_features(lezac_app_loop PUBLIC cxx_std_23)
 
 add_library(lezac_gameplay STATIC src/gameplay/gameplay_operations.cpp)
 target_include_directories(lezac_gameplay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -520,8 +536,8 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/frame_pacing")
     set_tests_properties(frame_pacing_original PROPERTIES
         PASS_REGULAR_EXPRESSION "frame_pacing_original=ok counter_inputs=65536 elapsed_inputs=65536 feedback_cases=240 natural_frames=294 measurements=8 live_clock_integrated=0")
-    add_executable(lezac_cpp23_contract_test tests/core/cpp23_contract_test.cpp)
-    add_test(NAME cpp23_standard_contract COMMAND lezac_cpp23_contract_test)
+    add_executable(lezac_cpp26_contract_test tests/core/cpp26_contract_test.cpp)
+    add_test(NAME cpp26_standard_contract COMMAND lezac_cpp26_contract_test)
     add_executable(lezac_sdl_display_ownership_test
         tests/rendering/sdl_display_ownership_test.cpp src/rendering/sdl_display.cpp)
     target_include_directories(lezac_sdl_display_ownership_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -545,7 +561,7 @@ if(BUILD_TESTING)
     target_include_directories(lezac_sdl_audio_output_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_link_libraries(lezac_sdl_audio_output_test PRIVATE SDL3::Headers)
     add_test(NAME sdl_audio_output_ownership COMMAND lezac_sdl_audio_output_test)
-    set_tests_properties(cpp23_standard_contract sdl_display_ownership sdl_audio_output_ownership PROPERTIES
+    set_tests_properties(cpp26_standard_contract sdl_display_ownership sdl_audio_output_ownership PROPERTIES
         ENVIRONMENT "SDL_AUDIODRIVER=dummy;SDL_VIDEODRIVER=dummy")
 
     add_executable(lezac_governed_loop_test tests/app/governed_loop_test.cpp)
@@ -1142,7 +1158,7 @@ if(BUILD_TESTING)
             add_test(NAME frame_iteration_memory_stream COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_stream.py -v)
             set_tests_properties(frame_iteration_memory_stream PROPERTIES TIMEOUT 60
-                ENVIRONMENT "TMPDIR=/dev/shm;SDL_AUDIODRIVER=dummy")
+                ENVIRONMENT "CXX=${CMAKE_CXX_COMPILER};TMPDIR=/dev/shm;SDL_AUDIODRIVER=dummy")
             add_test(NAME vga_dac_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_vga_dac_mutations.py
                 --cxx ${CMAKE_CXX_COMPILER} --out /dev/shm)
@@ -1217,7 +1233,7 @@ if(BUILD_TESTING)
         add_test(NAME frame_tail_instruction_catalog_rejections COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_tail_instruction_catalog.py -v)
         set_tests_properties(frame_tail_instruction_catalog_rejections PROPERTIES TIMEOUT 180)
-        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        if(NOT MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             add_test(NAME frame_tail_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_tail_mutations.py --cxx ${CMAKE_CXX_COMPILER}
                 --fixture ${CMAKE_CURRENT_BINARY_DIR}/frame-tail.bin

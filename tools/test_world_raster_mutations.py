@@ -54,7 +54,7 @@ def run(cxx, libraries, viewport_oracle, camera_oracle, out):
                 test = 'standalone_camera_original_test.cpp'
                 arguments = [str(camera_oracle)]
             exe = variant / 'test'
-            command = [cxx, '-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
+            command = [cxx, '-std=c++26', '-O2', '-Wall', '-Wextra', '-Werror', '-pedantic',
                        '-I', str(variant), '-I', str(ROOT / 'src'),
                        str(ROOT / 'tests/rendering' / test), str(cpp),
                        *map(str, libraries), '-o', str(exe)]

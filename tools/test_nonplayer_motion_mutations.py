@@ -62,7 +62,7 @@ def main():
                ROOT/'tests/core/actor_motion_prefix_test.cpp')
     originals = {path: path.read_bytes() for path in sources}
     environment = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL_VIDEODRIVER='dummy')
-    flags = [args.cxx, '-std=c++23', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
+    flags = [args.cxx, '-std=c++26', '-O1', '-Wall', '-Wextra', '-Werror', '-pedantic',
              '-I'+str(ROOT/'src'), '-I'+str(ROOT/'tests/core')]
     objects = {src: args.out/(src.stem+'.o') for src in sources}
     for path, obj in objects.items():

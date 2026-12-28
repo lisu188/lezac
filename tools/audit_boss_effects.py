@@ -9,9 +9,10 @@ import zipfile
 
 from campaign_actor_backing import original_backing
 from level1_fidelity import EvidenceError, require
-from natural_campaign_clear import (CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
+from natural_campaign_clear import (BossDebris, CLEANUP, CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
                                     DOS_ELAPSED_SHA, DOS_HEAD_DEBITS_SHA, DOS_HIT_CELLS_SHA,
                                     DOS_RGB_SHA, DOS_SCRATCH_SHA, FIRST)
+from natural_explosion_playback import sprite_indices
 
 ARCHIVE_SHA = '674e3c632ce30c3bbcc4d27eb1414374a5231bf7cd6ef7caf3a66784aa6810d7'
 
@@ -60,6 +61,8 @@ def audit(path):
     hit_cells = hashlib.sha256()
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     previous = None
+    sprites = Path(__file__).resolve().parents[1] / 'PROVA.SPR'
+    debris = BossDebris(list(sprite_indices(sprites.read_bytes())))
     with zipfile.ZipFile(io.BytesIO(data)) as capture:
         for tick in range(FIRST, CLEAR + 1):
             frame = capture.read(f'rgb-{tick}.bin')
@@ -97,6 +100,13 @@ def audit(path):
                 if cells:
                     hit_cells.update(struct.pack('<HH', tick, cells[-1]))
                     counts.update(head_hits=1, samples=len(cells), doubled=int(contact[2] > 1), debit=contact[3])
+            if DEFEAT <= tick <= CLEANUP:
+                fatal = None
+                if tick == DEFEAT:
+                    seed, end = (struct.unpack_from('<I', ds, 0x1afe)[0] for ds in (pre, post))
+                    fatal = seed, end, contact[3]
+                tiles = capture.read(f'planes-{tick}-present.bin')[:140 * 52]
+                debris.step(tick, original_backing(pre), original_backing(post), tiles, fatal=fatal)
     require(pixels.hexdigest() == DOS_RGB_SHA and actors.hexdigest() == DOS_BACKING_SHA,
             'original Level 7 RGB or actor backing differs')
     require(damage.hexdigest() == DOS_DAMAGE_SHA, 'original Level 7 damage banks differ')
@@ -105,7 +115,7 @@ def audit(path):
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'original head debit stream differs')
     require(shared.hexdigest() == DOS_SCRATCH_SHA and elapsed.hexdigest() == DOS_ELAPSED_SHA,
             'original shared scratch or clock differs')
-    return dict(counts, damage_sha256=damage.hexdigest())
+    return dict(counts, boss_debris=debris.finish(), damage_sha256=damage.hexdigest())
 
 
 if __name__ == '__main__':

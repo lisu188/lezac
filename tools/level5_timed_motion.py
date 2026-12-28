@@ -1,4 +1,4 @@
-"""Timed records on Level 5 and shared actor rules for Level 6."""
+"""Timed records on Level 5 and shared actor rules for Levels 6 and 7."""
 from collections import Counter
 import struct
 
@@ -34,7 +34,9 @@ def small_edges(plane, x, y, *, width=110, height=62):
 def move(row, shown, plane, frame, stats, *, width=110, height=62):
     require(row[2] and row[21] == 2 and row[27] == 0, 'unexpected timer or mode')
     x, y = struct.unpack_from('<hh', shown)
-    y -= row[20]
+    # 629D and 7517 sign-extend the hotspot in both directions.
+    hotspot, = struct.unpack_from('<b', row, 20)
+    y -= hotspot
     vx, vy, fx, fy = struct.unpack_from('<hhHH', row, 6)
     if row[0] == 13:
         edges = small_edges(plane, x, y, width=width, height=height)
@@ -56,7 +58,7 @@ def move(row, shown, plane, frame, stats, *, width=110, height=62):
         vx = max(vx - 42, 0) if vx > 0 else min(vx + 42, 0)
     x, y, vx, vy, fx, fy = resolve((x, y, 0, 0, fx, fy), (vx, vy), edges)
     struct.pack_into('<hhHH', row, 6, vx, vy, fx, fy)
-    struct.pack_into('<hh', shown, 0, x, y + row[20])
+    struct.pack_into('<hh', shown, 0, x, y + hotspot)
     row[2] -= frame & 1
     stats['decrements'] += frame & 1
     stats['steps'] += 1

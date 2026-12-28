@@ -1,4 +1,5 @@
 """Negative controls for campaign effects and retained storage on Levels 6 and 7."""
+from collections import Counter
 from copy import deepcopy
 import hashlib
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 import campaign_effect_playback as effects
 import natural_explosion_playback as blast
 import level6_flyer_motion as flyers
+import level5_timed_motion as timed
 import natural_campaign_clear as campaign
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
@@ -136,6 +138,82 @@ class BossEffectTests(unittest.TestCase):
                   + struct.pack('<HHHBHB', 22513, 0x9db4, 22513, 1, 4, 1))
         self.assertEqual(shared.digest(), hashlib.sha256(direct).digest())
         self.assertEqual(elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
+
+    def test_defeated_head_lands_and_reflects(self):
+        # Tick 23565: visual Y 309, collision Y 313. The floor is under
+        # the right half of the head and the right wall is already solid.
+        row, picture = bytearray(38), bytearray(8)
+        row[0], row[2], row[20], row[21] = 14, 51, 0xfc, 2
+        struct.pack_into('<hhHH', row, 6, 774, 628, 45, 179)
+        struct.pack_into('<hh', picture, 0, 844, 309)
+        tiles = bytearray(140 * 52)
+        tiles[5566 + 281], tiles[5566 + 2] = 73, 9
+        timed.move(row, picture, tiles, 19682, Counter(), width=140, height=52)
+        self.assertEqual(struct.unpack_from('<hh', picture), (841, 308))
+        self.assertEqual(struct.unpack_from('<hhHH', row, 6), (-366, 0, 191, 179))
+        self.assertEqual(row[2], 51)
+
+    def test_defeat_constructor(self):
+        # Keep motion neutral to isolate the six consecutive original draws.
+        before, after = bytearray(1612), bytearray(1612)
+        before[-4:-2] = after[-4:-2] = bytes((7, 9))
+        for slot, timer in enumerate((60, 48, 42, 48, 43, 45, 42)):
+            at = 76 + 38 * slot
+            before[at], before[at + 21] = (31, 5) if slot else (30, 6)
+            after[at], after[at + 2], after[at + 21] = 14, timer, 2
+            struct.pack_into('<hhHH', after, at + 6, 0, 64, 0, 64)
+            for raw in (before, after):
+                raw[at + 1], raw[at + 37] = slot + 2, int(slot != 0)
+                struct.pack_into('<hh', raw, 1232 + 8 * slot, 64, 64)
+        before[94] = after[94] = 1
+        before[101:104] = bytes((6, 9, 1))
+        after[101:104] = bytes((7, 9, 0))
+        before[112], after[112] = 1, 255
+        tiles = bytes(140 * 52)
+        seeds = (1984990490, 2829378348, 2)
+        model = campaign.BossDebris(self.descriptors)
+        model.step(campaign.DEFEAT, before, after, tiles, fatal=seeds)
+        self.assertEqual(model.stats['steps'], 7)
+        for faulty in ((seeds[0], seeds[1] + 1, 2), (seeds[0], seeds[1], 3), None):
+            with self.subTest(fatal=faulty), self.assertRaises(EvidenceError):
+                model.step(campaign.DEFEAT, before, after, tiles, fatal=faulty)
+        after[78 + 38 * 5] ^= 1
+        with self.assertRaisesRegex(EvidenceError, 'boss debris slot 5'):
+            model.step(campaign.DEFEAT, before, after, tiles, fatal=seeds)
+
+    def test_defeated_head_expires_and_rebases(self):
+        # Tick 23666: the two expired effects used visuals 8 and 2.
+        before = bytearray(1612)
+        before[-4:-2] = bytes((13, 15))
+        pairs = zip((6, 7, 8, 5, 4, 3, 2), (1, 7, 1, 7, 2, 4, 1), strict=True)
+        for slot, (visual, timer) in enumerate(pairs):
+            start = 76 + 38 * slot
+            before[start + 1:start + 3] = bytes((visual, timer))
+            before[start + 21] = 5
+        before[76], before[96], before[97] = 14, 0xfc, 2
+        struct.pack_into('<HH', before, 86, 125, 51)
+        struct.pack_into('<hh', before, 1216 + 6 * 8, 820, 324)
+        tiles = bytearray(140 * 52)
+        tiles[5843 + 280] = 51
+
+        after = bytearray(1612)
+        after[-4:-2] = bytes((14, 16))
+        after[76:79] = bytes((0, 5, 18))
+        struct.pack_into('<HH', after, 86, 125, 51)
+        after[97:105] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
+        visual = 1216 + 5 * 8
+        after[visual:visual + 8] = struct.pack('<hh', 820, 324) + self.descriptors[68]
+        model = campaign.BossDebris(self.descriptors)
+        model.step(campaign.CLEANUP, before, after, tiles)
+        self.assertEqual((model.stats['explosions'], model.stats['rebased']), (1, 1))
+        with self.assertRaisesRegex(EvidenceError, 'coverage'):
+            model.finish()
+        for at in (76, 77, 78, 86, 97, 104, visual, visual + 7, -4):
+            wrong = after.copy()
+            wrong[at] = 0 if at == -4 else wrong[at] ^ 1
+            with self.subTest(offset=at), self.assertRaisesRegex(EvidenceError, 'boss debris slot'):
+                campaign.BossDebris(self.descriptors).step(campaign.CLEANUP, before, wrong, tiles)
+
 
     def test_converted_segment(self):
         ds = bytearray(65536)

@@ -151,6 +151,36 @@ The other five polls retain the HUD digit source 0x9DB4 and are compared
 directly. The C++ elapsed digest is a regression, not clock equivalence.
 The comparison ends at 23,812; no result-screen DOS scratch is inferred.
 
+### Defeated boss motion
+
+From ticks 23547 to 23666 the same route checks 656 updates of the head
+and six linked actors. The [archive audit](../../tools/audit_boss_effects.py)
+predicts each 38-byte actor and its eight visual bytes from the original
+presentation, then compares them to the DOS post-update records. The
+[campaign test](../../tools/natural_campaign_clear.py) applies those rules to
+the C++ presentation and checks the earlier `after_nonplayers` handoff.
+There is no intermediate DOS sample here. The camera has moved off
+the boss at the fatal hit, so the pixels alone cannot show this change.
+
+- At 23547 the head animation delay advances before the group changes
+  behavior. The call at `1000:5fbe` reaches `1000:5bcc`. Six consecutive
+  draws from seed 1984990490 give timers 48, 42, 48, 43, 45, 42 and
+  leave seed 2829378348. The head gets 60. All seven move immediately.
+- The hotspot at actor offset 20 is signed on both read and write
+  (`1000:629d`, `1000:7517`). At tick 23565 the head's visual Y of 309
+  means collision Y 313. The floor and right wall turn velocity
+  (774, 628) into (-366, 0) in fixed-point units. The new visual
+  position is (841, 308). An unsigned read predicts (847, 312).
+- All seven retire into explosions on five ticks: 23630, 23632,
+  23636, 23642 and 23666. At the last one two older effects using
+  visuals 8 and 2 expire. Only the latter precedes the head's visual.
+  The removal loop at `1000:3358` adjusts its reference from 6 to 5.
+
+These include 82 gravity steps, eight landings, 37 braking steps and
+328 timer decrements. The 649 surviving records account for the 1,298
+boundary observations below; the two counts are not additional routes.
+This does not test arbitrary terrain, seeds or intervening writes.
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

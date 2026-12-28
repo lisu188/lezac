@@ -773,6 +773,9 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   The [natural fragment
   comparison](natural_fragment_playback.md) checks 5,322 visits including
   four same-tick restarts, two fragile terminals and eight ordinary removals.
+  The [defeated boss motion check](natural_campaign_clear.md#defeated-boss-motion)
+  predicts 656 Level 7 actor updates, including seven explosion conversions
+  and a shifted visual slot on the same campaign frames.
   This does not establish explosion and collapse playback on other routes.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially

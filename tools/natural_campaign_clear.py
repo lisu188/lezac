@@ -1,5 +1,6 @@
 """Exercise the unseeded C++ campaign from startup through the Level 7 results."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import struct
@@ -7,6 +8,8 @@ from pathlib import Path
 
 from campaign_effect_playback import CampaignEffects
 import campaign_actor_backing as backing
+from level4_flyer_motion import RandomWords
+import level5_timed_motion as timed
 import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
@@ -142,6 +145,63 @@ def head_debit(tick, contact, before, raw, scratch):
     return struct.pack('<HH7B', tick, cell, owner, mass, debit, hp, reserve, *after)
 
 
+class BossDebris:
+    """Predict 38-byte records and their visual rows on the Level 7 defeat route."""
+
+    def __init__(self, descriptors):
+        self.descriptors = descriptors
+        self.stats = Counter()
+
+    def step(self, tick, before, after, tiles, *, fatal=None):
+        require(DEFEAT <= tick <= CLEANUP and (fatal is not None) == (tick == DEFEAT),
+                'boss debris phase differs')
+        frame = DOS_CLOCK + tick - FIRST
+        rows = [timed.record(before, i) for i in range(7)]
+        if fatal is not None:
+            seed, end, debit = fatal
+            require(integer(seed, 0, 0xffffffff) and integer(end, 0, 0xffffffff),
+                    'invalid boss debris RNG')
+            draws = RandomWords(seed, end)
+            timers = [60] + [40 + word % 10 for word in draws.take(6)]
+            head = rows[0]
+            group = int.from_bytes(head[18:20], 'little')
+            require(draws.seed == end and (head[0], head[21]) == (30, 6)
+                    and head[2] == 0 and head[36] < debit and head[27] and head[25] < head[26]
+                    and all((r[0], r[21], r[37]) == (31, 5, group) for r in rows[1:]),
+                    'boss debris constructor differs')
+
+        # On the last tick two earlier explosions retire. 3358 adjusts
+        # visual references above the removed row, even on earlier actors.
+        retired = [r[1] for r in rows if (r[0], r[21], r[2]) == (0, 5, 1) and frame & 1]
+        for slot, old in enumerate(rows):
+            if fatal is None and old[0] != 14:
+                continue
+            row = bytearray(old)
+            if fatal is not None:
+                if slot == 0:
+                    # Only the head ran its animation before the group changed mode.
+                    row[25] += 1
+                    row[36] = (row[36] - debit) & 255
+                row[0], row[2], row[21], row[27] = 14, timers[slot], 2, 0
+            require(2 <= row[1] < before[-3] and slot < before[-4], 'missing boss debris visual')
+            image = bytearray(timed.visual(before, row[1] - 2))
+            timed.move(row, image, tiles, frame, self.stats, width=140, height=52)
+            if not row[2]:
+                timed.convert(row, image, 0, self.descriptors)
+                self.stats['explosions'] += 1
+            shift = sum(index < row[1] for index in retired)
+            row[1] -= shift
+            self.stats['rebased'] += shift
+            require(slot < after[-4] and 2 <= row[1] < after[-3]
+                    and row == timed.record(after, slot) and image == timed.visual(after, row[1] - 2),
+                    f'{tick}: boss debris slot {slot} differs')
+
+    def finish(self):
+        require(self.stats == Counter(steps=656, air=82, landings=8, braking=37, decrements=328,
+                                      explosions=7, rebased=1), 'boss debris coverage differs')
+        return dict(self.stats)
+
+
 def check_live_segments(row, raw):
     tick, phase, state = row['tick'], row['phase'], row['state']
     if phase not in backing.PHASES or tick > DEFEAT or (tick == DEFEAT and phase == 'post_update'):
@@ -233,6 +293,7 @@ def check_case(case):
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     hp_before = contact = last_cell = present = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
+    debris = BossDebris(effects.descriptors)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
@@ -257,6 +318,12 @@ def check_case(case):
                 debits.update(head_debit(tick, contact, hp_before, raw, scratch))
             elif phase == 'post_update' and raw[2 * 38 + 36] != hp_before[0]:
                 hit_cells.update(tick.to_bytes(2, 'little') + last_cell)
+        if DEFEAT <= tick <= CLEANUP:
+            if phase == 'present':
+                before, tiles, seed = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
+            elif phase == 'after_nonplayers':
+                fatal = (seed, state['random_seed'], contact[3]) if tick == DEFEAT else None
+                debris.step(tick, before, raw, tiles, fatal=fatal)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
             projection = dict(campaign.projection(state), level=state['level'],
@@ -285,7 +352,7 @@ def check_case(case):
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                checkpoints=count, effects=totals, original_fidelity_claim=False)
+                checkpoints=count, effects=totals, boss_debris=debris.finish(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

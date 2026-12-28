@@ -79,6 +79,7 @@ def check_corpse(monster, actor, xy, remaining, where, *, frame=40):
 
 
 def check_reward(reward, actor, xy, remaining, where):
+    require(type(reward['x']) is float and type(reward['y']) is float, where + ': reward coordinate types')
     require(reward['order'] == 14 and (reward['x'], reward['y']) == xy and actor[21] == 2
             and actor[2] == (remaining + 1) // 2, where + ': reward identity, position or timer')
     require(reward['state'] == [0, *struct.unpack_from('<hhHH', actor, 6), actor[20], actor[2], 0]

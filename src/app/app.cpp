@@ -24462,6 +24462,8 @@ private:
         namespace trace = lezac::diagnostics::level1;
         using trace::numbers;
         using trace::quote;
+        // Keep the replay's six decimal places even when C++26 to_string drops them.
+        auto coordinate = [](float value) { return std::format("{:.6f}", value); };
         auto animation = [](const ActorAnimation& a) {
             return numbers({a.current, a.first, a.last, a.counter, a.delay, a.mode, a.step});
         };
@@ -24477,7 +24479,7 @@ private:
             const auto& cursor = second ? state2Visual2_ : state2Visual_;
             const auto effectiveAnimation = animation((second ? player2Dead_ : playerDead_)
                 ? cursor.animation : p.animation);
-            return trace::object({{"x", std::to_string(p.x)}, {"y", std::to_string(p.y)},
+            return trace::object({{"x", coordinate(p.x)}, {"y", coordinate(p.y)},
                 {"vx8", std::to_string(p.vx8)}, {"vy8", std::to_string(p.vy8)},
                 {"frac_x", std::to_string(p.fracX)}, {"frac_y", std::to_string(p.fracY)},
                 {"animation", effectiveAnimation}, {"animation_backup", animation(p.animationBackup)},
@@ -24525,7 +24527,7 @@ private:
             {"health", monsterHealth(m)},
             {"edges", numbers({m.edges.top, m.edges.bottom, m.edges.left, m.edges.right})}}));
         for (const auto& r : bonusDrops_) rewards.push_back(trace::object({
-            {"order", std::to_string(r.actorOrder)}, {"x", std::to_string(r.x)}, {"y", std::to_string(r.y)},
+            {"order", std::to_string(r.actorOrder)}, {"x", coordinate(r.x)}, {"y", coordinate(r.y)},
             {"state", numbers({static_cast<int>(r.type), r.vx8, r.vy8, r.fracX, r.fracY, r.hotspotY, r.timer, r.collected})},
             {"animation", animation(r.animation)}}));
         for (const auto& e : explosionEffects_) effects.push_back(numbers({e.x, e.y, e.visualSelector, e.dispatcherState,

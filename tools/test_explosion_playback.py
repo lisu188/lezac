@@ -170,7 +170,7 @@ class PlaybackTests(unittest.TestCase):
         raw = bytearray(1612)
         raw[76:79] = bytes([19, 2, 100])
         raw[76 + 21] = 2
-        reward = dict(order=14, x=0, y=0, state=[0] * 6 + [100, 0], animation=[0] * 7)
+        reward = dict(order=14, x=0.0, y=0.0, state=[0] * 6 + [100, 0], animation=[0] * 7)
         state = dict(monsters=[], rewards=[reward], transients=[], spawners=[[0, 1, 104]])
 
         def replay(data, phase='after_nonplayers'):
@@ -188,6 +188,9 @@ class PlaybackTests(unittest.TestCase):
         for key in ('x', 'y', 'order'):
             with self.subTest(key=key), self.assertRaises(EvidenceError):
                 replay(dict(state, rewards=[dict(reward, **{key: reward[key] + 1})]))
+        for key in ('x', 'y'):
+            with self.subTest(integer_coordinate=key), self.assertRaises(EvidenceError):
+                replay(dict(state, rewards=[dict(reward, **{key: 0})]))
         with self.assertRaises(EvidenceError):
             replay(dict(state, spawners=[[0, 0, 104]]))
 

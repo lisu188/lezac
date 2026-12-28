@@ -11178,11 +11178,11 @@ public:
                       << " objective_tile=" << static_cast<int>(level.objectiveTile)
                       << " required_bonus=" << level.requiredBonus
                       << " required_destruction=" << static_cast<int>(level.requiredDestruction)
-                      << " fieldA=" << level.fieldA
-                      << '(' << std::showbase << std::hex << level.fieldA
+                      << " fieldA=" << level.firstFreeFragmentWord
+                      << '(' << std::showbase << std::hex << level.firstFreeFragmentWord
                       << std::dec << std::noshowbase << ')'
-                      << " fieldB=" << level.fieldB
-                      << '(' << std::showbase << std::hex << level.fieldB
+                      << " fieldB=" << level.destructionDenominator
+                      << '(' << std::showbase << std::hex << level.destructionDenominator
                       << std::dec << std::noshowbase << ')'
                       << " objective_tiles=" << level.startingObjectiveTiles
                       << " destructible_tiles=" << level.startingDestructibleTiles
@@ -11264,14 +11264,16 @@ public:
                 throw std::runtime_error("raw level " + std::to_string(i + 1) +
                                          " did not match JSON level data");
             }
-            if (raw.fieldA != expectedFieldA[i] || raw.fieldB != expectedFieldB[i] ||
-                (raw.fieldA & 0xc000u) != kDeferredThreshold) {
+            if (raw.firstFreeFragmentWord != expectedFieldA[i] ||
+                raw.destructionDenominator != expectedFieldB[i] ||
+                (raw.firstFreeFragmentWord & 0xc000u) != kDeferredThreshold) {
                 throw std::runtime_error("raw level " + std::to_string(i + 1) +
                                          " embedded field words changed");
             }
-            rejectIf(raw.fieldB != static_cast<uint16_t>(countPhysicalDamageProgressCells(raw.wordLayer)) ||
-                     raw.startingDestructibleTiles != static_cast<int>(raw.fieldB) ||
-                     json.startingDestructibleTiles != static_cast<int>(json.fieldB),
+            rejectIf(raw.destructionDenominator !=
+                         static_cast<uint16_t>(countPhysicalDamageProgressCells(raw.wordLayer)) ||
+                     raw.startingDestructibleTiles != static_cast<int>(raw.destructionDenominator) ||
+                     json.startingDestructibleTiles != static_cast<int>(json.destructionDenominator),
                      "raw level physical damage count mismatch");
             for (const auto& spawner : raw.monsterSpawners) {
                 ++kindCounts[spawner.monsterKind];
@@ -11281,7 +11283,7 @@ public:
             totalSpawners += raw.monsterSpawners.size();
             totalPortals += raw.portals.size();
             totalTriggers += raw.tileTriggers.size();
-            totalFieldB += raw.fieldB;
+            totalFieldB += raw.destructionDenominator;
         }
 
         rejectIf(totalCells != 47700 || totalSpawners != 15 ||
@@ -11335,7 +11337,7 @@ public:
         for (size_t i = 0; i < expectedFieldB.size(); ++i) {
             resetLevel(static_cast<int>(i));
             int denominator = level_.startingDestructibleTiles;
-            int rawFieldB = static_cast<int>(level_.fieldB);
+            int rawFieldB = static_cast<int>(level_.destructionDenominator);
             int required = static_cast<int>(level_.requiredDestruction);
             int threshold = (required * denominator + 99) / 100;
             rejectIf(denominator != rawFieldB ||
@@ -23388,8 +23390,8 @@ private:
                 presentation_.hudPaletteQueue().entries[1].current[0], presentation_.hudPaletteQueue().entries[1].current[1], presentation_.hudPaletteQueue().entries[1].current[2],
                 presentation_.hudPaletteQueue().entries[0].target[0], presentation_.hudPaletteQueue().entries[0].target[1], presentation_.hudPaletteQueue().entries[0].target[2],
                 presentation_.hudPaletteQueue().entries[1].target[0], presentation_.hudPaletteQueue().entries[1].target[1], presentation_.hudPaletteQueue().entries[1].target[2]})},
-            {"progress", numbers({collected_, destroyed_, level_.requiredBonus, level_.requiredDestruction, level_.fieldB,
-                completeTimer_, nextCollapseFragmentWord_})},
+            {"progress", numbers({collected_, destroyed_, level_.requiredBonus, level_.requiredDestruction,
+                level_.destructionDenominator, completeTimer_, nextCollapseFragmentWord_})},
             {"dimensions", numbers({level_.width, level_.height})}, {"tiles_hex", quote(trace::hexBytes(level_.tiles))},
             {"words_hex", quote(trace::hexBytes(words))}, {"palette_rgb_hex", quote(trace::hexBytes(colors))},
             {"backdrop_fnv1a64", quote(trace::fingerprint(presentation_.backdropBuffer()))},

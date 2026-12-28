@@ -1745,8 +1745,9 @@ original frame comparison before they can be promoted.
 
 ## Level Embedded Records
 
-- The two words immediately after the decoded tile and word layers retain
-  their file-format names `fieldA`/`fieldB`. In the shipped levels their pairs are:
+- The two words after the compressed planes initialize `Level::firstFreeFragmentWord`
+  (DS:78C4) and `Level::destructionDenominator` (DS:78C6). JSON and diagnostics
+  retain the keys `fieldA` and `fieldB`, respectively. The shipped pairs are:
   level 1 `0x4005`/`0x0042`, level 2 `0x401e`/`0x0189`, level 3
   `0x4036`/`0x02e3`, level 4 `0x403c`/`0x01b3`, level 5 `0x4066`/`0x03dc`,
   level 6 `0x409f`/`0x0aa4`, and level 7 `0x4041`/`0x014a`.

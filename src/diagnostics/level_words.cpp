@@ -102,8 +102,8 @@ struct LevelWordAnalysis {
                 fail("damaged word in initial plane");
             }
         }
-        if (level.fieldA != firstFragment + ordinary) fail("fieldA is not the next fragment word");
-        if (level.fieldB != lowWords) fail("fieldB is not the physical cell count");
+        if (level.firstFreeFragmentWord != firstFragment + ordinary) fail("fieldA is not the next fragment word");
+        if (level.destructionDenominator != lowWords) fail("fieldB is not the physical cell count");
         if (ordinary != shipped[index].ordinary || fragile != shipped[index].fragile) {
             fail("initial fragment counts differ");
         }
@@ -121,7 +121,7 @@ struct LevelWordAnalysis {
     }
 
     void print(std::ostream& out, const resources::Level& level, size_t levelIndex) const {
-        const int fieldAPayload = level.fieldA & 0x3fffu;
+        const int fieldAPayload = level.firstFreeFragmentWord & 0x3fffu;
         out << "word_layer level=" << (levelIndex + 1)
             << " cells=" << level.wordLayer.size()
             << " nonzero=" << nonzero
@@ -136,16 +136,16 @@ struct LevelWordAnalysis {
             << " min=" << std::showbase << std::hex << (nonzero ? counts.begin()->first : 0)
             << " max=" << (nonzero ? counts.rbegin()->first : 0)
             << std::dec << std::noshowbase
-            << " fieldA_count=" << countWord(level.fieldA)
-            << " fieldA_mask_count=" << countWord(static_cast<uint16_t>(level.fieldA & 0x7fffu))
+            << " fieldA_count=" << countWord(level.firstFreeFragmentWord)
+            << " fieldA_mask_count=" << countWord(static_cast<uint16_t>(level.firstFreeFragmentWord & 0x7fffu))
             << " fieldA_payload=" << fieldAPayload
             << " fieldA_payload_delta_high=" << (highWords - fieldAPayload)
             << " fieldA_payload_delta_high_unique=" << (highUnique - fieldAPayload)
             << " fieldA_payload_delta_high_components=" << (highComponents - fieldAPayload)
             << " fieldA_payload_delta_high_same_word_components="
             << (highSameWordComponents - fieldAPayload)
-            << " fieldB_count=" << countWord(level.fieldB)
-            << " fieldB_delta_low=" << (lowWords - static_cast<int>(level.fieldB))
+            << " fieldB_count=" << countWord(level.destructionDenominator)
+            << " fieldB_delta_low=" << (lowWords - static_cast<int>(level.destructionDenominator))
             << '\n';
         std::vector<std::pair<uint16_t, int>> top(counts.begin(), counts.end());
         std::ranges::sort(top, [](const auto& a, const auto& b) {
@@ -186,15 +186,15 @@ void reportLevelWords(std::span<const resources::Level> levels, std::ostream& ou
         words.print(out, level, i);
         totalOrdinary += words.ordinary;
         totalFragile += words.fragile;
-        const int fieldAPayload = level.fieldA & 0x3fffu;
+        const int fieldAPayload = level.firstFreeFragmentWord & 0x3fffu;
         ++levelsSeen;
         totalLowWords += words.lowWords;
         totalHighWords += words.highWords;
         totalHighUnique += words.highUnique;
         totalHighComponents += words.highComponents;
         totalHighSameWordComponents += words.highSameWordComponents;
-        totalFieldB += level.fieldB;
-        if (static_cast<int>(level.fieldB) == words.lowWords) ++fieldBMatchesLow;
+        totalFieldB += level.destructionDenominator;
+        if (static_cast<int>(level.destructionDenominator) == words.lowWords) ++fieldBMatchesLow;
         if (fieldAPayload == words.highWords) ++fieldAPayloadMatchesHigh;
         if (fieldAPayload == words.highUnique) ++fieldAPayloadMatchesHighUnique;
         if (fieldAPayload == words.highComponents) ++fieldAPayloadMatchesHighComponents;

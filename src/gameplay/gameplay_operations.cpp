@@ -105,7 +105,7 @@ void loadLevelEntities(GameplayFixture& game) {
     game.collapseQueue_.clear();
     game.flameRecords_.clear();
     game.explosionEffects_.clear();
-    game.nextCollapseFragmentWord_ = game.level_.fieldA;
+    game.nextCollapseFragmentWord_ = game.level_.firstFreeFragmentWord;
     game.monsters_.clear();
     game.bonusDrops_.clear();
     game.playerContacts_.pickups.fill(0);
@@ -772,7 +772,7 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
 
 void GameplayOperations::prepareHudObjectives() {
         presentation_.prepareHudObjectives(static_cast<uint16_t>(logicTick_), collected_,
-                                           core::hudDestructionByte(destroyed_, level_.fieldB),
+                                           core::hudDestructionByte(destroyed_, level_.destructionDenominator),
                                            level_.requiredBonus, level_.requiredDestruction,
                                            [this](uint16_t value) { actorSlots_.setSharedResult(value); },
                                            [this](uint16_t value) { sound_.writeSharedCursor(value); });

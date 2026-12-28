@@ -37,8 +37,8 @@ std::vector<uint8_t> rebuild(const std::vector<lezac::resources::Level>& levels)
         append(level.encodedTiles);
         word(level.encodedWords.size());
         append(level.encodedWords);
-        word(level.fieldA);
-        word(level.fieldB);
+        word(level.firstFreeFragmentWord);
+        word(level.destructionDenominator);
         byte(level.monsterSpawners.size());
         for (const auto& spawner : level.monsterSpawners) append(packMonsterSpawner(spawner));
         byte(level.portals.size());

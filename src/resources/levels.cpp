@@ -202,8 +202,8 @@ std::vector<Level> loadRawLevels(const std::string& path) {
             level.wordLayer.push_back(le16(wordBytes, i));
         }
 
-        level.fieldA = getU16(data, off);
-        level.fieldB = getU16(data, off);
+        level.firstFreeFragmentWord = getU16(data, off);
+        level.destructionDenominator = getU16(data, off);
 
         for (const auto& rec : getFixedRecords<30>(data, off)) {
             level.monsterSpawners.push_back(parseMonsterSpawner(rec));
@@ -236,8 +236,8 @@ std::vector<Level> loadLevels(const std::string& path) {
         const int wordSize = extractInt(levelJson, "wordEncodedSize");
         level.tileEncodedSize = static_cast<uint16_t>(tileSize);
         level.wordEncodedSize = static_cast<uint16_t>(wordSize);
-        level.fieldA = static_cast<uint16_t>(extractInt(levelJson, "fieldA"));
-        level.fieldB = static_cast<uint16_t>(extractInt(levelJson, "fieldB"));
+        level.firstFreeFragmentWord = static_cast<uint16_t>(extractInt(levelJson, "fieldA"));
+        level.destructionDenominator = static_cast<uint16_t>(extractInt(levelJson, "fieldB"));
 
         appendHexRows(levelJson, "tiles_rows_hex", level.tiles, parseHexByteList);
         appendHexRows(levelJson, "word_rows_hex", level.wordLayer, parseHexWordList);
@@ -267,7 +267,7 @@ std::vector<Level> loadLevels(const std::string& path) {
         }
 
         setStartingCounts(level, tileCount, path, "level");
-        if (level.fieldB != static_cast<uint16_t>(level.startingDestructibleTiles)) {
+        if (level.destructionDenominator != static_cast<uint16_t>(level.startingDestructibleTiles)) {
             throw std::runtime_error(path + " fieldB does not match low word-layer damage count");
         }
         recoverLevelStreams(level, tileSize, wordSize);

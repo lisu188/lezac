@@ -1,5 +1,6 @@
 #include "diagnostics/frame_inspector.hpp"
 #include <algorithm>
+#include <format>
 #include <ranges>
 #include <stdexcept>
 
@@ -23,23 +24,23 @@ auto pixelIndices(int x, int y, int w, int h) {
 }
 } // namespace
 
-FrameInspection FrameInspector::inspectRenderedFrame(const std::string& label) const {
-    if (canvas_.pixels().empty()) {
-        throw std::runtime_error(label + " frame buffer is empty");
+FrameInspection FrameInspector::measureFrame(const std::string& label) const {
+    const auto& pixels = canvas_.pixels();
+    if (pixels.empty()) throw std::runtime_error(label + " frame buffer is empty");
+
+    FrameInspection result{.hash = 1469598103934665603ull};
+    const auto first = pixels.front();
+    for (const auto pixel : pixels) {
+        result.changedPixels += pixel != first;
+        result.hash = (result.hash ^ pixel) * 1099511628211ull;
     }
-    FrameInspection inspection;
-    uint32_t first = canvas_.pixels().front();
-    uint64_t hash = 1469598103934665603ull;
-    for (uint32_t pixelValue : canvas_.pixels()) {
-        if (pixelValue != first) ++inspection.changedPixels;
-        hash ^= static_cast<uint64_t>(pixelValue);
-        hash *= 1099511628211ull;
-    }
-    inspection.hash = hash;
-    if (inspection.changedPixels == 0) {
-        throw std::runtime_error(label + " rendered a uniform frame");
-    }
-    return inspection;
+    return result;
+}
+
+FrameInspection FrameInspector::inspectRenderedFrame(const std::string& label, std::string_view kind) const {
+    const auto result = measureFrame(label);
+    if (!result.changedPixels) throw std::runtime_error(std::format("{} rendered a uniform {}", label, kind));
+    return result;
 }
 
 bool FrameInspector::regionHasVariation(int x, int y, int w, int h) const {

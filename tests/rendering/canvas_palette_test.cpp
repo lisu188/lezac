@@ -4,6 +4,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 
 using namespace lezac;
 
@@ -47,9 +48,24 @@ int main() {
         require(!canvas.resolvePalette(palette), "cleared canvas retained indexed ownership");
 
         const diagnostics::FrameInspector inspect(canvas);
+        const auto uniform = inspect.measureFrame("solid");
+        require(uniform.changedPixels == 0 && uniform.hash == 0x9a3267b59bbf4183ull, "uniform frame changed");
+        auto expectFailure = [&](std::string_view kind, std::string_view message) {
+            try {
+                inspect.inspectRenderedFrame("sample", kind);
+            } catch (const std::runtime_error& error) {
+                return require(error.what() == message, "frame error changed");
+            }
+            throw std::runtime_error("invalid frame accepted");
+        };
+        expectFailure("frame", "sample rendered a uniform frame");
+        expectFailure("preview", "sample rendered a uniform preview");
+        expectFailure("game preview", "sample rendered a uniform game preview");
         const auto cleared = canvas.pixels();
         constexpr int max = std::numeric_limits<int>::max();
         canvas.pixel(319, 199, 1);
+        const auto frame = inspect.inspectRenderedFrame("corner");
+        require(frame.changedPixels == 1 && frame.hash == 0xa9143932de08f959ull, "last pixel hash changed");
         require(inspect.regionHasVariation(318, 198, max, max), "oversized rectangle missed last pixel");
         require(!inspect.regionHasVariation(319, 199, 2, 2), "clipped one-pixel region varied");
         require(inspect.regionChanged(cleared, 319, 199, 1, 1), "last pixel comparison failed");
@@ -58,6 +74,8 @@ int main() {
         require(inspect.countColorInRegion(-2, -3, 5, 6, 0xff112233u) == 9, "top-left clipping");
         require(inspect.countColorInRegion(5, 5, -2, 3, 0xff112233u) == 0, "negative width");
         require(!inspect.regionHasVariation(0, 200, 320, 1), "offscreen row varied");
+        canvas.pixels().clear();
+        expectFailure("preview", "sample frame buffer is empty");
         std::cout << "canvas_palette=ok indices=256 pixels=64000 rgb_preserved=1 ownership_preserved=1 clip_preserved=1 idempotent=1\n";
         return 0;
     } catch (const std::exception& error) {

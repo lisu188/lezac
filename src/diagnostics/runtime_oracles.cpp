@@ -35,7 +35,6 @@ struct InvalidCapture : std::runtime_error {
 [[noreturn]] void fail(const std::string& reason) { throw InvalidCapture(reason); }
 
 std::string bareHex4(uint16_t value) { return std::format("{:04x}", value); }
-std::string bareHex2(uint8_t value) { return std::format("{:02x}", value); }
 
 std::string_view trim(std::string_view value) {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);

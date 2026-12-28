@@ -8,8 +8,9 @@ wall-clock fidelity and synchronized original/port frames remain unproved.
 ## Gameplay HUD
 
 The level reader at 0EC8..0EF2 reads two consecutive words into DS:78C4 and
-DS:78C6. The latter is the stored total (`Level::fieldB`), not a fresh count
-of decoded tiles. 2BBE..2BD2 clears DS:78C8 and DS:79B5; 5005 increments the
+DS:78C6. The latter is `Level::destructionDenominator` (JSON `fieldB`),
+the stored total rather than a fresh count of decoded cells.
+2BBE..2BD2 clears DS:78C8 and DS:79B5; 5005 increments the
 credit word. Every 30 ticks the HUD latches `hudDestructionByte` from these
 two words. The port retains 100 for an empty map; the separate instruction
 model still reproduces DOS error 200 for a zero denominator.

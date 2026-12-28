@@ -72,7 +72,8 @@ int main() {
         const auto& a = raw.levels()[i];
         const auto& b = json.levels()[i];
         require(a.width == b.width && a.height == b.height && a.tiles == b.tiles &&
-                a.wordLayer == b.wordLayer && a.fieldA == b.fieldA && a.fieldB == b.fieldB &&
+                a.wordLayer == b.wordLayer && a.firstFreeFragmentWord == b.firstFreeFragmentWord &&
+                a.destructionDenominator == b.destructionDenominator &&
                 a.startingObjectiveTiles == b.startingObjectiveTiles &&
                 a.startingDestructibleTiles == b.startingDestructibleTiles);
         // Only ordinary fragment words advance field A in the shipped maps.
@@ -83,7 +84,7 @@ int main() {
             require(word == nextId);
             ++nextId;
         }
-        require(a.fieldA == nextId);
+        require(a.firstFreeFragmentWord == nextId);
     }
     require(raw.initialRecords().size() == 7 && json.initialRecords().size() == 7);
     for (size_t i = 0; i < 7; ++i) {

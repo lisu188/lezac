@@ -50,15 +50,15 @@ int main() {
 
         // These preserve the ordinary count. Neither the old aggregate comparison
         // nor masking the prefix of fieldA is sufficient to check map order.
-        rejects(levels, [](Level& l) { l.fieldA &= 0x3fff; }, "fieldA");
-        rejects(levels, [](Level& l) { l.fieldA |= 0x8000; }, "fieldA");
-        rejects(levels, [](Level& l) { ++l.fieldA; }, "fieldA");
-        rejects(levels, [](Level& l) { ++l.fieldB; }, "fieldB");
+        rejects(levels, [](Level& l) { l.firstFreeFragmentWord &= 0x3fff; }, "fieldA");
+        rejects(levels, [](Level& l) { l.firstFreeFragmentWord |= 0x8000; }, "fieldA");
+        rejects(levels, [](Level& l) { ++l.firstFreeFragmentWord; }, "fieldA");
+        rejects(levels, [](Level& l) { ++l.destructionDenominator; }, "fieldB");
         rejects(levels, [](Level& l) { std::swap(cell(l, 0x4000), cell(l, 0x4001)); }, "ordinary");
         rejects(levels, [](Level& l) { cell(l, 0x4001) = 0x4000; }, "ordinary");
         rejects(levels, [](Level& l) { cell(l, 0x7fbd) = 0x7fbe; }, "duplicate fragile");
         rejects(levels, [](Level& l) { cell(l, 0x7fbd) = 0x7fff; }, "gap in fragile");
-        rejects(levels, [](Level& l) { cell(l, 0x4004) = 0; --l.fieldA; }, "fragment counts");
+        rejects(levels, [](Level& l) { cell(l, 0x4004) = 0; --l.firstFreeFragmentWord; }, "fragment counts");
         rejects(levels, [](Level& l) { cell(l, 0x7fbd) |= 0x8000; }, "damaged");
         rejects(levels, [](Level& l) { l.width = 0; }, "extent");
         rejects(levels, [](Level& l) { l.wordLayer.pop_back(); }, "extent");

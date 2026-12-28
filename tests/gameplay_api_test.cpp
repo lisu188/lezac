@@ -1251,6 +1251,31 @@ void checkCalibratedSession(const resources::AssetCatalog& assets) {
     require(boundaries == std::vector<uint32_t>{500,582}, "late result text advance");
 }
 
+void checkHudDestructionSample(const resources::AssetCatalog& assets) {
+    // Controlled 7966..799A inputs, not a claim that play can exceed the cell total.
+    struct Sample { int level; uint16_t credits; int expected; };
+    constexpr Sample samples[]{
+        {0, 34, 51}, {0, 67, 101}, {0, 169, 0}, {3, 1827, 163}, {6, 693, 209},
+    };
+    for (const auto& sample : samples) {
+        Host host(assets);
+        GameSession game(host.services());
+        game.uiActions().prepareNewGame(1);
+        game.resetLevel(sample.level);
+        const auto state = game.snapshotOwned();
+        state->logicTick_ = 28;
+        state->destroyed_ = sample.credits;
+        // The DOS denominator is the header word, not a recount of the decoded map.
+        ++state->level_.startingDestructibleTiles;
+        game.restoreFixture(*state);
+        game.updateWithControls({}, 0);
+        require(host.presentation.hudDestructionPercent() == 0, "HUD sampled destruction before tick 30");
+        game.updateWithControls({}, 0);
+        require(host.presentation.hudDestructionPercent() == sample.expected,
+                "HUD destruction sample differs from DOS at tick 30");
+    }
+}
+
 void checkFrameClock(const resources::AssetCatalog& assets) {
     // Measured DOS GetTime inputs and 7963/79DF outputs from the two-player
     // recording. A clean HUD lets us inspect even the four elapsed writes
@@ -1863,6 +1888,7 @@ int main(int argc, char** argv) {
     compareSessionAndReplay(assets, 1, 2);
     compareSessionAndReplay(assets, 6, 1);
     checkLevelIntroSound(assets);
+    checkHudDestructionSample(assets);
     checkFrameClock(assets);
     checkCalibratedSession(assets);
     checkEndAcknowledgement(assets, ui::EndReason::GameOver);

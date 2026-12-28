@@ -1,9 +1,34 @@
 # Software Real48 Frame Display Recovery
 
-This stage recovers the next original block after the elapsed-time store:
-game:7966..799A, including its software Real48 calls. The live App loop and
-gameplay remain unchanged. Full frame scheduling, foreign device callbacks,
+The instruction model recovers the next original block after the elapsed-time
+store: game:7966..799A, including its software Real48 calls. The live HUD
+now uses the corresponding result byte. Full frame scheduling, foreign device callbacks,
 wall-clock fidelity and synchronized original/port frames remain unproved.
+
+## Gameplay HUD
+
+The level reader at 0EC8..0EF2 reads two consecutive words into DS:78C4 and
+DS:78C6. The latter is the stored total (`Level::fieldB`), not a fresh count
+of decoded tiles. 2BBE..2BD2 clears DS:78C8 and DS:79B5; 5005 increments the
+credit word. Every 30 ticks the HUD latches `hudDestructionByte` from these
+two words. The port retains 100 for an empty map; the separate instruction
+model still reproduces DOS error 200 for a zero denominator.
+
+The gameplay shortcut rounds the quotient and the product separately to 40
+significant bits, then truncates and keeps the low byte. The normalized
+diagnostic percentage is still capped at 100. `frame_display_endpoints` checks
+the shortcut against all 196,608 original result bytes for totals 1, 66 and
+65535. `gameplay_owned_fixture_api` checks the latch at ticks 29 and 30 with
+a deliberately different decoded cell count.
+
+An independent run of the original 7966..799A block swept credits 0..65535
+for totals 66, 393, 739, 435, 988, 2724 and 330 in level order. Concatenating
+the 458,752 DS:79B5 bytes in that order gives SHA-256
+`6acbf457acab5b3fd9e95edbb990e02995e4dac3410816c2bd430c30d4fc3671`.
+All in-range inputs agree with the normalized calculation. Above the total,
+integer division followed by a byte cast misses 198 results, including
+1827/435 (163, not 164) and 693/330 (209, not 210). These are controlled
+arithmetic inputs, not evidence that a natural route can reach those counts.
 
 ## Original Calculation And Execution
 

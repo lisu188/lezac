@@ -1,6 +1,7 @@
 #include "core/interruptible_frame_display.hpp"
 #include "core/frame_pacing_calculation.hpp"
 #include "core/frame_pacing_operation.hpp"
+#include "core/progress.hpp"
 
 #include <array>
 #include <cstdint>
@@ -176,6 +177,8 @@ void endpoints(const char* path) {
         require(denominator == std::array<uint16_t, 3>{1, 66, 65535}[index / 65536] && numerator == index % 65536,
             "endpoint input sequence differs");
         const auto expected = readState(input);
+        require(hudDestructionByte(numerator, denominator) == expected.globals[4],
+                "HUD byte differs at endpoint " + std::to_string(index));
         Memory memory(denominator, numerator, numerator);
         FrameDisplayOperation operation(initial(numerator), 0x1000);
         operation.advance(4096, memory.bus());

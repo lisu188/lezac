@@ -1,11 +1,13 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 
 namespace lezac::app {
 
-inline constexpr double kGovernedTickMs = 40.8;
+inline constexpr auto kGovernedTick = std::chrono::microseconds{40'800};
+inline constexpr double kGovernedTickMs = std::chrono::duration<double, std::milli>{kGovernedTick}.count();
 inline constexpr uint32_t kEventPollDelayMs = 4;
 inline constexpr int kMaxCatchUpTicks = 5;
 
@@ -18,8 +20,8 @@ struct GovernedLoopCallbacks {
 };
 
 struct GovernedLoopStats {
-    long droppedTicks = 0;
-    long maxTickGapMs = 0;
+    int64_t droppedTicks = 0;
+    std::chrono::milliseconds::rep maxTickGapMs = 0;
 };
 
 // Owns cadence and statistics only. The application supplies all SDL and game work.

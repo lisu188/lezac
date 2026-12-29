@@ -9,6 +9,8 @@ import zipfile
 
 from campaign_actor_backing import original_backing
 from level1_fidelity import EvidenceError, require
+from level7_campaign_timers import TimedActors
+from natural_explosion_playback import sprite_indices
 from natural_campaign_clear import (CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
                                     DOS_ELAPSED_SHA, DOS_HEAD_DEBITS_SHA, DOS_HIT_CELLS_SHA,
                                     DOS_RGB_SHA, DOS_SCRATCH_SHA, FIRST)
@@ -57,6 +59,8 @@ def audit(path):
     require(hashlib.sha256(data).hexdigest() == ARCHIVE_SHA, 'unexpected Level 7 observation')
     pixels, actors, damage = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     counts = Counter()
+    bank = Path(__file__).resolve().parents[1] / 'PROVA.SPR'
+    timers = TimedActors(list(sprite_indices(bank.read_bytes())), defeat=DEFEAT)
     hit_cells = hashlib.sha256()
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     previous = None
@@ -78,6 +82,10 @@ def audit(path):
                 last, collapse = struct.unpack_from('<HH', ds, 0x207e)
                 require(flames <= 198 and 199 <= last <= 1600 and collapse <= 250, 'invalid damage bound')
                 counts.update(boundaries=1, flames=flames, debris=last-199, collapse=collapse)
+            seeds = [struct.unpack_from('<I', ds, 0x1afe)[0] for ds in (pre, post)]
+            planes = capture.read(f'planes-{tick}-present.bin')
+            timers.step(tick, DOS_CLOCK + tick - FIRST, original_backing(pre),
+                        original_backing(post), planes[:140 * 52], *seeds)
             # Keep the clock sample separate only when it survived the HUD pass.
             cursor, = struct.unpack_from('<H', pre, 0x2074)
             pair = struct.pack('<HH', tick, cursor)
@@ -90,7 +98,7 @@ def audit(path):
             shared.update(struct.pack('<HB', tick, pre[0x661e]) + post[0x2074:0x2076] + post[0x661e:0x661f])
             previous = post
             if tick <= DEFEAT:
-                cells = sampled_cells(pre, capture.read(f'planes-{tick}-present.bin'))
+                cells = sampled_cells(pre, planes)
                 contact = original_contact(pre, cells)
                 debits.update(struct.pack('<HH7B', tick, *contact,
                                           pre[0x1bf8], pre[0x1bd6], post[0x1bf8], post[0x1bd6]))
@@ -100,6 +108,7 @@ def audit(path):
     require(pixels.hexdigest() == DOS_RGB_SHA and actors.hexdigest() == DOS_BACKING_SHA,
             'original Level 7 RGB or actor backing differs')
     require(damage.hexdigest() == DOS_DAMAGE_SHA, 'original Level 7 damage banks differ')
+    timers.finish()
     require(counts['head_hits'] == 123 and hit_cells.hexdigest() == DOS_HIT_CELLS_SHA,
             'original Level 7 boss hit cells differ')
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'original head debit stream differs')

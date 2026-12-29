@@ -10,6 +10,7 @@ import campaign_actor_backing as backing
 import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
+from level7_campaign_timers import TimedActors
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
@@ -234,9 +235,19 @@ def check_case(case):
     hp_before = contact = last_cell = present = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
     count = 0
+    timers = TimedActors(effects.descriptors, defeat=DEFEAT)
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
         check_live_segments(row, raw)
+        if tick <= CLEAR:
+            if phase == 'present':
+                initial = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
+            elif phase == 'after_nonplayers':
+                handoff = raw, state['random_seed']
+            elif phase == 'post_update':
+                pre, plane, start = initial
+                timers.step(tick, DOS_CLOCK + tick - FIRST, pre, raw, plane, start,
+                            state['random_seed'], handoff=handoff)
         if phase == 'input':
             require('boss_scratch' not in row, f'{tick}: unexpected input scratch')
         else:
@@ -285,7 +296,7 @@ def check_case(case):
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                checkpoints=count, effects=totals, original_fidelity_claim=False)
+                checkpoints=count, effects=totals, timed=timers.finish(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

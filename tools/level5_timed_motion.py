@@ -1,4 +1,4 @@
-"""Timed records on Level 5 and shared actor rules for Level 6."""
+"""Timed records on Level 5 and shared actor rules for Levels 6 and 7."""
 from collections import Counter
 import struct
 
@@ -23,7 +23,7 @@ def visual(raw, index):
 def small_edges(plane, x, y, *, width=110, height=62):
     # 65DA..6642 tests one cell per side. Column 108 is reached three times.
     col, line = (x + 4) // 8, y // 8
-    require((width, height) in ((110, 62), (180, 64)) and len(plane) == width * height and
+    require((width, height) in ((110, 62), (180, 64), (140, 52)) and len(plane) == width * height and
             1 <= col < width - 1 and 1 <= line < height - 2,
             'small bomb outside recorded map')
     center = line * width + col
@@ -34,7 +34,9 @@ def small_edges(plane, x, y, *, width=110, height=62):
 def move(row, shown, plane, frame, stats, *, width=110, height=62):
     require(row[2] and row[21] == 2 and row[27] == 0, 'unexpected timer or mode')
     x, y = struct.unpack_from('<hh', shown)
-    y -= row[20]
+    # 629D and 7517 sign-extend the hotspot in both directions.
+    hotspot, = struct.unpack_from('<b', row, 20)
+    y -= hotspot
     vx, vy, fx, fy = struct.unpack_from('<hhHH', row, 6)
     if row[0] == 13:
         edges = small_edges(plane, x, y, width=width, height=height)
@@ -56,7 +58,7 @@ def move(row, shown, plane, frame, stats, *, width=110, height=62):
         vx = max(vx - 42, 0) if vx > 0 else min(vx + 42, 0)
     x, y, vx, vy, fx, fy = resolve((x, y, 0, 0, fx, fy), (vx, vy), edges)
     struct.pack_into('<hhHH', row, 6, vx, vy, fx, fy)
-    struct.pack_into('<hh', shown, 0, x, y + row[20])
+    struct.pack_into('<hh', shown, 0, x, y + hotspot)
     row[2] -= frame & 1
     stats['decrements'] += frame & 1
     stats['steps'] += 1
@@ -123,7 +125,7 @@ def transient_step(row, shown, frame, desc, stats):
 
 
 def burst(records, count, point, draws, kind, desc):
-    require(kind in (12, 13, 14, 16), 'unobserved particle burst')
+    require(kind in (12, 13, 14, 15, 16), 'unobserved particle burst')
     size = 2 if kind == 12 else kind - 11
     require(count + size <= 30, 'insufficient backing for particles')
     # Corpses draw the reward and sound before any fragment velocities.
@@ -148,11 +150,17 @@ def far_draws(row, shown, pre, clock):
 
 
 def remove(records, index, active):
-    # 3358..340A shifts the live records, leaving the old tail untouched.
+    # 3358..340A compacts both tables independently, leaving the former
+    # tail in place. GRAN can assign an earlier actor a later visual.
+    removed = records[index][0][1]
+    require(2 <= removed < active + 2, 'invalid retired visual')
     for j in range(index, active - 1):
-        row, picture = records[j + 1]
-        records[j] = row.copy(), picture.copy()
-        records[j][0][1] -= 1
+        records[j][0][:] = records[j + 1][0]
+    for j in range(removed - 2, active - 1):
+        records[j][1][:] = records[j + 1][1]
+    for row, _ in records[:active - 1]:
+        if row[1] > removed:
+            row[1] -= 1
 
 
 def launch_velocity(vx, vy):

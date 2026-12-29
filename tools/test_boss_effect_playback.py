@@ -62,6 +62,42 @@ class BossEffectTests(unittest.TestCase):
                 head['health'][0], head['health'][2] = hp, reserve
                 campaign.check_live_segments(row, raw)
 
+    def test_instruction_handoff_layout(self):
+        raw = bytes(range(256)) * 6 + bytes(range(76))
+        state = dict(logic_tick=18237, random_seed=0x1234abcd, dimensions=[140, 52],
+                     tiles_hex='47' * 7280, words_hex='0102' * 7280)
+        expected = (bytes.fromhex('6856') + raw + bytes.fromhex('cdab3412') +
+                    bytes([0x47]) * 7280 + bytes([1, 2]) * 7280)
+        self.assertEqual(campaign.actor_pass_sample(22120, raw, state), expected)
+        for override in (dict(random_seed=True), dict(random_seed=-1), dict(random_seed=1 << 32),
+                         dict(dimensions=[52, 140]), dict(logic_tick=18236),
+                         dict(tiles_hex='47', words_hex='00' * 21839)):
+            with self.subTest(field=next(iter(override))), self.assertRaisesRegex(EvidenceError, 'handoff'):
+                campaign.actor_pass_sample(22120, raw, dict(state, **override))
+        for tick, record in ((22119, raw), (22120, raw[:-1]), (23813, raw)):
+            with self.subTest(tick=tick), self.assertRaisesRegex(EvidenceError, 'handoff'):
+                campaign.actor_pass_sample(tick, record, state)
+
+
+    def test_instruction_handoff_scratch(self):
+        def sample(tick, before, now, ink=0):
+            state = dict(logic_tick=campaign.DOS_CLOCK + tick - campaign.FIRST,
+                         random_seed=0, dimensions=[140, 52], tiles_hex='00' * 7280,
+                         words_hex='00' * 14560, debris=[], collapse=[])
+            observed = campaign.ActorPass()
+            observed.observe(tick, bytes(1612), state, [before, 0], [now, ink])
+            return observed.cursor.digest(), observed.ink.digest()
+
+        # 18240 is a clock poll. Only a genuine unchanged sample is local.
+        for value in (445, 122):
+            self.assertEqual(sample(22123, value, value)[0], hashlib.sha256().digest())
+        for tick, before, now in ((22123, 445, 1), (22123, 0x9db4, 0x9db4), (22122, 445, 445)):
+            with self.subTest(tick=tick, before=before):
+                cursor, ink = sample(tick, before, now, 7)
+                self.assertEqual(cursor, hashlib.sha256(struct.pack('<HH', tick, now)).digest())
+                self.assertEqual(ink, hashlib.sha256(struct.pack('<HB', tick, 7)).digest())
+        self.assertNotEqual(sample(22123, 445, 445, 0)[1], sample(22123, 445, 445, 1)[1])
+
     def test_head_sample_order(self):
         # Cell 0 is a valid match; odd columns are not sampled. The owner
         # of the last cell, not a sum of the masses, doubles all samples.

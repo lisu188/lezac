@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gameplay/actor_storage.hpp"
+#include "gameplay/boss_motion_link.hpp"
 #include "gameplay/gran_group.hpp"
 #include "resources/binary.hpp"
 
@@ -8,8 +9,11 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <variant>
+#include <vector>
 
 namespace lezac::gameplay {
 
@@ -158,6 +162,35 @@ public:
             monster.hp = 255;
         }
         return monster;
+    }
+
+    [[nodiscard]] std::vector<detail::BossMotionLink> loadedGranLinks() const {
+        const auto rows = granLinkRows();
+        std::vector<detail::BossMotionLink> links;
+        links.reserve(rows.size());
+        for (const auto& row : rows) links.push_back(detail::BossMotionLink::fromPacked(row));
+        return links;
+    }
+
+    void advanceGranLinks(std::span<detail::BossMotionLink> links) {
+        const auto rows = granLinkRows();
+        if (links.size() != rows.size()) throw std::invalid_argument("GRAN link count mismatch");
+
+        using Position = detail::BossMotionLink::Position;
+        const auto position = [this](uint8_t index) -> std::optional<Position> {
+            // 1000:432A still reads retained physical rows after the last actor retires.
+            const auto& row = state().visuals.at(index);
+            return Position{static_cast<int16_t>(resources::recLe16(row, 0)),
+                            static_cast<int16_t>(resources::recLe16(row, 2))};
+        };
+        for (size_t i = 0; i < links.size(); ++i) {
+            auto& link = links[i];
+            // Compaction rebases the indices, not the phase or the link serial.
+            link.targetVisual = rows[i][0];
+            link.selfVisual = rows[i][1];
+            link.update(position);
+            writeLinkMotion(i + 1, link.phase, link.outX, link.outY);
+        }
     }
 
     void writeLinkMotion(size_t index, uint8_t phase, int16_t x, int16_t y) {
@@ -392,6 +425,12 @@ public:
     }
 
 private:
+    [[nodiscard]] std::span<const ActorStorage::Link> granLinkRows() const {
+        // DS:79EA row zero aliases globals. Serials include any previously loaded group.
+        const auto& table = state().links;
+        return std::span{table}.subspan(1, table[0][15]);
+    }
+
     template<size_t Offset, size_t Size>
     static constexpr void storeWord(std::array<uint8_t, Size>& bytes, uint16_t value) noexcept {
         static_assert(Offset < Size && Size - Offset >= 2);

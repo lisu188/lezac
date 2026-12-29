@@ -8,11 +8,23 @@ import os
 from pathlib import Path
 import signal
 import subprocess
-import tempfile
 import time
 
 from check_main_menu_fixture import HEADER, ROOT, load_fixture, require, sha
+from intro_frame import is_level1_intro
 from test_bios_menu_input_xdotool import acquire_window
+from test_buffered_menu_repeat_xdotool import prepare_output
+
+
+def wait_for_intro(child, pixels, name):
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        require(child.poll() is None, "normal app exited during keypad selection: " + name)
+        frame = pixels()
+        if is_level1_intro(frame):
+            return frame
+        time.sleep(.01)
+    raise RuntimeError("fresh keypad selection did not leave the menu: " + name)
 
 
 def window_geometry(child, xdo):
@@ -34,12 +46,12 @@ def main():
     from PIL import Image, ImageGrab
     _, expected = load_fixture()
     env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11", SDL_RENDER_DRIVER="software")
-    output = args.out.resolve() if args.out else Path(tempfile.mkdtemp(prefix="lezac-main-menu-live-"))
-    output.mkdir(parents=True, exist_ok=True)
+    output = prepare_output(args.out, prefix="lezac-main-menu-live-")
     captures = []
     events = []
     result = dict(status="capturing", exe_sha256=sha(args.exe.read_bytes()),
                   harness_sha256=sha(Path(__file__).read_bytes()), audio="dummy",
+                  intro_detector_sha256=sha(Path(__file__).with_name("intro_frame.py").read_bytes()),
                   normal_entry_point=True, gameplay_seeded=False, queued_key_check_gated=True,
                   startup_timing_gated=False, captures=captures, events=events, whole_game_parity=False)
     started = time.monotonic()
@@ -194,11 +206,7 @@ def main():
                     key("Num_Lock")
                     num_on = num
                 keypad_one(shift)
-                time.sleep(.15)
-                frame = pixels()
-                require(frame != expected["italian-full"][len(HEADER):] and len(set(frame)) > 8,
-                        "fresh keypad selection did not leave the menu: " + name)
-                capture("fresh-" + name + "-selection-intro", frame)
+                capture("fresh-" + name + "-selection-intro", wait_for_intro(child, pixels, name))
                 key("Return")
                 time.sleep(.15)
                 key("Return")

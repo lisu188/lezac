@@ -7,11 +7,13 @@ from pathlib import Path
 import random
 import sys
 import unittest
+from unittest.mock import Mock, patch
 
 from check_main_menu_fixture import HEADER, ROOT, load_fixture
 from intro_frame import CAPTION_PREFIXES, CAPTION_WHITE, SHADOW, WHITE, intro, is_level1_intro, legal_palette
 from test_bios_menu_input_xdotool import intro as bios_intro
 from test_buffered_menu_repeat_xdotool import intro as buffered_intro
+from test_main_menu_xdotool import wait_for_intro
 
 
 FIXTURE = ROOT / "tests/fixtures/intro_recognition"
@@ -168,9 +170,30 @@ class IntroTests(unittest.TestCase):
         for data in (b"", image[:-1], image + b"\0", image[:320 * 80 * 3]):
             self.assertFalse(is_level1_intro(data))
 
-    def test_both_live_helpers_use_the_same_recognizer(self):
+    def test_live_helpers_use_the_same_recognizer(self):
         self.assertIs(bios_intro, intro)
         self.assertIs(buffered_intro, intro)
+
+    def test_keypad_waits_for_a_recognizable_intro(self):
+        _, frames = load_fixture()
+        menu = frames["italian-full"][len(HEADER):]
+        low_color = synthetic_frame(palette((0, 0, 0), (0, 0, 0)))
+        child = Mock()
+        child.poll.return_value = None
+        pixels = Mock(side_effect=[menu, menu, low_color])
+        self.assertEqual(wait_for_intro(child, pixels, "num"), low_color)
+        self.assertEqual(pixels.call_count, 3)
+
+    def test_keypad_rejects_gameplay_and_early_exit(self):
+        child = Mock()
+        child.poll.return_value = None
+        for name in ("original-gameplay-one", "original-gameplay-two"):
+            with self.subTest(name=name), patch("time.monotonic", side_effect=[0, 0, 4]):
+                with self.assertRaisesRegex(RuntimeError, "fresh keypad selection.*num-shift"):
+                    wait_for_intro(child, lambda: self.captured[name], "num-shift")
+        child.poll.return_value = 0
+        with self.assertRaisesRegex(RuntimeError, "exited"):
+            wait_for_intro(child, lambda: self.captured["original-intro"], "shift")
 
     def test_image_mode_and_dimensions(self):
         class Image:
@@ -194,5 +217,5 @@ if __name__ == "__main__":
     result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]))
     if not result.wasSuccessful():
         raise SystemExit(1)
-    print("intro_frame_contract=ok cases=17 original_caption=1 failed_ci_frame=1 palette_sizes=7"
+    print(f"intro_frame_contract=ok cases={result.testsRun} original_caption=1 failed_ci_frame=1 palette_sizes=7"
           " typing_prefixes=26 real_menu_frames=16 real_gameplay_frames=2 synthetic_parity_claim=0 whole_game_parity=0")

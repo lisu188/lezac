@@ -63,7 +63,11 @@ real window pixels against the original fixture. Startup proceeds without a
 timing gate. Only the queued-key check briefly stops its owned child to place
 both keys in the same SDL event batch. It checks both languages, consumed
 selection/Escape skips, a fresh game selection, menu return and a fresh exit.
-Its captures and failure diagnostics are retained by Linux CI.
+For each fresh keypad choice it waits up to three seconds for the Italian
+Level 1 caption and palette recognized by `intro_frame.py`, without sending a
+second selection. This identifies the scene, not whole-frame pixel parity.
+Linux CI retains the first run in the requested directory and subsequent
+runs in separate `run-*` subdirectories so earlier captures survive failures.
 
 The ready menu's accepted choice set and unchanged Enter frames are recovered
 in `main_menu_choices_2026-10-01.md`. Unsupported ready-menu keys do not start a

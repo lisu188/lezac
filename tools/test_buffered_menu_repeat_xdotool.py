@@ -15,9 +15,9 @@ from intro_frame import intro
 from test_bios_menu_input_xdotool import acquire_window
 
 
-def prepare_output(requested):
+def prepare_output(requested, prefix="lezac-buffered-menu-"):
     if requested is None:
-        return Path(tempfile.mkdtemp(prefix="lezac-buffered-menu-"))
+        return Path(tempfile.mkdtemp(prefix=prefix))
     output = requested.resolve()
     try:
         output.mkdir(parents=True, exist_ok=False)

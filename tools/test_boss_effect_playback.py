@@ -6,6 +6,7 @@ import struct
 import unittest
 
 import campaign_effect_playback as effects
+import level7_boss_links as boss_links
 import natural_explosion_playback as blast
 import level6_flyer_motion as flyers
 import natural_campaign_clear as campaign
@@ -295,6 +296,119 @@ class Level6EffectTests(unittest.TestCase):
         bomb['fuse'][0] = 400
         with self.assertRaisesRegex(EvidenceError, 'phase'):
             effects.check_bomb(bomb, ds, 7, indices, 17406, 'post_update', True)
+
+
+class BossLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[1]
+        cls.bank = (root / 'GRAN.MST').read_bytes()
+        cls.descriptors = list(blast.sprite_indices((root / 'PROVA.SPR').read_bytes()))
+
+    def test_orbit_pairs(self):
+        table = boss_links.BossLinks(self.descriptors).table
+        digest = hashlib.sha256()
+        for radius in range(256):
+            for phase in range(128):
+                digest.update(struct.pack('<hh', boss_links.sine(table, phase + 32, radius),
+                                          boss_links.sine(table, phase, radius)))
+        # The independent original-instruction sweep in audit_gran_orbit.py.
+        self.assertEqual(digest.hexdigest(),
+                         '85e1a2992e28cf1bff1958c6c8f79f67657c324a80ac4ba8e0d06ea087320420')
+
+    def test_spring_signed_word_boundaries(self):
+        for speed, impulse, expected in ((60, 22, 82), (60, 23, 1), (-60, -22, -82), (-60, -23, -1),
+                                         (32767, 1, -32768), (32767, 2, -32685), (-32768, -1, 32685)):
+            with self.subTest(speed=speed, impulse=impulse):
+                self.assertEqual(boss_links.spring(speed, impulse, 82), expected)
+
+    def test_first_six_segments(self):
+        # Reconstruct the consumed fields of the first presentation from GRAN.
+        before = bytearray(1612)
+        before[-4:-2] = bytes((7, 9))
+        before[1495:1592] = self.bank[302:]
+        for slot in range(7):
+            dx, dy = struct.unpack_from('<hh', self.bank, 274 + 4 * slot)
+            visual = 1232 + 8 * slot
+            struct.pack_into('<hh', before, visual, 100 + dx, 100 + dy)
+            before[visual+4:visual+8] = self.descriptors[self.bank[267 + slot] - 1]
+        for serial in range(1, 7):
+            actor, link = 76 + 38 * serial, 1480 + 16 * serial
+            start = 1 + 38 * serial
+            before[actor:actor+38] = self.bank[start:start+38]
+            before[actor + 1] += 2
+            before[actor + 2] = 6
+            before[link] += 2
+            before[link + 1] += 2
+        for serial, first, delay in ((1, 41, 2), (2, 43, 3)):
+            anim = 76 + 38 * serial + 22
+            before[anim:anim+6] = bytes((first, first, first + 1, delay, delay, 1))
+
+        after = bytearray(before)
+        # Expected outputs at tick 22120: two springs and four absolute orbits.
+        outputs = ((9, 60, -50), (9, 0, -24), (35, 88, 116), (69, 93, 109),
+                   (100, 142, 104), (5, 138, 111))
+        for serial, (phase, x, y) in enumerate(outputs, 1):
+            actor, link = 76 + 38 * serial, 1480 + 16 * serial
+            after[link + 6] = phase
+            struct.pack_into('<hh', after, link + 11, x, y)
+            after[actor + 2] = 249
+            image = 1216 + 8 * after[actor + 1]
+            if serial <= 2:
+                struct.pack_into('<hhHH', after, actor + 6, x, y, x, y + 256)
+                after[actor + 25] = 0
+                after[actor + 22] += 1
+                after[image+4:image+8] = self.descriptors[after[actor + 22] - 1]
+                x, y = (92, 117) if serial == 1 else (139, 116)
+            struct.pack_into('<hh', after, image, x, y)
+
+        links = boss_links.BossLinks(self.descriptors)
+        links.step(22120, 18237, before, after, live=True)
+        # Link count, output, phase, parameter, velocity, animation, position and descriptor.
+        for offset in (1495, 1507, 1534, 1548, 120, 136, 177, 1232, 1276):
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                bad = bytearray(after)
+                bad[offset] ^= 1
+                links.step(22120, 18237, before, bad, live=True)
+        with self.assertRaisesRegex(EvidenceError, 'coverage'):
+            links.finish()
+
+    def test_removed_slots_and_inactive_tail(self):
+        # At 23678 link two reads self 5 before effects in slots 4 and 2
+        # retire. At 23750 all six links still read physical slot 2.
+        for tick, target, slots, phases, positions, outputs in (
+                (23678, 3, (4, 5, 2, 2, 2, 2), (9, 9, 98, 4, 35, 68),
+                 ((820, 324), (813, 328), (825, 315)),
+                 ((45, 160), (612, 444), (808, 328), (813, 336), (862, 340), (858, 332))),
+                (23750, 2, (2,) * 6, (9, 9, 58, 92, 123, 28), ((1022, 243),),
+                 ((-60, 220), (702, 282), (1010, 254), (1015, 247), (1064, 253), (1060, 259)))):
+            before = bytearray(1612)
+            before[1495:1592] = self.bank[302:]
+            before[-4:-2] = bytes((6, 8) if tick == 23678 else (0, 2))
+            if tick == 23678:
+                for serial, slot in enumerate((4, 2), 1):
+                    pos = 76 + 38 * serial
+                    before[pos+1:pos+3] = bytes((slot, 1))
+                    before[pos + 21] = 5
+            for index, xy in enumerate(positions, target):
+                struct.pack_into('<hh', before, 1216 + index * 8, *xy)
+            after = bytearray(before)
+            for i, (own, phase) in enumerate(zip(slots, phases)):
+                link = 1496 + 16 * i
+                before[link:link+2] = bytes((target, own))
+                before[link + 6] = phase
+                after[link:link+2] = bytes((2, 3 if own > 2 else 2))
+                after[link + 6] = phase if i < 2 else (phase + 3) & 127
+                struct.pack_into('<hh', after, link + 11, *outputs[i])
+            links = boss_links.BossLinks(self.descriptors)
+            frame = campaign.DOS_CLOCK + tick - campaign.FIRST
+            links.step(tick, frame, before, after, live=False)
+            self.assertEqual(links.counts['tail'], 0 if tick == 23678 else 6)
+            for offset in (1496, 1513, 1529, 1534, 1539):
+                with self.subTest(tick=tick, offset=offset), self.assertRaisesRegex(EvidenceError, 'link'):
+                    bad = bytearray(after)
+                    bad[offset] ^= 1
+                    links.step(tick, frame, before, bad, live=False)
 
 
 if __name__ == '__main__':

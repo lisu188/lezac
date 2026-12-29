@@ -9,6 +9,8 @@ import zipfile
 
 from campaign_actor_backing import original_backing
 from level1_fidelity import EvidenceError, require
+from level7_boss_links import BossLinks
+from natural_explosion_playback import sprite_indices
 from natural_campaign_clear import (CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
                                     DOS_ELAPSED_SHA, DOS_HEAD_DEBITS_SHA, DOS_HIT_CELLS_SHA,
                                     DOS_RGB_SHA, DOS_SCRATCH_SHA, FIRST)
@@ -59,6 +61,8 @@ def audit(path):
     counts = Counter()
     hit_cells = hashlib.sha256()
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    sprites = Path(__file__).resolve().parents[1] / 'PROVA.SPR'
+    links = BossLinks(list(sprite_indices(sprites.read_bytes())))
     previous = None
     with zipfile.ZipFile(io.BytesIO(data)) as capture:
         for tick in range(FIRST, CLEAR + 1):
@@ -70,6 +74,7 @@ def audit(path):
             for phase, ds in (('present', pre), ('post_update', post)):
                 require(len(ds) == 65536 and struct.unpack_from('<H', ds, 0x78c2)[0] == DOS_CLOCK + tick - FIRST,
                         f'{tick} {phase}: original frame counter differs')
+                require(ds[0x7bda:0x7eda] == links.table, f'{tick} {phase}: original sine table differs')
                 actors.update(original_backing(ds))
                 # Keep the native address ranges independent of the C++ encoder.
                 damage.update(ds[0x2076:0x2078] + ds[0x207e:0x2082])
@@ -78,6 +83,8 @@ def audit(path):
                 last, collapse = struct.unpack_from('<HH', ds, 0x207e)
                 require(flames <= 198 and 199 <= last <= 1600 and collapse <= 250, 'invalid damage bound')
                 counts.update(boundaries=1, flames=flames, debris=last-199, collapse=collapse)
+            links.step(tick, DOS_CLOCK + tick - FIRST, original_backing(pre), original_backing(post),
+                       live=tick < DEFEAT)
             # Keep the clock sample separate only when it survived the HUD pass.
             cursor, = struct.unpack_from('<H', pre, 0x2074)
             pair = struct.pack('<HH', tick, cursor)
@@ -105,7 +112,7 @@ def audit(path):
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'original head debit stream differs')
     require(shared.hexdigest() == DOS_SCRATCH_SHA and elapsed.hexdigest() == DOS_ELAPSED_SHA,
             'original shared scratch or clock differs')
-    return dict(counts, damage_sha256=damage.hexdigest())
+    return dict(counts, boss_links=links.finish(), damage_sha256=damage.hexdigest())
 
 
 if __name__ == '__main__':

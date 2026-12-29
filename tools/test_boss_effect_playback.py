@@ -13,6 +13,8 @@ import level5_timed_motion as timed
 import natural_campaign_clear as campaign
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
+from level4_flyer_motion import RandomWords
+from level7_boss_motion import BossDebris, BossMotion
 
 
 class BossEffectTests(unittest.TestCase):
@@ -139,6 +141,83 @@ class BossEffectTests(unittest.TestCase):
         self.assertEqual(shared.digest(), hashlib.sha256(direct).digest())
         self.assertEqual(elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
 
+    def head_snapshot(self, player_x, point, speed, delay, hp, sprite, hotspot):
+        raw = bytearray(1612)
+        raw[-4:-2] = bytes((7, 9))
+        struct.pack_into('<h', raw, 1216, player_x)
+        raw[76:79] = bytes((30, 6, 1))
+        struct.pack_into('<hhHH', raw, 82, *speed)
+        raw[90:92] = bytes((5, 4))
+        raw[96:104] = bytes((hotspot & 255, 6, 40, 40, 40, delay, 9, 1))
+        raw[112] = hp
+        raw[1264:1272] = struct.pack('<hh', *point) + self.descriptors[sprite]
+        return raw
+
+    def test_head_turn_on_platform(self):
+        # Tick 22182 consumes a sound roll, horizontal roll and jump roll.
+        before = self.head_snapshot(674, (179, 256), (381, -352, 134, 96), 1, 10, 39, 0)
+        after = self.head_snapshot(674, (183, 254), (948, -460, 58, 148), 2, 10, 39, 0)
+        tiles = bytearray(140 * 52)
+        tiles[5063:5067] = bytes((77, 78, 78, 78))
+
+        def check(seed, end):
+            BossMotion(self.descriptors).step(22182, before, after, tiles, seed, end, 0, actor_pass=True)
+
+        check(3338496203, 1288452926)
+        for seeds in ((3338496204, 1288452926), (3338496203, 1288452927)):
+            with self.subTest(seeds=seeds), self.assertRaises(EvidenceError):
+                check(*seeds)
+        tiles[5063:5067] = bytes(4)
+        with self.assertRaisesRegex(EvidenceError, 'live head motion'):
+            check(3338496203, 1288452926)
+
+    def test_head_sprite_and_reflection(self):
+        tiles = bytearray(140 * 52)
+        # First hit, normal animation refresh with the -4 hotspot, and
+        # a simultaneous refresh and hit. The final case reflects both axes.
+        for tick, debit, old, new in (
+                (22264, 2, ((358, 310), (559, 7, 61, 251), 3, 10, 39, 0),
+                           ((360, 307), (559, 71, 108, 66), 4, 8, 46, -4)),
+                (22270, 0, ((370, 307), (326, -35, 110, 167), 9, 240, 46, -4),
+                           ((371, 307), (326, 29, 180, 196), 0, 240, 39, -4)),
+                (22510, 4, ((698, 296), (-376, -177, 186, 21), 9, 184, 46, -4),
+                           ((697, 295), (-376, -113, 66, 164), 0, 180, 46, -4)),
+                (22566, 0, ((655, 308), (-169, 46, 186, 42), 5, 170, 39, -4),
+                           ((656, 308), (84, -23, 14, 19), 6, 170, 39, -4))):
+            if tick == 22566:
+                tiles[6102], tiles[5540] = 59, 73
+            before, after = (self.head_snapshot(600, *sample) for sample in (old, new))
+            model = BossMotion(self.descriptors)
+            model.step(tick, before, after, tiles, 1, 1, debit, actor_pass=True)
+            for index in (82, 86, 96, 101, 112, 1264, 1266, 1271):
+                wrong = after.copy()
+                wrong[index] ^= 1
+                with self.subTest(tick=tick, index=index), self.assertRaisesRegex(EvidenceError, 'live head'):
+                    model.step(tick, before, wrong, tiles, 1, 1, debit, actor_pass=True)
+
+    def test_head_fragment_draw_order(self):
+        # The two velocities at 23110 follow the head's sound and speed rolls.
+        before = bytearray(1612)
+        before[-4] = 1
+        before[76], before[78], before[97] = 13, 1, 2
+        after = bytearray(1612)
+        after[-4] = 2
+        for slot, velocity in enumerate(((240, -171, 240, 85), (-271, 267, 241, 11))):
+            start = 76 + 38 * slot
+            after[start], after[start + 2], after[start + 21], after[start + 27] = 11, 14, 5, 2
+            struct.pack_into('<hhHH', after, start + 6, *velocity)
+
+        for skip in (0, 2):
+            draws = RandomWords(4280488895, 2829043705)
+            draws.take(skip)
+            model = BossMotion(self.descriptors)
+            if skip:
+                model.fragments(23110, before, after, draws)
+                self.assertEqual(draws.seed, 2829043705)
+            else:
+                with self.assertRaisesRegex(EvidenceError, 'new fragment motion'):
+                    model.fragments(23110, before, after, draws)
+
     def test_defeated_head_lands_and_reflects(self):
         # Tick 23565: visual Y 309, collision Y 313. The floor is under
         # the right half of the head and the right wall is already solid.
@@ -171,7 +250,7 @@ class BossEffectTests(unittest.TestCase):
         before[112], after[112] = 1, 255
         tiles = bytes(140 * 52)
         seeds = (1984990490, 2829378348, 2)
-        model = campaign.BossDebris(self.descriptors)
+        model = BossDebris(self.descriptors)
         model.step(campaign.DEFEAT, before, after, tiles, fatal=seeds)
         self.assertEqual(model.stats['steps'], 7)
         for faulty in ((seeds[0], seeds[1] + 1, 2), (seeds[0], seeds[1], 3), None):
@@ -203,7 +282,7 @@ class BossEffectTests(unittest.TestCase):
         after[97:105] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
         visual = 1216 + 5 * 8
         after[visual:visual + 8] = struct.pack('<hh', 820, 324) + self.descriptors[68]
-        model = campaign.BossDebris(self.descriptors)
+        model = BossDebris(self.descriptors)
         model.step(campaign.CLEANUP, before, after, tiles)
         self.assertEqual((model.stats['explosions'], model.stats['rebased']), (1, 1))
         with self.assertRaisesRegex(EvidenceError, 'coverage'):
@@ -212,8 +291,7 @@ class BossEffectTests(unittest.TestCase):
             wrong = after.copy()
             wrong[at] = 0 if at == -4 else wrong[at] ^ 1
             with self.subTest(offset=at), self.assertRaisesRegex(EvidenceError, 'boss debris slot'):
-                campaign.BossDebris(self.descriptors).step(campaign.CLEANUP, before, wrong, tiles)
-
+                BossDebris(self.descriptors).step(campaign.CLEANUP, before, wrong, tiles)
 
     def test_converted_segment(self):
         ds = bytearray(65536)

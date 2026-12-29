@@ -9,7 +9,8 @@ import zipfile
 
 from campaign_actor_backing import original_backing
 from level1_fidelity import EvidenceError, require
-from natural_campaign_clear import (BossDebris, CLEANUP, CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
+from level7_boss_motion import BossMotion
+from natural_campaign_clear import (CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
                                     DOS_ELAPSED_SHA, DOS_HEAD_DEBITS_SHA, DOS_HIT_CELLS_SHA,
                                     DOS_RGB_SHA, DOS_SCRATCH_SHA, FIRST)
 from natural_explosion_playback import sprite_indices
@@ -62,7 +63,7 @@ def audit(path):
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     previous = None
     sprites = Path(__file__).resolve().parents[1] / 'PROVA.SPR'
-    debris = BossDebris(list(sprite_indices(sprites.read_bytes())))
+    motion = BossMotion(list(sprite_indices(sprites.read_bytes())))
     with zipfile.ZipFile(io.BytesIO(data)) as capture:
         for tick in range(FIRST, CLEAR + 1):
             frame = capture.read(f'rgb-{tick}.bin')
@@ -92,21 +93,20 @@ def audit(path):
                 shared.update(pair)
             shared.update(struct.pack('<HB', tick, pre[0x661e]) + post[0x2074:0x2076] + post[0x661e:0x661f])
             previous = post
+            plane = capture.read(f'planes-{tick}-present.bin')
+            debit = 0
             if tick <= DEFEAT:
-                cells = sampled_cells(pre, capture.read(f'planes-{tick}-present.bin'))
+                cells = sampled_cells(pre, plane)
                 contact = original_contact(pre, cells)
+                debit = contact[3]
                 debits.update(struct.pack('<HH7B', tick, *contact,
                                           pre[0x1bf8], pre[0x1bd6], post[0x1bf8], post[0x1bd6]))
                 if cells:
                     hit_cells.update(struct.pack('<HH', tick, cells[-1]))
                     counts.update(head_hits=1, samples=len(cells), doubled=int(contact[2] > 1), debit=contact[3])
-            if DEFEAT <= tick <= CLEANUP:
-                fatal = None
-                if tick == DEFEAT:
-                    seed, end = (struct.unpack_from('<I', ds, 0x1afe)[0] for ds in (pre, post))
-                    fatal = seed, end, contact[3]
-                tiles = capture.read(f'planes-{tick}-present.bin')[:140 * 52]
-                debris.step(tick, original_backing(pre), original_backing(post), tiles, fatal=fatal)
+            seed, end = (struct.unpack_from('<I', ds, 0x1afe)[0] for ds in (pre, post))
+            motion.step(tick, original_backing(pre), original_backing(post), plane[:140 * 52],
+                        seed, end, debit, actor_pass=False)
     require(pixels.hexdigest() == DOS_RGB_SHA and actors.hexdigest() == DOS_BACKING_SHA,
             'original Level 7 RGB or actor backing differs')
     require(damage.hexdigest() == DOS_DAMAGE_SHA, 'original Level 7 damage banks differ')
@@ -115,7 +115,7 @@ def audit(path):
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'original head debit stream differs')
     require(shared.hexdigest() == DOS_SCRATCH_SHA and elapsed.hexdigest() == DOS_ELAPSED_SHA,
             'original shared scratch or clock differs')
-    return dict(counts, boss_debris=debris.finish(), damage_sha256=damage.hexdigest())
+    return dict(counts, boss_motion=motion.finish(), damage_sha256=damage.hexdigest())
 
 
 if __name__ == '__main__':

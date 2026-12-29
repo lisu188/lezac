@@ -799,6 +799,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   damage, mode-2 corpse physics, contact multiplicity beyond 0/1, the
   bottom-edge `0x4D..0x52` jump-through semantics,
   the player's own collision box and two-player are all unevidenced.
+  The [natural Level 7 boss check](natural_campaign_clear.md#live-head-motion)
+  also predicts 1,427 behavior-6 updates from the original terrain and
+  actor bytes. This includes floor and side reflections but no ceiling
+  reflection or two-player boss targeting.
   **Narrowed.** Two of the listed gaps are now closed by level-2 captures:
   *other levels* -- `tests/fixtures/actor_contact_original_level2.txt` gives
   1232 tick rows of two kind-1 behaviour-3 walkers on level 2, confirming the

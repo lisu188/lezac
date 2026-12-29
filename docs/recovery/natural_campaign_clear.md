@@ -151,6 +151,38 @@ The other five polls retain the HUD digit source 0x9DB4 and are compared
 directly. The C++ elapsed digest is a regression, not clock equivalence.
 The comparison ends at 23,812; no result-screen DOS scratch is inferred.
 
+### Live head motion
+
+The [motion check](../../tools/level7_boss_motion.py) predicts the 38 actor
+bytes and eight visual bytes on all 1,427 updates from 22120 to 23546.
+The [original head routine](boss_head_brain_spec.md) scans a five-by-four
+box using collision Y. Its floor accepts tiles 1..82; the other edges
+accept 1..76. There are 328 updates with floor contact, 24 horizontal
+reflections and 163 vertical reflections. These are derived from the
+map, not sampled edge flags. No ceiling reflection occurs on this route.
+
+On tick 22264 the first hit changes the signed hotspot from zero to -4.
+The normal sprite returns at 22270 but the offset stays -4. Nine of the
+122 nonfatal hits coincide with a normal animation refresh. The hit
+sprite wins all nine. The fatal hit is checked separately below.
+
+The same check accounts for the nonplayer RNG on all 1,693 gameplay updates:
+
+- The 50 turns consume a sound roll and speed roll each, plus 17 jump
+  rolls. Of these turns, 21 go right. The sound roll advances the seed
+  even on odd ticks. This is not a test of audible playback.
+- The defeat constructor takes six draws. Across the fight and cleanup,
+  63 bursts produce 149 particles, two draws per velocity pair. Each
+  particle runs immediately, so its timer is 14 and its fractions
+  already contain the low bytes of its signed velocities.
+- Ticks 23110 and 23342 have both a turn and a burst. Reversing their
+  order changes the velocities. Ticks 23630 and 23642 each have two bursts.
+
+The 421 draws predict the App's seed at `after_nonplayers`. DOS records
+the start and end of the whole update, including later RNG users. The
+archive audit checks the predicted velocities and surviving bytes there,
+without requiring the final DOS seed to equal the intermediate App seed.
+
 ### Defeated boss motion
 
 From ticks 23547 to 23666 the same route checks 656 updates of the head

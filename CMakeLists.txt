@@ -998,146 +998,68 @@ if(BUILD_TESTING)
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_sdl3_runtime.py ${CMAKE_COMMAND})
         add_test(NAME gameplay_ownership_guards COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_gameplay_ownership.py)
-        add_test(NAME frame_post_render_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_post_render_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render-fixture.json)
-        set_tests_properties(frame_post_render_fixture_contract PROPERTIES FIXTURES_SETUP frame_post_render_corpus)
-        add_test(NAME frame_post_render_original COMMAND lezac_frame_iteration_test
-            ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(frame_post_render_original PROPERTIES FIXTURES_REQUIRED frame_post_render_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "frame_post_render_original=ok cases=1348 replays=8088 .*post_render_prefix_executed=1 end_run_ui=16")
-        add_test(NAME frame_post_render_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_post_render_fixture.py)
-        set_tests_properties(frame_post_render_fixture_rejections PROPERTIES TIMEOUT 600
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME frame_post_render_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_post_render_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/frame-post-render-mutations)
-            set_tests_properties(frame_post_render_mutations PROPERTIES TIMEOUT 1800
-                PASS_REGULAR_EXPRESSION "frame_post_render_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME frame_iteration_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_iteration_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration-fixture.json)
-        set_tests_properties(frame_iteration_fixture_contract PROPERTIES FIXTURES_SETUP frame_iteration_corpus)
-        add_test(NAME frame_iteration_original COMMAND lezac_frame_iteration_test
-            ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(frame_iteration_original PROPERTIES FIXTURES_REQUIRED frame_iteration_corpus TIMEOUT 300
-            PASS_REGULAR_EXPRESSION "frame_iteration_original=ok cases=1102 replays=6612 comparisons=237846 dispatches=21968850 writes=675918 ports=480 dense_cases=64 caller_flag_checks=253 next_frames=952 restarts=30 completion=53 escape=9 view_change=16 runtime_errors=24 divide_errors=18 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 rendering_prefix_executed=0 actual_app_integration=0 full_frame_claim=0 actor_pass_hold_cleared=0")
-        add_test(NAME frame_iteration_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_fixture.py)
-        set_tests_properties(frame_iteration_fixture_rejections PROPERTIES TIMEOUT 600
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME frame_iteration_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_iteration_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/frame-iteration-mutations)
-            set_tests_properties(frame_iteration_mutations PROPERTIES TIMEOUT 1200
-                PASS_REGULAR_EXPRESSION "frame_iteration_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME frame_transient_queues_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_transient_queues_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues-fixture.json)
-        set_tests_properties(frame_transient_queues_fixture_contract PROPERTIES FIXTURES_SETUP frame_transient_queues_corpus)
-        add_test(NAME frame_transient_queues_original COMMAND lezac_frame_transient_queues_test
-            ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(frame_transient_queues_original PROPERTIES FIXTURES_REQUIRED frame_transient_queues_corpus TIMEOUT 300
-            PASS_REGULAR_EXPRESSION "frame_transient_queues_original=ok cases=3973 replays=23838 comparisons=79665 caller_flag_checks=24235 dispatches=20287353 writes=542433 dense_cases=55 state_rejections=43838 computed_irq_cases=21 copy_grant_controls=9 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME frame_transient_queues_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_transient_queues_fixture.py)
-        set_tests_properties(frame_transient_queues_fixture_rejections PROPERTIES
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME frame_transient_queues_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_transient_queues_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/frame-transient-queues-mutations)
-            set_tests_properties(frame_transient_queues_mutations PROPERTIES TIMEOUT 900
-                PASS_REGULAR_EXPRESSION "frame_transient_queues_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME collapse_update_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collapse_update_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/collapse-update.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/collapse-update-fixture.json)
-        set_tests_properties(collapse_update_fixture_contract PROPERTIES FIXTURES_SETUP collapse_update_corpus)
-        add_test(NAME collapse_update_original COMMAND lezac_transient_update_test
-            ${CMAKE_CURRENT_BINARY_DIR}/collapse-update.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(collapse_update_original PROPERTIES FIXTURES_REQUIRED collapse_update_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "collapse_update_original=ok cases=2551 replays=15306 comparisons=26018 dispatches=11110740 writes=328947 dense_cases=20 state_rejections=10550 computed_irq_cases=10 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0 terminal_rejections=1 copy_grant_controls=3")
-        add_test(NAME collapse_update_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_collapse_update_fixture.py)
-        set_tests_properties(collapse_update_fixture_rejections PROPERTIES
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME collapse_update_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_collapse_update_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/collapse-update-mutations)
-            set_tests_properties(collapse_update_mutations PROPERTIES TIMEOUT 900
-                PASS_REGULAR_EXPRESSION "collapse_update_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME transient_update_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_transient_update_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/transient-update.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/transient-update-fixture.json)
-        set_tests_properties(transient_update_fixture_contract PROPERTIES FIXTURES_SETUP transient_update_corpus)
-        add_test(NAME transient_update_original COMMAND lezac_transient_update_test
-            ${CMAKE_CURRENT_BINARY_DIR}/transient-update.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(transient_update_original PROPERTIES FIXTURES_REQUIRED transient_update_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "transient_update_original=ok cases=1142 replays=6852 comparisons=14783 dispatches=6664329 writes=122985 dense_cases=18 state_rejections=8514 computed_irq_cases=8 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME transient_update_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_update_fixture.py)
-        set_tests_properties(transient_update_fixture_rejections PROPERTIES
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME transient_update_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_update_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/transient-update-mutations)
-            set_tests_properties(transient_update_mutations PROPERTIES TIMEOUT 600
-                PASS_REGULAR_EXPRESSION "transient_update_mutations=ok faults=11 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME transient_removal_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_transient_removal_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/transient-removal.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/transient-removal-fixture.json)
-        set_tests_properties(transient_removal_fixture_contract PROPERTIES FIXTURES_SETUP transient_removal_corpus)
-        add_test(NAME transient_removal_original COMMAND lezac_transient_removal_test
-            ${CMAKE_CURRENT_BINARY_DIR}/transient-removal.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(transient_removal_original PROPERTIES FIXTURES_REQUIRED transient_removal_corpus TIMEOUT 180
-            PASS_REGULAR_EXPRESSION "transient_removal_original=ok cases=317 replays=2853 comparisons=136490 dispatches=7111917 writes=243349 endpoint_only_long_cases=3 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME transient_removal_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_removal_fixture.py)
-        set_tests_properties(transient_removal_fixture_rejections PROPERTIES
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME transient_removal_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_removal_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/transient-removal-mutations)
-            set_tests_properties(transient_removal_mutations PROPERTIES TIMEOUT 600
-                PASS_REGULAR_EXPRESSION "transient_removal_mutations=ok faults=12 positive_baseline=1 sources_preserved=1")
-        endif()
-        add_test(NAME transient_motion_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_transient_motion_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/transient-motion.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/transient-motion-fixture.json)
-        set_tests_properties(transient_motion_fixture_contract PROPERTIES FIXTURES_SETUP transient_motion_corpus)
-        add_test(NAME transient_motion_original COMMAND lezac_transient_motion_test
-            ${CMAKE_CURRENT_BINARY_DIR}/transient-motion.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(transient_motion_original PROPERTIES FIXTURES_REQUIRED transient_motion_corpus TIMEOUT 300
-            PASS_REGULAR_EXPRESSION "transient_motion_original=ok cases=132928 replays=398784 comparisons=62082 dispatches=7379712 writes=299264 dense_cases=2367 addition_flag_checks=265856 full_memory=1 all_trace_flags=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME transient_motion_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_motion_fixture.py)
-        set_tests_properties(transient_motion_fixture_rejections PROPERTIES
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME transient_motion_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_transient_motion_mutations.py
-                --cxx ${CMAKE_CXX_COMPILER} --out ${CMAKE_CURRENT_BINARY_DIR}/transient-motion-mutations)
-            set_tests_properties(transient_motion_mutations PROPERTIES TIMEOUT 900
-                PASS_REGULAR_EXPRESSION "transient_motion_mutations=ok faults=14 positive_baseline=1 sources_preserved=1")
-        endif()
+
+        # Frame and transient mutation scripts create their own fixtures.
+        function(lezac_add_frame_replay name target)
+            cmake_parse_arguments(PARSE_ARGV 2 arg ""
+                "REPLAY_TIMEOUT;REJECTION_TIMEOUT;MUTATION_TIMEOUT;FAULTS;EXPECT" "")
+            if(arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES
+               OR NOT arg_EXPECT OR NOT arg_REPLAY_TIMEOUT OR NOT arg_MUTATION_TIMEOUT OR NOT arg_FAULTS)
+                message(FATAL_ERROR "Invalid frame replay arguments for ${name}")
+            endif()
+
+            string(REPLACE "_" "-" stem "${name}")
+            set(output "${CMAKE_CURRENT_BINARY_DIR}/${stem}")
+
+            add_test(NAME ${name}_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_${name}_fixture.py
+                --out ${output}.bin --report ${output}-fixture.json)
+            set_tests_properties(${name}_fixture_contract PROPERTIES FIXTURES_SETUP ${name}_corpus)
+
+            add_test(NAME ${name}_original COMMAND ${target} ${output}.bin ${CMAKE_CURRENT_SOURCE_DIR})
+            set_tests_properties(${name}_original PROPERTIES
+                FIXTURES_REQUIRED ${name}_corpus TIMEOUT ${arg_REPLAY_TIMEOUT}
+                PASS_REGULAR_EXPRESSION "${arg_EXPECT}")
+
+            add_test(NAME ${name}_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_${name}_fixture.py)
+            set_tests_properties(${name}_fixture_rejections PROPERTIES
+                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR}")
+            if(DEFINED arg_REJECTION_TIMEOUT)
+                set_tests_properties(${name}_fixture_rejections PROPERTIES TIMEOUT ${arg_REJECTION_TIMEOUT})
+            endif()
+
+            if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+                add_test(NAME ${name}_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_${name}_mutations.py
+                    --cxx ${CMAKE_CXX_COMPILER} --out ${output}-mutations)
+                set_tests_properties(${name}_mutations PROPERTIES TIMEOUT ${arg_MUTATION_TIMEOUT}
+                    PASS_REGULAR_EXPRESSION "${name}_mutations=ok faults=${arg_FAULTS} positive_baseline=1 sources_preserved=1")
+            endif()
+        endfunction()
+
+        lezac_add_frame_replay(frame_post_render lezac_frame_iteration_test
+            REPLAY_TIMEOUT 600 REJECTION_TIMEOUT 600 MUTATION_TIMEOUT 1800 FAULTS 14
+            EXPECT "frame_post_render_original=ok cases=1348 replays=8088 .*post_render_prefix_executed=1 end_run_ui=16")
+        lezac_add_frame_replay(frame_iteration lezac_frame_iteration_test
+            REPLAY_TIMEOUT 300 REJECTION_TIMEOUT 600 MUTATION_TIMEOUT 1200 FAULTS 14
+            EXPECT "frame_iteration_original=ok cases=1102 replays=6612 comparisons=237846 dispatches=21968850 writes=675918 ports=480 dense_cases=64 caller_flag_checks=253 next_frames=952 restarts=30 completion=53 escape=9 view_change=16 runtime_errors=24 divide_errors=18 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 rendering_prefix_executed=0 actual_app_integration=0 full_frame_claim=0 actor_pass_hold_cleared=0")
+        lezac_add_frame_replay(frame_transient_queues lezac_frame_transient_queues_test
+            REPLAY_TIMEOUT 300 MUTATION_TIMEOUT 900 FAULTS 14
+            EXPECT "frame_transient_queues_original=ok cases=3973 replays=23838 comparisons=79665 caller_flag_checks=24235 dispatches=20287353 writes=542433 dense_cases=55 state_rejections=43838 computed_irq_cases=21 copy_grant_controls=9 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_frame_replay(collapse_update lezac_transient_update_test
+            REPLAY_TIMEOUT 180 MUTATION_TIMEOUT 900 FAULTS 14
+            EXPECT "collapse_update_original=ok cases=2551 replays=15306 comparisons=26018 dispatches=11110740 writes=328947 dense_cases=20 state_rejections=10550 computed_irq_cases=10 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0 terminal_rejections=1 copy_grant_controls=3")
+        lezac_add_frame_replay(transient_update lezac_transient_update_test
+            REPLAY_TIMEOUT 180 MUTATION_TIMEOUT 600 FAULTS 11
+            EXPECT "transient_update_original=ok cases=1142 replays=6852 comparisons=14783 dispatches=6664329 writes=122985 dense_cases=18 state_rejections=8514 computed_irq_cases=8 all_endpoint_flags=1 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_frame_replay(transient_removal lezac_transient_removal_test
+            REPLAY_TIMEOUT 180 MUTATION_TIMEOUT 600 FAULTS 12
+            EXPECT "transient_removal_original=ok cases=317 replays=2853 comparisons=136490 dispatches=7111917 writes=243349 endpoint_only_long_cases=3 full_memory=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_frame_replay(transient_motion lezac_transient_motion_test
+            REPLAY_TIMEOUT 300 MUTATION_TIMEOUT 900 FAULTS 14
+            EXPECT "transient_motion_original=ok cases=132928 replays=398784 comparisons=62082 dispatches=7379712 writes=299264 dense_cases=2367 addition_flag_checks=265856 full_memory=1 all_trace_flags=1 canonical_mz_bytes=1 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+
         if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             add_test(NAME world_raster_owner_mutations COMMAND ${Python3_EXECUTABLE} -S -B
                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_world_raster_mutations.py
@@ -1518,160 +1440,72 @@ if(BUILD_TESTING)
                 ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
                 PASS_REGULAR_EXPRESSION "actor_steering_vector_mutations=ok faults=12 sources_preserved=1")
         endif()
-        add_test(NAME actor_steering_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_steering_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-steering.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-report.json)
-        set_tests_properties(actor_steering_fixture_contract PROPERTIES FIXTURES_SETUP actor_steering_corpus TIMEOUT 180)
-        add_test(NAME actor_steering_original COMMAND lezac_actor_steering_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-steering.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_steering_original PROPERTIES FIXTURES_REQUIRED actor_steering_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "actor_steering_original=ok cases=3736 replays=11208 comparisons=12286604 dispatches=34760613 writes=493199 computed_irq_cases=14 irq_instructions=504 one_grant=0 live_caller_cases=64 square_root_cases=1536 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_steering_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_steering_fixture.py -v)
-        set_tests_properties(actor_steering_fixture_rejections PROPERTIES TIMEOUT 600
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_steering_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_steering_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-steering.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-steering-mutations)
-            set_tests_properties(actor_steering_mutations PROPERTIES FIXTURES_REQUIRED actor_steering_corpus TIMEOUT 1800
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "actor_steering_mutations=ok faults=16 source_preserved=1")
-        endif()
-        add_test(NAME actor_expiry_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_expiry_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-expiry.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-expiry-report.json)
-        set_tests_properties(actor_expiry_fixture_contract PROPERTIES FIXTURES_SETUP actor_expiry_corpus TIMEOUT 600)
-        add_test(NAME actor_expiry_original COMMAND lezac_actor_expiry_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-expiry.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_expiry_original PROPERTIES FIXTURES_REQUIRED actor_expiry_corpus TIMEOUT 900
-            PASS_REGULAR_EXPRESSION "actor_expiry_original=ok cases=3258 replays=29322 comparisons=10863429 dispatches=30652164 writes=2428750 computed_irq_cases=20 irq_instructions=720 one_grant=0 continuous_actor_cases=96 physical_actor_alias_cases=72 real_caller_cases=24 partial_copy_irqs=2 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_expiry_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_expiry_fixture.py -v)
-        set_tests_properties(actor_expiry_fixture_rejections PROPERTIES TIMEOUT 1200
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_expiry_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_expiry_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-expiry.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-expiry-mutations)
-            set_tests_properties(actor_expiry_mutations PROPERTIES FIXTURES_REQUIRED actor_expiry_corpus TIMEOUT 1800
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "actor_expiry_mutations=ok faults=20 source_preserved=1")
-        endif()
-        add_test(NAME actor_tile_flags_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_tile_flags_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-tile-flags.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-tile-flags-report.json)
-        set_tests_properties(actor_tile_flags_fixture_contract PROPERTIES FIXTURES_SETUP actor_tile_flags_corpus TIMEOUT 180)
-        add_test(NAME actor_tile_flags_original COMMAND lezac_actor_tile_flags_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-tile-flags.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_tile_flags_original PROPERTIES FIXTURES_REQUIRED actor_tile_flags_corpus TIMEOUT 900
-            PASS_REGULAR_EXPRESSION "actor_tile_flags_original=ok cases=5972 replays=53748 comparisons=807228 dispatches=2061234 writes=37574 computed_irq_cases=12 irq_instructions=432 one_grant=0 continuous_actor_cases=40 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_tile_flags_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_tile_flags_fixture.py -v)
-        set_tests_properties(actor_tile_flags_fixture_rejections PROPERTIES TIMEOUT 600
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_tile_flags_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_tile_flags_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-tile-flags.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-tile-flags-mutations)
-            set_tests_properties(actor_tile_flags_mutations PROPERTIES FIXTURES_REQUIRED actor_tile_flags_corpus TIMEOUT 1800
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "actor_tile_flags_mutations=ok faults=14 source_preserved=1")
-        endif()
-        add_test(NAME actor_finish_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_finish_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-finish.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-finish-report.json)
-        set_tests_properties(actor_finish_fixture_contract PROPERTIES FIXTURES_SETUP actor_finish_corpus TIMEOUT 180)
-        add_test(NAME actor_finish_original COMMAND lezac_actor_finish_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-finish.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_finish_original PROPERTIES FIXTURES_REQUIRED actor_finish_corpus TIMEOUT 900
-            PASS_REGULAR_EXPRESSION "actor_finish_original=ok cases=6136 replays=55224 comparisons=64171750 dispatches=181558719 writes=3401255 computed_irq_cases=43 irq_register_sensitive=0 irq_target_locals_sensitive=2 sound_irq_cases=4 irq_instructions=1580 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=1 actor_near_return_executed=1 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_finish_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_finish_fixture.py -v)
-        set_tests_properties(actor_finish_fixture_rejections PROPERTIES TIMEOUT 2400
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_finish_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_finish_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-finish.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-finish-mutations)
-            set_tests_properties(actor_finish_mutations PROPERTIES FIXTURES_REQUIRED actor_finish_corpus TIMEOUT 1800
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy"
-                PASS_REGULAR_EXPRESSION "actor_finish_mutations=ok faults=20 source_preserved=1")
-        endif()
-        add_test(NAME actor_contact_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_contact_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-contact.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-contact-report.json)
-        set_tests_properties(actor_contact_fixture_contract PROPERTIES FIXTURES_SETUP actor_contact_corpus TIMEOUT 180)
-        add_test(NAME actor_contact_original COMMAND lezac_actor_contact_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-contact.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_contact_original PROPERTIES FIXTURES_REQUIRED actor_contact_corpus TIMEOUT 600
-            PASS_REGULAR_EXPRESSION "actor_contact_original=ok cases=5570 replays=50130 comparisons=61090647 dispatches=172852956 writes=3245802 computed_irq_cases=27 irq_register_sensitive=0 irq_target_locals_sensitive=1 sound_irq_cases=4 irq_instructions=1004 gameplay_targets=3996 inactive_y_pairs=64 inactive_copies=23 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_contact_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_contact_fixture.py -v)
-        set_tests_properties(actor_contact_fixture_rejections PROPERTIES TIMEOUT 1800
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_contact_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_contact_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-contact.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-contact-mutations)
-            set_tests_properties(actor_contact_mutations PROPERTIES FIXTURES_REQUIRED actor_contact_corpus TIMEOUT 1200
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1"
-                PASS_REGULAR_EXPRESSION "actor_contact_mutations=ok faults=13 source_preserved=1")
-        endif()
-        add_test(NAME actor_precontact_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_actor_precontact_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/actor-precontact.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/actor-precontact-report.json)
-        set_tests_properties(actor_precontact_fixture_contract PROPERTIES FIXTURES_SETUP actor_precontact_corpus TIMEOUT 180)
-        add_test(NAME actor_precontact_original COMMAND lezac_actor_precontact_test
-            ${CMAKE_CURRENT_BINARY_DIR}/actor-precontact.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(actor_precontact_original PROPERTIES FIXTURES_REQUIRED actor_precontact_corpus TIMEOUT 300
-            PASS_REGULAR_EXPRESSION "actor_precontact_original=ok cases=3158 replays=28422 comparisons=32378298 dispatches=91599084 writes=1421524 computed_irq_cases=14 irq_register_sensitive=1 later_state_injected=0 after_654e_executed=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME actor_precontact_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_precontact_fixture.py -v)
-        set_tests_properties(actor_precontact_fixture_rejections PROPERTIES TIMEOUT 600
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME actor_precontact_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_actor_precontact_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/actor-precontact.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/actor-precontact-mutations)
-            set_tests_properties(actor_precontact_mutations PROPERTIES FIXTURES_REQUIRED actor_precontact_corpus TIMEOUT 600
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1"
-                PASS_REGULAR_EXPRESSION "actor_precontact_mutations=ok faults=10 source_preserved=1")
-        endif()
-        add_test(NAME frame_actor_entry_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_actor_entry_fixture.py
-            --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-entry.bin
-            --report ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-entry-report.json)
-        set_tests_properties(frame_actor_entry_fixture_contract PROPERTIES FIXTURES_SETUP frame_actor_entry_corpus TIMEOUT 180)
-        add_test(NAME frame_actor_entry_original COMMAND lezac_frame_actor_entry_test
-            ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-entry.bin ${CMAKE_CURRENT_SOURCE_DIR})
-        set_tests_properties(frame_actor_entry_original PROPERTIES FIXTURES_REQUIRED frame_actor_entry_corpus TIMEOUT 300
-            PASS_REGULAR_EXPRESSION "frame_actor_entry_original=ok cases=1034 replays=9306 comparisons=30145116 dispatches=85353309 writes=1293667 computed_irq_cases=9 later_state_injected=0 actor_body_executed=0 actual_app_integration=0 full_frame_claim=0")
-        add_test(NAME frame_actor_entry_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_actor_entry_fixture.py -v)
-        set_tests_properties(frame_actor_entry_fixture_rejections PROPERTIES TIMEOUT 300
-            ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1;SDL_AUDIODRIVER=dummy")
-        if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-            add_test(NAME frame_actor_entry_mutations COMMAND ${Python3_EXECUTABLE} -S -B
-                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_frame_actor_entry_mutations.py --cxx ${CMAKE_CXX_COMPILER}
-                --fixture ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-entry.bin
-                --out ${CMAKE_CURRENT_BINARY_DIR}/frame-actor-entry-mutations)
-            set_tests_properties(frame_actor_entry_mutations PROPERTIES FIXTURES_REQUIRED frame_actor_entry_corpus TIMEOUT 300
-                ENVIRONMENT "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1"
-                PASS_REGULAR_EXPRESSION "frame_actor_entry_mutations=ok faults=9 source_preserved=1")
-        endif()
+
+        # Actor mutation tests consume the same generated corpus as their replay.
+        function(lezac_add_actor_replay name)
+            cmake_parse_arguments(PARSE_ARGV 1 arg "MUTATION_DUMMY_AUDIO"
+                "FIXTURE_TIMEOUT;REPLAY_TIMEOUT;REJECTION_TIMEOUT;MUTATION_TIMEOUT;FAULTS;EXPECT" "")
+            if(arg_UNPARSED_ARGUMENTS OR arg_KEYWORDS_MISSING_VALUES
+               OR NOT arg_EXPECT OR NOT arg_REPLAY_TIMEOUT OR NOT arg_MUTATION_TIMEOUT OR NOT arg_FAULTS
+               OR NOT arg_FIXTURE_TIMEOUT OR NOT arg_REJECTION_TIMEOUT)
+                message(FATAL_ERROR "Invalid actor replay arguments for ${name}")
+            endif()
+
+            string(REPLACE "_" "-" stem "${name}")
+            set(output "${CMAKE_CURRENT_BINARY_DIR}/${stem}")
+            set(test_env "TMPDIR=${CMAKE_CURRENT_BINARY_DIR};TMP=${CMAKE_CURRENT_BINARY_DIR};TEMP=${CMAKE_CURRENT_BINARY_DIR};PYTHONDONTWRITEBYTECODE=1")
+
+            add_test(NAME ${name}_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_${name}_fixture.py
+                --out ${output}.bin --report ${output}-report.json)
+            set_tests_properties(${name}_fixture_contract PROPERTIES
+                FIXTURES_SETUP ${name}_corpus TIMEOUT ${arg_FIXTURE_TIMEOUT})
+
+            add_test(NAME ${name}_original COMMAND lezac_${name}_test ${output}.bin ${CMAKE_CURRENT_SOURCE_DIR})
+            set_tests_properties(${name}_original PROPERTIES
+                FIXTURES_REQUIRED ${name}_corpus TIMEOUT ${arg_REPLAY_TIMEOUT}
+                PASS_REGULAR_EXPRESSION "${arg_EXPECT}")
+
+            add_test(NAME ${name}_fixture_rejections COMMAND ${Python3_EXECUTABLE} -S -B
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_${name}_fixture.py -v)
+            set_tests_properties(${name}_fixture_rejections PROPERTIES
+                TIMEOUT ${arg_REJECTION_TIMEOUT} ENVIRONMENT "${test_env};SDL_AUDIODRIVER=dummy")
+
+            if(UNIX AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+                add_test(NAME ${name}_mutations COMMAND ${Python3_EXECUTABLE} -S -B
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_${name}_mutations.py --cxx ${CMAKE_CXX_COMPILER}
+                    --fixture ${output}.bin --out ${output}-mutations)
+                if(arg_MUTATION_DUMMY_AUDIO)
+                    list(APPEND test_env "SDL_AUDIODRIVER=dummy")
+                endif()
+                set_tests_properties(${name}_mutations PROPERTIES
+                    FIXTURES_REQUIRED ${name}_corpus TIMEOUT ${arg_MUTATION_TIMEOUT} ENVIRONMENT "${test_env}"
+                    PASS_REGULAR_EXPRESSION "${name}_mutations=ok faults=${arg_FAULTS} source_preserved=1")
+            endif()
+        endfunction()
+
+        lezac_add_actor_replay(actor_steering MUTATION_DUMMY_AUDIO
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 600 REJECTION_TIMEOUT 600 MUTATION_TIMEOUT 1800 FAULTS 16
+            EXPECT "actor_steering_original=ok cases=3736 replays=11208 comparisons=12286604 dispatches=34760613 writes=493199 computed_irq_cases=14 irq_instructions=504 one_grant=0 live_caller_cases=64 square_root_cases=1536 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(actor_expiry MUTATION_DUMMY_AUDIO
+            FIXTURE_TIMEOUT 600 REPLAY_TIMEOUT 900 REJECTION_TIMEOUT 1200 MUTATION_TIMEOUT 1800 FAULTS 20
+            EXPECT "actor_expiry_original=ok cases=3258 replays=29322 comparisons=10863429 dispatches=30652164 writes=2428750 computed_irq_cases=20 irq_instructions=720 one_grant=0 continuous_actor_cases=96 physical_actor_alias_cases=72 real_caller_cases=24 partial_copy_irqs=2 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(actor_tile_flags MUTATION_DUMMY_AUDIO
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 900 REJECTION_TIMEOUT 600 MUTATION_TIMEOUT 1800 FAULTS 14
+            EXPECT "actor_tile_flags_original=ok cases=5972 replays=53748 comparisons=807228 dispatches=2061234 writes=37574 computed_irq_cases=12 irq_instructions=432 one_grant=0 continuous_actor_cases=40 later_state_injected=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(actor_finish MUTATION_DUMMY_AUDIO
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 900 REJECTION_TIMEOUT 2400 MUTATION_TIMEOUT 1800 FAULTS 20
+            EXPECT "actor_finish_original=ok cases=6136 replays=55224 comparisons=64171750 dispatches=181558719 writes=3401255 computed_irq_cases=43 irq_register_sensitive=0 irq_target_locals_sensitive=2 sound_irq_cases=4 irq_instructions=1580 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=1 actor_near_return_executed=1 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(actor_contact
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 600 REJECTION_TIMEOUT 1800 MUTATION_TIMEOUT 1200 FAULTS 13
+            EXPECT "actor_contact_original=ok cases=5570 replays=50130 comparisons=61090647 dispatches=172852956 writes=3245802 computed_irq_cases=27 irq_register_sensitive=0 irq_target_locals_sensitive=1 sound_irq_cases=4 irq_instructions=1004 gameplay_targets=3996 inactive_y_pairs=64 inactive_copies=23 one_grant=0 later_state_injected=0 tile_behavior_executed=0 motion_integration_executed=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(actor_precontact
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 300 REJECTION_TIMEOUT 600 MUTATION_TIMEOUT 600 FAULTS 10
+            EXPECT "actor_precontact_original=ok cases=3158 replays=28422 comparisons=32378298 dispatches=91599084 writes=1421524 computed_irq_cases=14 irq_register_sensitive=1 later_state_injected=0 after_654e_executed=0 actual_app_integration=0 full_frame_claim=0")
+        lezac_add_actor_replay(frame_actor_entry
+            FIXTURE_TIMEOUT 180 REPLAY_TIMEOUT 300 REJECTION_TIMEOUT 300 MUTATION_TIMEOUT 300 FAULTS 9
+            EXPECT "frame_actor_entry_original=ok cases=1034 replays=9306 comparisons=30145116 dispatches=85353309 writes=1293667 computed_irq_cases=9 later_state_injected=0 actor_body_executed=0 actual_app_integration=0 full_frame_claim=0")
+
         add_test(NAME frame_prefix_fixture_contract COMMAND ${Python3_EXECUTABLE} -S -B
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_frame_prefix_fixture.py
             --out ${CMAKE_CURRENT_BINARY_DIR}/frame-prefix.bin)

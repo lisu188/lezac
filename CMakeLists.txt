@@ -132,6 +132,7 @@ if(WIN32)
                 "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:lezac_cpp>"
         VERBATIM)
     add_dependencies(lezac_cpp lezac_sdl3_runtime)
+    add_dependencies(lezac_gameplay lezac_sdl3_runtime)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(lezac_cpp PROPERTIES
         BUILD_RPATH "$<TARGET_FILE_DIR:SDL3::SDL3-shared>"

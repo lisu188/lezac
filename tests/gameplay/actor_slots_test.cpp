@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -149,10 +150,68 @@ void actorWriteback() {
     require(slots.state() == expected, "link motion corrupted adjacent bytes");
 }
 
+void granLinkCompaction() {
+    // Reduced to links 2 and 3 and the four relevant visuals at Level 7 tick 23678.
+    ActorSlots::State initial{};
+    initial.count = 4;
+    initial.visualCount = 6;
+    initial.actors[1][1] = 3;
+    initial.actors[2][1] = 4;
+    initial.actors[3][1] = 2;
+    initial.actors[4][1] = 5;
+    initial.visuals[3] = {0x34, 0x03, 0x44, 0x01}; // 820,324
+    initial.visuals[5] = {0x39, 0x03, 0x3b, 0x01}; // 825,315
+    initial.links[0].fill(0xa5);
+    initial.links[0][15] = 2;
+    initial.links[1] = {3, 5, 18, 92, 113, 0, 9, 39, 0, 15, 0, 0, 0, 0, 0, 12};
+    initial.links[2] = {3, 2, 3, 255, 1, 7, 98, 0xf4, 0xff, 10, 0, 0, 0, 0, 0, 7};
+    initial.links[7].fill(0xcc);
+    ActorSlots slots;
+    slots.restoreForFixture(initial, {0, 10, 11, 12, 13});
+    auto links = slots.loadedGranLinks();
+    require(links.size() == 2, "GRAN header or unused links were loaded");
+    slots.advanceGranLinks(links);
+    require(links[0].outX == 612 && links[0].outY == 444 && links[1].phase == 101,
+            "wrong GRAN motion before compaction");
+    require(slots.retire(11) && slots.retire(12), "GRAN double retirement failed");
+    slots.writeTransient(13, {.x = 826, .y = 314}, false, {});
+
+    const auto compacted = slots.state();
+    const auto cached = links;
+    rejects<std::invalid_argument>([&] { slots.advanceGranLinks(std::span{links}.first(1)); });
+    require(slots.state() == compacted && links == cached, "partial GRAN update changed state");
+
+    slots.advanceGranLinks(links);
+    require(links[0].targetVisual == 2 && links[0].selfVisual == 3 &&
+            links[0].outX == 594 && links[0].outY == 462, "spring ignored rebased rows");
+    require(links[1].phase == 104 && links[1].outX == 808 && links[1].outY == 328,
+            "orbit ignored rebased target");
+    require(slots.loadedGranLinks() == links, "rebased GRAN motion was not written back");
+
+    // Separate checkpoint: tick 23800 retires the last popup, leaving row 2 intact.
+    auto last = slots.state();
+    last.count = 1;
+    last.visualCount = 3;
+    last.visuals[2] = {0xa1, 0x03, 0xed, 0x00}; // 929,237
+    last.links[1][1] = 2;
+    last.links[2][6] = 83;
+    slots.restoreForFixture(last, {0, 14});
+    links = slots.loadedGranLinks();
+    require(slots.retire(14) && slots.state().visualCount == 2, "GRAN visual tail still active");
+    slots.advanceGranLinks(links);
+    require(links[0].selfVisual == 2 && links[0].outX == 702 && links[0].outY == 282,
+            "spring did not read the retained visual");
+    require(links[1].phase == 86 && links[1].outX == 917 && links[1].outY == 241,
+            "orbit did not advance after the last retirement");
+    require(slots.loadedGranLinks() == links && slots.state().links[0] == initial.links[0] &&
+            slots.state().links[7] == initial.links[7], "GRAN update corrupted physical storage");
+}
+
 void run() {
     playerVisuals();
     playerHealth();
     actorWriteback();
+    granLinkCompaction();
     ActorSlots slots;
     auto seed = slots.state();
     std::array<std::array<uint8_t, 7>, ActorStorage::capacity + 1> retained{};

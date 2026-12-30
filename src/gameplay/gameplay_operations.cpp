@@ -1687,14 +1687,7 @@ void GameplayOperations::spawnLevel7BossFromBank(const GranBank& bank) {
             });
         nextActorOrder_ += recordCount;
 
-        // Segment serials address the complete one-based DS:79EA table.
-        // Omitting an earlier row shifts every subsequent write back a slot.
-        const auto& links = actorSlots_.state().links;
-        const size_t linkCount = links[0][15];
-        bossLinks_.clear();
-        bossLinks_.reserve(linkCount);
-        for (size_t serial = 1; serial <= linkCount; ++serial)
-            bossLinks_.push_back(BossMotionLink::fromPacked(links[serial]));
+        bossLinks_ = actorSlots_.loadedGranLinks();
 
         for (size_t i = 0; i < recordCount; ++i)
             monsters_.push_back(actorSlots_.loadedGranActor(group, firstOrder, i));
@@ -1713,32 +1706,18 @@ ActiveMonster* GameplayOperations::findBossActorByVisual(uint8_t visual) {
     }
 
 void GameplayOperations::updateBossLinks() {
+        if (!legacyActorSeedsEnabled_) {
+            actorSlots_.advanceGranLinks(bossLinks_);
+            return;
+        }
+
         using Position = BossMotionLink::Position;
         const auto position = [this](uint8_t visual) -> std::optional<Position> {
-            if (legacyActorSeedsEnabled_) {
-                const auto* actor = findBossActorByVisual(visual);
-                if (!actor) return std::nullopt;
-                return Position{actor->x, actor->y + actor->hotspotY};
-            }
-            const auto& row = actorSlots_.state().visuals.at(visual);
-            const auto coordinate = [&](size_t at) {
-                return static_cast<int16_t>(row[at] | (uint16_t{row[at + 1]} << 8));
-            };
-            return Position{coordinate(0), coordinate(2)};
+            const auto* actor = findBossActorByVisual(visual);
+            if (!actor) return std::nullopt;
+            return Position{actor->x, actor->y + actor->hotspotY};
         };
-        for (size_t index = 0; index < bossLinks_.size(); ++index) {
-            BossMotionLink& link = bossLinks_[index];
-            // 1000:7EBB and 432A use the link count, not the live actor
-            // kind. Compaction rebases the visual indices even after defeat.
-            if (!legacyActorSeedsEnabled_) {
-                const auto& row = actorSlots_.state().links.at(index + 1);
-                link.targetVisual = row[0];
-                link.selfVisual = row[1];
-            }
-            link.update(position);
-            if (!legacyActorSeedsEnabled_)
-                actorSlots_.writeLinkMotion(index+1,link.phase,link.outX,link.outY);
-        }
+        for (auto& link : bossLinks_) link.update(position);
     }
 
 void GameplayOperations::applyBossSegmentLinks(ActiveMonster& monster) {

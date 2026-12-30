@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 import tempfile
 
+from gameplay_source import OPERATIONS_HEADER
 from source_guardrails import source_files, mask_cpp, function_ranges as cpp_function_ranges
 
 
@@ -52,7 +53,9 @@ def in_range(line_number: int, ranges: dict[str, tuple[int, int]]) -> bool:
 def direct_class_lines(text: str, class_name: str) -> set[int]:
     """Lines at class member depth, excluding function/local declaration bodies."""
     masked = mask_cpp(text)
-    match = re.search(r"\bclass\s+" + re.escape(class_name) + r"\s*\{", masked)
+    header = (OPERATIONS_HEADER if class_name == "GameplayOperations"
+              else r"\bclass\s+" + re.escape(class_name) + r"\s*\{")
+    match = re.search(header, masked)
     if not match:
         return set()
     depth = 1
@@ -184,7 +187,7 @@ def check_session_ownership(root: Path) -> None:
         "GameplayOperations& operator=(GameplayOperations&&) = delete;",
     ):
         require(operations, signature, "owned operation aliases")
-    protected = re.search(r"class GameplayOperations\s*\{\s*protected:", operations)
+    protected = re.search(OPERATIONS_HEADER + r"\s*protected:", operations)
     if not protected or "public:" in operations[protected.end():]:
         raise RuntimeError("operation storage and mutable helpers must remain protected")
 

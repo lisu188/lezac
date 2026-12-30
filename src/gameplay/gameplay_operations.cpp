@@ -3685,7 +3685,8 @@ lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)
-    : services_(std::move(services)), assets_(services_.assets),
+    : GameplayFields(std::make_unique<GameplayFixture>()),
+      services_(std::move(services)), assets_(services_.assets),
       sprites_(assets_.spriteAtlas()),
       altSprites_(assets_.altSpriteAtlas()),
       gran_(assets_.gran()),

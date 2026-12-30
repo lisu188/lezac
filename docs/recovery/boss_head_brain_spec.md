@@ -11,12 +11,18 @@ adds ordinary firing and three input-driven reentries over 800 updates without
 reducing head health or planting a bomb. The subsequent
 [controlled full-health defeat](boss_extended_combat_runtime_2026-10-01.md)
 matches 3,200 updates through fatal conversion, explosion and cleanup.
-Natural campaign victory and mixed-mass interactions remain open.
+The [natural single-player campaign](natural_campaign_clear.md#live-head-motion)
+now covers the full-health fight through defeat and the final gate, including
+14 doubled debits. This is one route, not every mixed-mass interaction.
 
-This is an instruction-level static control-flow map of the shipped routine,
-not yet a runtime-equivalence claim. The bytes were checked directly in
-`LEZAC.EXE`: MZ image base `0x0770`, function file range
-`0x6420..0x67C2`, and Ghidra range `1000:5CB0..604F`.
+REA 6.8.0 with Ghidra 12.1.4 decoded all 304 instructions from
+`1000:5CB0` through the `RET 2` at `1000:6050` (last byte `6052`).
+After undoing the five relocations in this window, all 931 bytes match
+`LEZAC.EXE` at file offsets `0x6420..0x67C2` (MZ image base `0x0770`).
+The on-disk window SHA-256 is
+`06695f4342b3ef5d3107581231efd620bee8ec3a844b442bd6399d289f2bc4fd`.
+Reversing all 468 relocations also restores the complete 52,384-byte input.
+This byte check is independent of the runtime observations.
 
 The routine is reached from the behavior-6 dispatch at `1000:6555`, identifying
 it as the level-7 boss-head update rather than the generic contact scanner used
@@ -28,8 +34,8 @@ offsets used by `1000:5CB0` are actor-update caller locals.
 
 - Actor word `+0x0E`: packed scan extents; low byte is width and high byte is
   height.
-- Caller locals `-0x2E` and `-0x2C`: visual Y/X positions shifted right by
-  three to produce tile coordinates.
+- Caller locals `-0x2E` and `-0x2C`: collision Y/X positions. Subtract the
+  signed hotspot at actor offset 20 from visual Y before shifting by three.
 - Caller local `-0x2A`: cached tile-map base index.
 - Caller locals `-0x22`, `-0x21`, `-0x23`, `-0x24`: top, bottom, left, and
   right collision flags, respectively.
@@ -119,10 +125,10 @@ and orbital anchors use that visual coordinate.
 
 The static branch structure and constants above are pinned, but several
 semantic details still need wider live confirmation: all `1000:3A56` mass
-cases, full-health natural victory and two-player combat. Player death/reentry
-during ordinary combat now has the controlled input-latch coverage linked above,
-not a natural movement route. The nonfatal fixtures cover only the documented
-small-bomb seeds.
+cases, other natural routes and two-player combat. The natural motion check
+predicts positions and reflections from terrain; it does not sample the
+caller's four collision flags directly. Player death/reentry during ordinary
+combat has the controlled input-latch coverage linked above.
 
 For lockstep validation, seed original `DS:1AFE` and port `randomSeed_`
 identically, hold player/input state constant, and capture the boss position,

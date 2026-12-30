@@ -7,6 +7,7 @@ from pathlib import Path
 
 from campaign_effect_playback import CampaignEffects
 import campaign_actor_backing as backing
+from level7_boss_motion import BossMotion, CLEANUP, DEFEAT, DOS_CLOCK, FIRST
 import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
@@ -25,11 +26,10 @@ DOS_SCRATCH_SHA = '97929d692046a8ab7c371d6882ba9d6a2b059c7f5d7cad1558ebaebebc4e0
 # Elapsed hundredths have different inputs: observed DOS clock vs. the pinned step.
 DOS_ELAPSED_SHA = 'bb49e1c4003af4bc03b465e7a24ac3f530a6d34d1aba2067f56160ef9a242e7d'
 CPP_ELAPSED_SHA = 'c9ffa6ebda837f5c8cf8597ac37142402c52e50161ca73184934117b2d9ac409'
-DOS_CLOCK = 18237
 # C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
 CPP_RESULTS_SHA = '27c57567c649998073d2c9c49435b3e548c8213bc4a7c2fa688b0b6187b3154a'
-FIRST, DEFEAT, CLEANUP, PICKUP, CLEAR, LAST = 22120, 23547, 23666, 23758, 23812, 24165
+PICKUP, CLEAR, LAST = 23758, 23812, 24165
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))
 
@@ -233,6 +233,7 @@ def check_case(case):
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     hp_before = contact = last_cell = present = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
+    motion = BossMotion(effects.descriptors)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
@@ -257,6 +258,12 @@ def check_case(case):
                 debits.update(head_debit(tick, contact, hp_before, raw, scratch))
             elif phase == 'post_update' and raw[2 * 38 + 36] != hp_before[0]:
                 hit_cells.update(tick.to_bytes(2, 'little') + last_cell)
+        if tick <= CLEAR:
+            if phase == 'present':
+                before, tiles, seed = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
+            elif phase == 'after_nonplayers':
+                debit = contact[3] if tick <= DEFEAT else 0
+                motion.step(tick, before, raw, tiles, seed, state['random_seed'], debit, actor_pass=True)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
             projection = dict(campaign.projection(state), level=state['level'],
@@ -285,7 +292,7 @@ def check_case(case):
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                checkpoints=count, effects=totals, original_fidelity_claim=False)
+                checkpoints=count, effects=totals, boss_motion=motion.finish(), original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

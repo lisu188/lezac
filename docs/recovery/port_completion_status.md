@@ -773,6 +773,9 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   The [natural fragment
   comparison](natural_fragment_playback.md) checks 5,322 visits including
   four same-tick restarts, two fragile terminals and eight ordinary removals.
+  The [defeated boss motion check](natural_campaign_clear.md#defeated-boss-motion)
+  predicts 656 Level 7 actor updates, including seven explosion conversions
+  and a shifted visual slot on the same campaign frames.
   This does not establish explosion and collapse playback on other routes.
 - `actor_update_original_contact_semantics` — original contact
   flags/passability/tile snapping around `1000:6053..777f`. **Partially
@@ -796,6 +799,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   damage, mode-2 corpse physics, contact multiplicity beyond 0/1, the
   bottom-edge `0x4D..0x52` jump-through semantics,
   the player's own collision box and two-player are all unevidenced.
+  The [natural Level 7 boss check](natural_campaign_clear.md#live-head-motion)
+  also predicts 1,427 behavior-6 updates from the original terrain and
+  actor bytes. This includes floor and side reflections but no ceiling
+  reflection or two-player boss targeting.
   **Narrowed.** Two of the listed gaps are now closed by level-2 captures:
   *other levels* -- `tests/fixtures/actor_contact_original_level2.txt` gives
   1232 tick rows of two kind-1 behaviour-3 walkers on level 2, confirming the

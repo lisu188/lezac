@@ -17,6 +17,11 @@ class ReplayWindow(NamedTuple):
     height: int
     actors: str
     damage: str
+    shared: str
+    dos_elapsed: str
+    cpp_elapsed: str
+    cursor: str
+    ink: str
 
     def planes(self, state):
         tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
@@ -25,6 +30,60 @@ class ReplayWindow(NamedTuple):
                 len(tiles) == cells and len(words) == cells * 2,
                 f'Level {self.level} handoff planes differ')
         return tiles + words
+
+
+class ActorScratch:
+    """Compare DS:2074 and DS:661E at presentation, player handoff and update end."""
+
+    def __init__(self, window):
+        self.window = window
+        self.shared = hashlib.sha256()
+        self.elapsed = hashlib.sha256()
+        self.cursor = hashlib.sha256()
+        self.ink = hashlib.sha256()
+        self.clock_word = None
+
+    def observe(self, row):
+        w = self.window
+        tick, phase = row['tick'], row['phase']
+        field, other = (('boss_scratch', 'actor_scratch') if w.level == 7
+                        else ('actor_scratch', 'boss_scratch'))
+        require(other not in row, f'{tick} {phase}: unexpected {other}')
+        if phase == 'input':
+            require(field not in row, f'{tick}: unexpected input scratch')
+            return None
+        pair = row.get(field)
+        require(isinstance(pair, list) and len(pair) == 2 and
+                integer(pair[0], 0, 65535) and integer(pair[1], 0, 255),
+                f"{tick} {phase}: invalid {field.replace('_', ' ')}")
+        if tick > w.last:  # Level 7 results no longer update actors.
+            return pair
+
+        cursor, ink = pair
+        if phase == 'present':
+            # 7963 samples the clock. 3163 may already have replaced the word
+            # with a digit source before this checkpoint. Keep those in DOS.
+            poll = (w.clock + tick - w.first) % 30 == 0
+            elapsed = poll and cursor not in range(0x9db4, 0x9db4 + 10 * 64, 64)
+            self.clock_word = cursor if elapsed else None
+            (self.elapsed if elapsed else self.shared).update(struct.pack('<HH', tick, cursor))
+            self.shared.update(struct.pack('<HB', tick, ink))
+        elif phase == 'after_nonplayers':
+            # An unchanged sample is bound by the fixed-step digest. The CPU
+            # reference excludes it only when no instruction rewrote DS:2074.
+            if cursor != self.clock_word:
+                self.cursor.update(struct.pack('<HH', tick, cursor))
+            self.ink.update(struct.pack('<HB', tick, ink))
+        elif phase == 'post_update':
+            self.shared.update(struct.pack('<HB', cursor, ink))
+        return pair
+
+    def finish(self):
+        w = self.window
+        require(self.shared.hexdigest() == w.shared, f'Level {w.level} shared scratch differs from DOS')
+        require(self.elapsed.hexdigest() == w.cpp_elapsed, f'Level {w.level} fixed-step elapsed words changed')
+        require(self.cursor.hexdigest() == w.cursor and self.ink.hexdigest() == w.ink,
+                f'Level {w.level} handoff scratch differs')
 
 
 class ActorHandoff:

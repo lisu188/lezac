@@ -186,6 +186,18 @@ The other five polls retain the HUD digit source 0x9DB4 and are compared
 directly. The C++ elapsed digest is a regression, not clock equivalence.
 The comparison ends at 23,812; no result-screen DOS scratch is inferred.
 
+Levels 5 and 6 use the same check, with `actor_scratch` instead of
+`boss_scratch` on each non-input checkpoint. The two values are the
+DS:2074 word and DS:661E byte. The DOS audit subtracts the previous
+post-update clock from the current presentation clock modulo 65,536.
+The C++ checker independently recognizes all ten HUD digit sources
+(`0x9db4 + digit * 64`), not just zero. Of 279 polls across both levels,
+53 display a digit source and 226 retain a clock sample. Each clock
+stream is pinned separately. Original instruction replay excludes only
+the 18 unmodified clock words at `7EEA`: the other 208 were overwritten
+before player movement and must match. These checks cover the pinned
+routes, not arbitrary timer values that might alias a glyph address.
+
 ### Live head motion
 
 The [motion check](../../tools/level7_boss_motion.py) predicts the 38 actor

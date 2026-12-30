@@ -228,6 +228,12 @@ terrain before the player pass. The separate live damage stream includes
 394,182 debris and 34,283 collapse records. Neither stream replaces the
 ordered motion and allocation checks above.
 
+The [shared scratch check](natural_campaign_clear.md#shared-scratch)
+covers DS:2074 and DS:661E. Of 163 clock polls, 27 present a HUD digit
+address and 136 retain an elapsed time. Only 10 of those times survive
+to the player handoff. All post-update words and all three ink samples
+per tick are compared against DOS or the instruction replay.
+
 ## Limits
 
 Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots

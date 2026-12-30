@@ -15,7 +15,7 @@ from unicorn.unicorn_py3.unicorn import uclib
 from unicorn.x86_const import (UC_X86_INS_IN, UC_X86_INS_OUT, UC_X86_REG_CS, UC_X86_REG_DS,
                                UC_X86_REG_IP)
 
-from audit_boss_effects import ARCHIVE_SHA
+from audit_boss_effects import ARCHIVE_SHA, clock
 import audit_level5_storage
 import audit_level6_storage
 from campaign_actor_backing import PHASES, original_backing
@@ -36,8 +36,6 @@ class Recording(NamedTuple):
     words: int
     post: str
     delta: str
-    cursor: str
-    ink: str
     palette_indices: int
     carried: int
     sites: dict[int, int]
@@ -48,16 +46,12 @@ RECORDINGS = {
         level5.REPLAY, cs=0x07ad, ds=0x124f, tiles=0x44b40, words=0x465f0,
         post='ed79f7077042cc3ce9677599d61c17a5c689643770028d2f5276a0ea4be90682',
         delta='15bd7fda59058c8347dbabc2c16bc1e3db25819e913709b19ee6ddff09378e3b',
-        cursor='fb9ae5a2e647620cbd4e3d1682686f305d8285e2df79bf227d0ce3021200cbd6',
-        ink='023fa9978b31a44ced0f9990c16a841acd71b67ab8c2b178501e32eb7f256dae',
         palette_indices=5354, carried=8, sites={0x70ca: 318, 0x7446: 444},
     ),
     6: Recording(
         level6.REPLAY, cs=0x07ad, ds=0x124f, tiles=0x44b40, words=0x47850,
         post='dbad62ae76ef2d8e0357b7a18ac773f14ff3d711ed23a406c3886285f7cdb93e',
         delta='3132df0c8be8f1f8e7733c0b542b1c1b1ae09e85cd69ab265b30272a0a2503a1',
-        cursor='dc4e841622aad3a99511a3407fd0d398f3f4f33b20bde005147d73b771befa01',
-        ink='f4df24f3a81d30f992beb3382c28336eb2c3aba5af74b885379011adb94bd55d',
         palette_indices=7282, carried=10,
         sites={0x5b42: 1, 0x70ca: 422, 0x733e: 704, 0x7348: 704, 0x7376: 704, 0x7386: 1, 0x7446: 1219},
     ),
@@ -65,7 +59,6 @@ RECORDINGS = {
         boss.REPLAY, cs=0x02ad, ds=0x0d4f, tiles=0x3fb40, words=0x417c0,
         post='7340a96630ede64fb6cf2f684a0412b5be7911313c1cf56443f3fe7a428a9761',
         delta='27fc4570b6ab449dcb24e094be273b15fcdbb1accd233d7b243025193713f91c',
-        cursor=boss.CPU_CURSOR_SHA, ink=boss.CPU_INK_SHA,
         palette_indices=2312, carried=44, sites={0x3163: 8, 0x3a73: 3, 0x5e81: 2},
     ),
 }
@@ -189,6 +182,8 @@ def audit(capture, level=7):
 
     handoff, replayed, deltas = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     live, cursors, ink = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
+    shared, elapsed = hashlib.sha256(), hashlib.sha256()
+    previous = None
     palette, changes, sites = Counter(), Counter(), Counter()
     different = carried = 0
     for tick in range(w.first, w.last + 1):
@@ -199,7 +194,11 @@ def audit(capture, level=7):
         live.update(json.dumps(native_damage(mid), sort_keys=True, separators=(',', ':')).encode('ascii'))
         sites.update(writes)
         before, now = (int.from_bytes(ds[0x2074:0x2076], 'little') for ds in (initial, mid))
-        if (w.clock + tick - w.first) % 30 == 0 and before != 0x9db4 and not writes:
+        # Use the DOS clock itself, independently of the C++ HUD digit addresses.
+        timed = (previous is not None and (w.clock + tick - w.first) % 30 == 0 and
+                 before == (clock(initial) - clock(previous)) & 0xffff)
+        (elapsed if timed else shared).update(tag + initial[0x2074:0x2076])
+        if timed and not writes:
             require(now == before, f'{tick}: carried clock sample changed')
             carried += 1
         else:
@@ -207,6 +206,8 @@ def audit(capture, level=7):
         ink.update(struct.pack('<HB', tick, mid[0x661e]))
         # Later samples are comparison targets, never emulator inputs.
         observed, expected = boundary(tick, 'post_update')
+        shared.update(tag + initial[0x661e:0x661f] + observed[0x2074:0x2076] + observed[0x661e:0x661f])
+        previous = observed
         require(final == expected and original_backing(post) == original_backing(observed) and
                 post[0x1afe:0x1b02] == observed[0x1afe:0x1b02], f'{tick}: DOS endpoint differs')
         replayed.update(post + final)
@@ -222,7 +223,9 @@ def audit(capture, level=7):
     require(palette == {0x3c8: recording.palette_indices, 0x3c9: 3 * recording.palette_indices},
             'palette port counts differ')
     require(carried == recording.carried and sites == recording.sites, 'clock word writes differ')
-    require(cursors.hexdigest() == recording.cursor and ink.hexdigest() == recording.ink,
+    require(shared.hexdigest() == w.shared and elapsed.hexdigest() == w.dos_elapsed,
+            f'Level {level} observed scratch or clock differs')
+    require(cursors.hexdigest() == w.cursor and ink.hexdigest() == w.ink,
             f'Level {level} replay scratch differs')
     require(live.hexdigest() == w.damage, f'Level {level} replay damage differs')
     require(handoff.hexdigest() == w.actors, f'Level {level} instruction handoff differs')

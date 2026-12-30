@@ -77,40 +77,19 @@ struct Driver {
         return used;
     }
 };
-uint64_t irqCheck(ActorUpdateOperation active,Memory memory,bool partial) {
-    memory.store(0x70,0x0fbe);memory.store(0x72,0x1000);memory.store(0x46c,100);memory.store(0x46e,0);
-    memory.bytes[0x440]=2;memory.bytes[0x43f]=0xa5;memory.bytes[0x1aa20+0x79c4]=0;
-    const auto bus=memory.bus();const auto all=[](uint16_t n) { return n; };
-    if (partial) {
-        const auto before=active.registers();const auto writes=memory.writes.size();
-        require(before.cx>1,"Actor partial-copy IRQ lacks bytes");
-        active.advance(1,bus,[](uint16_t) { return uint16_t{1}; });
-        require(active.registers().ip==before.ip && active.registers().cx==before.cx-1 &&
-            memory.writes.size()==writes+1,"Actor partial-copy transfer differs");
-    }
-    const auto before=active.registers();const auto deliveries=active.snapshot().timerDeliveries;
-    const auto instructions=active.snapshot().timerInstructions;
-    active.deliverTimerInterrupt(bus);
-    bool nested=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { nested=true; }
-    require(nested && active.snapshot().timerDeliveries==deliveries+1,"Actor IRQ nesting/accounting differs");
-    unsigned steps=0;
-    while (active.interruptInProgress()) {
-        require(steps++<4096,"Actor IRQ did not return");active.advance(1,bus,all);
-        active=ActorUpdateOperation(active.snapshot());
-    }
-    const auto irqInstructions=active.snapshot().timerInstructions-instructions;
-    require(irqInstructions==36 && active.registers()==before && memory.word(0x40,0x6c)==101,
-        "Actor IRQ did not restore CPU/tick/accounting");
-    auto other=active;auto otherMemory=memory;const auto otherBus=otherMemory.bus();
-    while (!active.finished()) { require(steps++<3000000,"Actor IRQ continuation stalled");active.advance(1,bus,all); }
-    while (!other.finished()) {
-        require(steps++<6000000,"Actor IRQ alternate stalled");other.advance(17,otherBus,all);
-        other=ActorUpdateOperation(other.snapshot());
-    }
-    require(active.snapshot()==other.snapshot() && memory.bytes==otherMemory.bytes && memory.writes==otherMemory.writes,
-        "Actor IRQ continuation grant/snapshot differs");
-    bool ended=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { ended=true; }
-    require(ended,"Returned actor admitted IRQ");return irqInstructions;
+uint64_t irqCheck(ActorUpdateOperation active, Memory memory, bool partial) {
+    traceio::TimerReplay replay(active, memory, "Actor IRQ");
+    if (partial)
+        replay.partialCopy("Actor partial-copy IRQ lacks bytes", "Actor partial-copy transfer differs");
+
+    const auto before = active.registers();
+    const auto instructions = active.snapshot().timerInstructions;
+    replay.interrupt(active.snapshot().timerDeliveries + 1);
+    const auto elapsed = active.snapshot().timerInstructions - instructions;
+    require(elapsed == 36 && active.registers() == before && memory.word(0x40, 0x6c) == 101,
+            "Actor IRQ did not restore CPU/tick/accounting");
+    require(replay.finishAndRejectIrq(), "Returned actor admitted IRQ");
+    return elapsed;
 }
 void replay(const char* path,const char* root) {
     auto input = openChecked(path, kProjectionBytes);

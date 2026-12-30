@@ -70,31 +70,18 @@ void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned in
         throw std::runtime_error("Expiry register/control trace differs");
     }
 }
-uint64_t irqCheck(ActorExpiryOperation operation,Memory memory,bool partial) {
-    memory.store(0x70,0x0fbe);memory.store(0x72,0x1000);memory.store(0x46c,100);memory.store(0x46e,0);
-    memory.bytes[0x440]=2;memory.bytes[0x43f]=0xa5;memory.bytes[0x1aa20+0x79c4]=0;
-    const auto bus=memory.bus();const auto all=[](uint16_t n) { return n; };
-    if (partial) {
-        const auto before=operation.registers();require(before.cx>1,"Expiry partial copy lacks bytes");
-        const auto count=memory.writes.size();operation.advance(1,bus,[](uint16_t) { return uint16_t{1}; });
-        const auto after=operation.registers();require(after.ip==before.ip && after.cx==before.cx-1 && memory.writes.size()==count+1,
-            "Expiry partial copy did not transfer exactly one byte");
-    }
-    const auto before=operation.registers();operation.deliverTimerInterrupt(bus);bool nested=false;
-    try { operation.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { nested=true; }
-    require(nested && operation.snapshot().cpu.timerDeliveries==1,"Expiry IRQ nesting/accounting differs");
-    unsigned steps=0;
-    while (operation.interruptInProgress()) {
-        require(steps++<4096,"Expiry IRQ did not return");operation.advance(1,bus,all);operation=ActorExpiryOperation(operation.snapshot());
-    }
-    require(operation.registers()==before && memory.word(0x40,0x6c)==101,"Expiry IRQ did not restore CPU/clock");
-    auto other=operation;auto otherMemory=memory;const auto otherBus=otherMemory.bus();
-    while (!operation.finished()) { require(steps++<3000000,"Expiry IRQ continuation stalled");operation.advance(1,bus,all); }
-    while (!other.finished()) { require(steps++<6000000,"Expiry IRQ alternate stalled");other.advance(17,otherBus,all);other=ActorExpiryOperation(other.snapshot()); }
-    require(operation.snapshot()==other.snapshot() && memory.bytes==otherMemory.bytes && memory.writes==otherMemory.writes,
-        "Expiry IRQ continuation grant/snapshot differs");
-    bool ended=false;try { operation.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { ended=true; }
-    require(ended,"Finished expiry admitted IRQ");return operation.snapshot().cpu.timerInstructions;
+uint64_t irqCheck(ActorExpiryOperation operation, Memory memory, bool partial) {
+    traceio::TimerReplay replay(operation, memory, "Expiry IRQ");
+    if (partial)
+        replay.partialCopy("Expiry partial copy lacks bytes",
+                           "Expiry partial copy did not transfer exactly one byte");
+
+    const auto before = operation.registers();
+    replay.interrupt(1);
+    require(operation.registers() == before && memory.word(0x40, 0x6c) == 101,
+            "Expiry IRQ did not restore CPU/clock");
+    require(replay.finishAndRejectIrq(), "Finished expiry admitted IRQ");
+    return operation.snapshot().cpu.timerInstructions;
 }
 void replay(const char* path,const char* root,bool oneGrant) {
     auto input = files.open(path);

@@ -11,6 +11,7 @@ from campaign_actor_backing import original_backing
 from level1_fidelity import EvidenceError, require
 from level7_boss_links import BossLinks
 from level7_boss_motion import BossMotion
+from level7_campaign_timers import TimedActors
 from natural_campaign_clear import (CLEAR, DEFEAT, DOS_BACKING_SHA, DOS_CLOCK, DOS_DAMAGE_SHA,
                                     DOS_ELAPSED_SHA, DOS_HEAD_DEBITS_SHA, DOS_HIT_CELLS_SHA,
                                     DOS_RGB_SHA, DOS_SCRATCH_SHA, FIRST)
@@ -67,6 +68,7 @@ def audit(path):
     descriptors = list(sprite_indices(sprites.read_bytes()))
     links = BossLinks(descriptors)
     motion = BossMotion(descriptors)
+    timers = TimedActors(descriptors, defeat=DEFEAT)
     with zipfile.ZipFile(io.BytesIO(data)) as capture:
         for tick in range(FIRST, CLEAR + 1):
             frame = capture.read(f'rgb-{tick}.bin')
@@ -78,7 +80,6 @@ def audit(path):
                 require(len(ds) == 65536 and struct.unpack_from('<H', ds, 0x78c2)[0] == DOS_CLOCK + tick - FIRST,
                         f'{tick} {phase}: original frame counter differs')
                 require(ds[0x7bda:0x7eda] == links.table, f'{tick} {phase}: original sine table differs')
-                actors.update(original_backing(ds))
                 # Keep the native address ranges independent of the C++ encoder.
                 damage.update(ds[0x2076:0x2078] + ds[0x207e:0x2082])
                 damage.update(ds[0x209e:0x6569] + ds[0x6620:0x74c6] + ds[0x78d6:0x799d])
@@ -86,8 +87,10 @@ def audit(path):
                 last, collapse = struct.unpack_from('<HH', ds, 0x207e)
                 require(flames <= 198 and 199 <= last <= 1600 and collapse <= 250, 'invalid damage bound')
                 counts.update(boundaries=1, flames=flames, debris=last-199, collapse=collapse)
-            links.step(tick, DOS_CLOCK + tick - FIRST, original_backing(pre), original_backing(post),
-                       live=tick < DEFEAT)
+            before, after = original_backing(pre), original_backing(post)
+            actors.update(before)
+            actors.update(after)
+            links.step(tick, DOS_CLOCK + tick - FIRST, before, after, live=tick < DEFEAT)
             # Keep the clock sample separate only when it survived the HUD pass.
             cursor, = struct.unpack_from('<H', pre, 0x2074)
             pair = struct.pack('<HH', tick, cursor)
@@ -111,8 +114,9 @@ def audit(path):
                     hit_cells.update(struct.pack('<HH', tick, cells[-1]))
                     counts.update(head_hits=1, samples=len(cells), doubled=int(contact[2] > 1), debit=contact[3])
             seed, end = (struct.unpack_from('<I', ds, 0x1afe)[0] for ds in (pre, post))
-            motion.step(tick, original_backing(pre), original_backing(post), plane[:140 * 52],
-                        seed, end, debit, actor_pass=False)
+            tiles = plane[:140 * 52]
+            timers.step(tick, DOS_CLOCK + tick - FIRST, before, after, tiles, seed, end)
+            motion.step(tick, before, after, tiles, seed, end, debit, actor_pass=False)
     require(pixels.hexdigest() == DOS_RGB_SHA and actors.hexdigest() == DOS_BACKING_SHA,
             'original Level 7 RGB or actor backing differs')
     require(damage.hexdigest() == DOS_DAMAGE_SHA, 'original Level 7 damage banks differ')
@@ -121,7 +125,8 @@ def audit(path):
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'original head debit stream differs')
     require(shared.hexdigest() == DOS_SCRATCH_SHA and elapsed.hexdigest() == DOS_ELAPSED_SHA,
             'original shared scratch or clock differs')
-    return dict(counts, boss_links=links.finish(), boss_motion=motion.finish(), damage_sha256=damage.hexdigest())
+    return dict(counts, boss_links=links.finish(), boss_motion=motion.finish(), timed=timers.finish(),
+                damage_sha256=damage.hexdigest())
 
 
 if __name__ == '__main__':

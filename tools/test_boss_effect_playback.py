@@ -11,6 +11,7 @@ import level7_boss_links as boss_links
 import natural_explosion_playback as blast
 import level6_flyer_motion as flyers
 import level5_timed_motion as timed
+import level7_campaign_timers as level7
 import natural_campaign_clear as campaign
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
@@ -24,6 +25,142 @@ class BossEffectTests(unittest.TestCase):
         bank = (Path(__file__).resolve().parents[1] / 'PROVA.SPR').read_bytes()
         cls.indices = blast.sprite_indices(bank)
         cls.descriptors = list(cls.indices)
+
+
+    def test_timed_visual_permutation(self):
+        # The second actor expires. Visual 2 belongs to it, visual 4 to
+        # the already processed first actor, and visual 3 to its successor.
+        pre = bytearray(1612)
+        pre[-4:-2] = bytes((3, 5))
+        for i, (visual, timer) in enumerate(((4, 3), (2, 1), (3, 4))):
+            start = 76 + 38 * i
+            pre[start:start + 3] = bytes((10, visual, timer))
+            pre[start + 21] = 5
+            pre[1232 + 8 * i] = 10 + i
+        pre[152 + 7] = 1  # Third actor moves one pixel right.
+        after = pre.copy()
+        after[-4:-2] = bytes((2, 4))
+        after[77:79] = bytes((3, 2))
+        after[114:152] = pre[152:190]
+        after[115:117] = bytes((2, 3))
+        after[1232:1248] = pre[1240:1256]
+        after[1232] += 1
+
+        def check(mid, retired=1):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(22120, 18237, pre, after, bytes(140 * 52), 7, 7, handoff=(mid, 7))
+            self.assertEqual(timers.effects['expired'], retired)
+            self.assertEqual(timers.effects['moved'], 1)
+
+        check(after)
+        for offset in (77, 116, 1232, 1240, 152, 1248):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad)
+
+        # At 23678 the first two expire in order (visual 4, then 2).
+        # The third actor shifts twice but takes just one step. The two
+        # vacated physical records still contain the original third actor.
+        pre[78] = 1
+        after = pre.copy()
+        after[-4:-2] = bytes((1, 3))
+        after[76:152] = pre[152:190] * 2
+        after[77:79] = bytes((2, 3))
+        after[1232:1240] = pre[1240:1248]
+        after[1232] += 1
+        check(after, retired=2)
+        for offset in (78, 115, 116, 153, 154, 1232, 1240, 1248):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad, retired=2)
+
+    def test_level7_wall_throw_and_reused_slot(self):
+        # Tick 23529: left input precedes the throw. Player reflection follows it.
+        pre = bytearray(1612)
+        pre[-3] = 2
+        pre[76:79] = bytes((11, 2, 0))
+        pre[79], pre[90], pre[105] = 5, 6, 7
+        struct.pack_into('<hh', pre, 1216, 849, 237)
+        struct.pack_into('<hh', pre, 6, 954, -1104)
+        tiles = bytearray(140 * 52)
+        tiles[29 * 140 + 106 + 2] = 9
+        after = pre.copy()
+        after[-4:-2] = bytes((1, 3))
+        struct.pack_into('<hh', after, 6, -445, -1040)
+        after[76:79] = bytes((13, 2, 20))
+        after[1232:1240] = pre[1216:1220] + self.descriptors[57]
+        after[96:98] = bytes((16 - after[1237], 2))
+        after[104] = 1
+        struct.pack_into('<hh', after, 82, 1335, -1540)
+
+        def check(mid, final):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(23529, 19646, pre, final, tiles, 2093610859, 2093610859,
+                        handoff=(mid, 2093610859))
+            self.assertEqual(timers.allocations, {(13, 20): 1})
+
+        check(pre, after)
+        for offset in (76, 82, 1232, 1239):
+            bad = pre.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad, after)
+        for offset in (6, 79, 82, 90, 105, 1232, 1239):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'allocation'):
+                check(pre, bad)
+
+    def test_level7_four_fragments_move_on_birth(self):
+        pre = bytearray(1612)
+        pre[-4:-2] = bytes((1, 3))
+        pre[76:79] = bytes((15, 2, 1))
+        pre[97] = 2
+        struct.pack_into('<h', pre, 84, -64)
+        pre[1232:1240] = struct.pack('<hh', 100, 100) + self.descriptors[59]
+        final = pre.copy()
+        final[-4:-2] = bytes((5, 7))
+        final[76:79] = bytes((0, 2, 18))
+        final[84:86] = bytes(2)
+        final[97:105] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
+        final[1236:1240] = self.descriptors[68]
+        # Eight draws from seed 0x1234. All four fragments run immediately,
+        # including the signed carry, countdown and offset-only sprite change.
+        fragments = ((-193, -110, 63, 146, 99, 99), (277, 275, 21, 19, 101, 101),
+                     (-91, -118, 165, 138, 99, 99), (-226, -189, 30, 67, 99, 99))
+        for i, (vx, vy, fx, fy, x, y) in enumerate(fragments, 1):
+            start, image = 76 + 38 * i, 1232 + 8 * i
+            final[start:start + 3] = bytes((11, i + 2, 14))
+            struct.pack_into('<hhHH', final, start + 6, vx, vy, fx, fy)
+            final[start + 21:start + 29] = bytes((5, 70, 69, 79, 0, 2, 2, 1))
+            final[image:image + 8] = struct.pack('<hh', x, y) + self.descriptors[12][:2] + self.descriptors[69][2:]
+
+        def check(seed):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(22120, 18237, pre, final, bytes(140 * 52), 0x1234, 0xd35fb12c,
+                        handoff=(final, seed))
+            self.assertEqual(timers.events['particles'], 4)
+            self.assertEqual(timers.effects['advances'], 4)
+
+        check(0xd35fb12c)
+        with self.assertRaisesRegex(EvidenceError, 'RNG'):
+            check(0xdd06f316)  # Only three velocity pairs.
+
+    def test_level7_score_popup_on_landing(self):
+        pre = bytearray(1612)
+        struct.pack_into('<hh', pre, 1216, 919, 234)
+        struct.pack_into('<h', pre, 8, 897)
+        tiles = bytearray(140 * 52)
+        cell = 29 * 140 + 115
+        tiles[cell + 141] = 0x71
+        tiles[cell + 280] = 1
+        draws = level7.RandomWords(2418572096, 2320984129)
+        picture, speed = level7.pickup(pre, tiles, draws, self.descriptors)
+        self.assertEqual(picture, struct.pack('<hh', 929, 242) + self.descriptors[89])
+        self.assertEqual(speed, -55)
+        self.assertEqual(draws.seed, 2320984129)
 
     def test_exact_fuse_and_placement(self):
         ds = bytearray(65536)

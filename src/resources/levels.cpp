@@ -15,36 +15,13 @@ namespace lezac::resources {
 using lezac::core::countPhysicalDamageProgressCells;
 
 DecodedLevelPlane decodeLevelRle3WithTail(const std::vector<uint8_t>& encoded, size_t targetSize) {
-    std::vector<uint8_t> out(targetSize + 32, 0);
-    size_t in = 0;
-    size_t pos = 0;
-    size_t writtenEnd = 0;
+    auto out = expandRle3(encoded, targetSize);
+    // 082D:0000 writes each run inclusively. The next run overwrites that
+    // extra byte, so only the last endpoint survives.
+    if (!out.empty()) out.push_back(out.back());
 
-    auto run = [&](uint8_t value, size_t len) {
-        const size_t end = std::min(pos + len, out.size() - 1);
-        for (size_t i = pos; i <= end; ++i) {
-            out[i] = value;
-        }
-        writtenEnd = std::max(writtenEnd, end + 1);
-        pos += len;
-    };
-
-    while (pos < targetSize && in + 2 < encoded.size()) {
-        uint8_t cmd = encoded[in++];
-        uint8_t a = encoded[in++];
-        uint8_t b = encoded[in++];
-        run(a, static_cast<size_t>((cmd >> 4) + 1));
-        if (pos >= targetSize) {
-            break;
-        }
-        run(b, static_cast<size_t>((cmd & 0x0f) + 1));
-    }
-
-    // 082D:0000 writes each run inclusively, including up to 16 tail bytes.
     std::vector<uint8_t> tail;
-    if (writtenEnd > targetSize) {
-        tail.assign(out.begin() + targetSize, out.begin() + writtenEnd);
-    }
+    if (out.size() > targetSize) tail.assign(out.begin() + targetSize, out.end());
     out.resize(targetSize);
     return {std::move(out), std::move(tail)};
 }

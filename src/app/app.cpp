@@ -10242,28 +10242,35 @@ public:
         std::ofstream trace(joinPath(outDir, "live.txt"));
         if (!trace) throw std::runtime_error("key-ownership live trace unavailable");
         uint32_t started = 0, previousTick = UINT32_MAX;
-        runInteractive([&] {
-            if (gameplayView().logicTick_ != previousTick) {
-                previousTick = gameplayView().logicTick_;
-                const auto frame = inspectRenderedFrame("key-ownership-live");
-                const std::string file = "tick_" + std::to_string(gameplayView().logicTick_) + ".ppm";
-                writeArgbPpm(joinPath(outDir, file), fb_, kScreenW, kScreenH);
-                const auto* keys = SDL_GetKeyboardState(nullptr);
-                trace << "sample tick=" << gameplayView().logicTick_ << " keys=";
-                for (auto scan : {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_M, SDL_SCANCODE_C,
-                                  SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN}) trace << int(keys[scan]);
-                trace << " p1x=" << gameplayView().player_.x << " p1y=" << gameplayView().player_.y << " p1vx=" << gameplayView().player_.vx8
-                      << " p2x=" << gameplayView().player2_.x << " p2y=" << gameplayView().player2_.y << " p2vx=" << gameplayView().player2_.vx8
-                      << " dead1=" << gameplayView().playerDead_ << " dead2=" << gameplayView().player2Dead_
-                      << " hash=" << std::hex << frame.hash << std::dec << " file=" << file << '\n' << std::flush;
-            }
-            return lezac::app::SdlRuntime::ticks() - started > 30000;
-        }, [&] {
-            playerCount_ = 2; resetLevel(0); ui_.setMenu(false); ui_.setPaused(false);
-            levelFlow_.setInteractiveEnabled(false); levelFlow_.restoreIntro({});
-            started = lezac::app::SdlRuntime::ticks();
-            std::cout << "key_ownership_live=ready audio=" << (SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none") << '\n' << std::flush;
-        });
+        // A single event poll can present several catch-up ticks.
+        debugInteractiveTickObserver_ = [&] {
+            const auto view = gameplayView();
+            if (view.logicTick_ == previousTick) return;
+            previousTick = view.logicTick_;
+            const auto frame = inspectRenderedFrame("key-ownership-live");
+            const std::string file = "tick_" + std::to_string(view.logicTick_) + ".ppm";
+            writeArgbPpm(joinPath(outDir, file), fb_, kScreenW, kScreenH);
+            const auto* keys = SDL_GetKeyboardState(nullptr);
+            trace << "sample tick=" << view.logicTick_ << " keys=";
+            for (auto scan : {SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_M, SDL_SCANCODE_C,
+                              SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN}) trace << int(keys[scan]);
+            trace << " p1x=" << view.player_.x << " p1y=" << view.player_.y << " p1vx=" << view.player_.vx8
+                  << " p2x=" << view.player2_.x << " p2y=" << view.player2_.y << " p2vx=" << view.player2_.vx8
+                  << " dead1=" << view.playerDead_ << " dead2=" << view.player2Dead_
+                  << " hash=" << std::hex << frame.hash << std::dec << " file=" << file << '\n' << std::flush;
+        };
+        try {
+            runInteractive([&] { return lezac::app::SdlRuntime::ticks() - started > 30000; }, [&] {
+                playerCount_ = 2; resetLevel(0); ui_.setMenu(false); ui_.setPaused(false);
+                levelFlow_.setInteractiveEnabled(false); levelFlow_.restoreIntro({});
+                started = lezac::app::SdlRuntime::ticks();
+                std::cout << "key_ownership_live=ready audio=" << (SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "none") << '\n' << std::flush;
+            });
+        } catch (...) {
+            debugInteractiveTickObserver_ = {};
+            throw;
+        }
+        debugInteractiveTickObserver_ = {};
         std::cout << "key_ownership_live=stopped ticks=" << logicTick_ << '\n';
     }
 

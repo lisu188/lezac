@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parent.parent
 KEYS = ("z", "x", "m", "c", "Left", "Right", "Up", "Down")
 
 
+def samples(text):
+    # The writer flushes each sample; the next line may still be in flight.
+    text = text[:text.rfind("\n") + 1]
+    rows = [dict(item.split("=", 1) for item in line.split()[1:])
+            for line in text.splitlines() if line.startswith("sample ") and " file=" in line]
+    for expected, row in enumerate(rows, 1):
+        if int(row["tick"]) != expected:
+            raise RuntimeError(f"expected gameplay tick {expected}, got {row['tick']}")
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
@@ -20,7 +31,8 @@ def main():
     args = parser.parse_args()
     if not os.environ.get("DISPLAY"):
         parser.error("run under xvfb-run -a")
-    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy", SDL_VIDEODRIVER="x11", SDL_VIDEO_DRIVER="x11",
+               SDL_RENDER_DRIVER="software")
     if args.out:
         args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="lezac-key-live-") as directory:
@@ -45,28 +57,30 @@ def main():
                 window = subprocess.check_output(["xdotool", "search", "--pid", str(child.pid), "--name", "Larax"], text=True).split()[-1]
                 subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True, env=env)
 
-                def samples():
-                    text = (path / "live.txt").read_text()
-                    text = text[:text.rfind("\n") + 1]
-                    return [dict(item.split("=", 1) for item in line.split()[1:])
-                            for line in text.splitlines() if line.startswith("sample ") and " file=" in line]
+                def observed():
+                    return samples((path / "live.txt").read_text())
 
                 def hold(held, ticks=8):
                     subprocess.run(["xdotool", "keyup", *KEYS], check=True, env=env)
-                    start = int(wait_for(samples)[-1]["tick"])
+                    start = int(wait_for(observed)[-1]["tick"])
                     if held:
                         subprocess.run(["xdotool", "keydown", *held], check=True, env=env)
                     mask = "".join(str(int(key in held)) for key in KEYS)
 
                     def ready():
-                        rows = [row for row in samples() if int(row["tick"]) > start]
+                        rows = [row for row in observed() if int(row["tick"]) > start]
                         matching = []
                         for row in rows:
                             if row["keys"] != mask:
                                 matching.clear()
                             else:
                                 matching.append(row)
-                        return matching if len(matching) >= ticks else None
+                        if len(matching) < ticks:
+                            return None
+                        # Key release starts friction, not an instantaneous stop.
+                        if not held and any(int(matching[-1][k]) for k in ("p1vx", "p2vx")):
+                            return None
+                        return matching
 
                     rows = wait_for(ready)
                     if any(row["dead1"] != "0" or row["dead2"] != "0" for row in rows):
@@ -113,11 +127,14 @@ def main():
                         child.kill()
                         child.wait(timeout=5)
                 if args.out:
+                    destination = args.out / path.name
+                    destination.mkdir()
+                    print(f"key_ownership_capture={destination}", flush=True)
                     for name, file in captures:
-                        shutil.copyfile(path / file, args.out / f"{name}.ppm")
+                        shutil.copyfile(path / file, destination / f"{name}.ppm")
                     for file in ("live.txt", "process.log"):
                         if (path / file).exists():
-                            shutil.copyfile(path / file, args.out / file)
+                            shutil.copyfile(path / file, destination / file)
             print("key_ownership_live=ok cases=7 physical_keys=1 production_update=1 moving_players=2 inspected_frames=7 audio=dummy")
 
 

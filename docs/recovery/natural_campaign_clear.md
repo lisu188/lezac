@@ -291,6 +291,35 @@ env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
 The regular `natural_campaign_clear_cpp` CTest only needs the reference
 digests. Neither private recordings nor an interpreter are needed to run it.
 
+### Reusing the replay on Levels 5 and 6
+
+The [Level 5](natural_level5_storage.md#before-player-movement) and
+[Level 6](natural_level6_storage.md#before-player-movement) comparisons
+use the same split and byte order. The DOS captures have `CS=07AD` and
+`DS=124F`, instead of `CS=02AD` and `DS=0D4F`. Check the captured PSP, clock,
+dimensions, and both pairs of map pointers before executing the relocated
+code. Read the later DOS boundary only after the replay reaches `8283`.
+
+| Level | Updates | Entire post-update DS equal | DS different | Terrain changed by 7EEA |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 3,500 | 3,064 | 436 | 0 |
+| 6 | 4,889 | 4,309 | 580 | 10 |
+
+All post-update actor bytes, seeds and planes match. The differences are
+confined to the same seven addresses as on Level 7 and are included in
+the pinned XOR streams. These two C++ traces expose no boss scratch pair.
+The replay checks cursor and ink internally; it does not claim C++ equality
+for those fields or the inactive damage slots at the split.
+
+Use the original capture **directories** with the optional interpreter:
+
+```sh
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py --level 5 "$LEVEL5_CAPTURE"
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py --level 6 "$LEVEL6_CAPTURE"
+```
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import campaign_actor_backing as backing
+from campaign_actor_pass import ActorHandoff, ReplayWindow
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, validate_state
 from level6_campaign_flight import Motion
@@ -41,6 +42,13 @@ DOS = {
 COUNTS = dict(boundaries=9778, placements=22, bombs=3184, markers=56, transients=12066,
               flames=8168, debris=788516, collapse=68566)
 INACTIVE = 9009
+
+# Original instruction replay, distinct from the two observed DOS phases.
+REPLAY = ReplayWindow(
+    6, FIRST, LAST, FIRST - 3153, 180, 64,
+    actors='db1dda2ec9308c4c15fe21e1958f556d3c9618aae9da20d13f8e4d5e62d97008',
+    damage='456917e12dbfc54daf97369e9341d0433b568cfc581658e8a500f00bea41fe2f',
+)
 
 
 def run(exe, case):
@@ -78,17 +86,11 @@ def joined_rows(case):
     require(not overlap and next_tick == LAST, 'incomplete Level 6 joins')
 
 
-def map_planes(state):
-    tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
-    require(state['dimensions'] == [180, 64] and len(tiles) == 11520 and len(words) == 23040,
-            'Level 6 terrain dimensions differ')
-    return tiles + words
-
-
 def compare(case):
     sprites = (entry.ROOT / 'BOMOMIMK.SPR').read_bytes()
     effects = CampaignEffects(sprites, FIRST, FIRST - 3153)
     motion = Motion(sprites)
+    actor_pass = ActorHandoff(REPLAY)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     inactive = 0
     handoff = None
@@ -97,7 +99,9 @@ def compare(case):
         if phase == 'after_nonplayers':
             require(handoff is None and tick == motion.tick and motion.before is not None,
                     f'{tick}: unexpected Level 6 actor-pass map')
-            handoff = Handoff(raw, map_planes(state), state['random_seed'])
+            validate_state(state)
+            planes = actor_pass.observe(tick, raw, state)
+            handoff = Handoff(raw, planes, state['random_seed'])
             continue
         if phase not in backing.PHASES:
             continue
@@ -111,12 +115,13 @@ def compare(case):
         hashes['actors'].update(raw)
         hashes['typed'].update(bytes.fromhex(backing.cpp_typed_digest(state, orders)))
         hashes['player'].update(player_bytes(state, row['hud_completion']))
-        planes = map_planes(state)
+        planes = REPLAY.planes(state)
         hashes['planes'].update(planes)
         require((handoff is not None) == (phase == 'post_update'), f'{tick}: missing Level 6 actor-pass map')
         motion.observe(tick, phase, raw, planes, state['random_seed'], state['spawners'], handoff=handoff)
         handoff = None
         motion.check_typed(state, tick, phase, raw, orders)
+    actor_pass.finish()
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 6 {name} differs from DOS')
     require(inactive == INACTIVE, 'Level 6 debris slot lifetime differs')

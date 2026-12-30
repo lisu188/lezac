@@ -1,4 +1,4 @@
-"""Reproduce the Level 7 handoff from the private DOS capture with pinned Linux Unicorn."""
+"""Reproduce the Level 5-7 actor handoff from private DOS recordings with pinned Linux Unicorn."""
 import argparse
 from collections import Counter
 import hashlib
@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import struct
+from typing import NamedTuple
 import zipfile
 
 import unicorn
@@ -15,32 +16,72 @@ from unicorn.x86_const import (UC_X86_INS_IN, UC_X86_INS_OUT, UC_X86_REG_CS, UC_
                                UC_X86_REG_IP)
 
 from audit_boss_effects import ARCHIVE_SHA
-from campaign_actor_backing import original_backing
+import audit_level5_storage
+import audit_level6_storage
+from campaign_actor_backing import PHASES, original_backing
+from campaign_actor_pass import ReplayWindow
 from frame_camera_oracle import EXE_SHA, LIB_SHA, REGS, sha
 from level1_fidelity import EvidenceError, require
-from natural_campaign_clear import (CLEAR, CPU_CURSOR_SHA, CPU_HANDOFF_SHA, CPU_INK_SHA,
-                                    CPU_LIVE_SHA, DOS_CLOCK, FIRST)
+import natural_campaign_clear as boss
 from natural_level2 import native_damage
+import natural_level5_storage as level5
+import natural_level6_storage as level6
 
-# Original PSP + 16 paragraphs. Keep the stack and all registers other
-# than CS and DS synthetic: the capture did not retain the register file.
-CS, DS = 0x02ad, 0x0d4f
-TILES, WORDS = 0x3fb40, 0x417c0
-POST_SHA = '7340a96630ede64fb6cf2f684a0412b5be7911313c1cf56443f3fe7a428a9761'
-DELTA_SHA = '27fc4570b6ab449dcb24e094be273b15fcdbb1accd233d7b243025193713f91c'
+
+class Recording(NamedTuple):
+    window: ReplayWindow
+    cs: int
+    ds: int
+    tiles: int
+    words: int
+    post: str
+    delta: str
+    cursor: str
+    ink: str
+    palette_indices: int
+    carried: int
+    sites: dict[int, int]
+
+
+RECORDINGS = {
+    5: Recording(
+        level5.REPLAY, cs=0x07ad, ds=0x124f, tiles=0x44b40, words=0x465f0,
+        post='ed79f7077042cc3ce9677599d61c17a5c689643770028d2f5276a0ea4be90682',
+        delta='15bd7fda59058c8347dbabc2c16bc1e3db25819e913709b19ee6ddff09378e3b',
+        cursor='fb9ae5a2e647620cbd4e3d1682686f305d8285e2df79bf227d0ce3021200cbd6',
+        ink='023fa9978b31a44ced0f9990c16a841acd71b67ab8c2b178501e32eb7f256dae',
+        palette_indices=5354, carried=8, sites={0x70ca: 318, 0x7446: 444},
+    ),
+    6: Recording(
+        level6.REPLAY, cs=0x07ad, ds=0x124f, tiles=0x44b40, words=0x47850,
+        post='dbad62ae76ef2d8e0357b7a18ac773f14ff3d711ed23a406c3886285f7cdb93e',
+        delta='3132df0c8be8f1f8e7733c0b542b1c1b1ae09e85cd69ab265b30272a0a2503a1',
+        cursor='dc4e841622aad3a99511a3407fd0d398f3f4f33b20bde005147d73b771befa01',
+        ink='f4df24f3a81d30f992beb3382c28336eb2c3aba5af74b885379011adb94bd55d',
+        palette_indices=7282, carried=10,
+        sites={0x5b42: 1, 0x70ca: 422, 0x733e: 704, 0x7348: 704, 0x7376: 704, 0x7386: 1, 0x7446: 1219},
+    ),
+    7: Recording(
+        boss.REPLAY, cs=0x02ad, ds=0x0d4f, tiles=0x3fb40, words=0x417c0,
+        post='7340a96630ede64fb6cf2f684a0412b5be7911313c1cf56443f3fe7a428a9761',
+        delta='27fc4570b6ab449dcb24e094be273b15fcdbb1accd233d7b243025193713f91c',
+        cursor=boss.CPU_CURSOR_SHA, ink=boss.CPU_INK_SHA,
+        palette_indices=2312, carried=44, sites={0x3163: 8, 0x3a73: 3, 0x5e81: 2},
+    ),
+}
 
 
 def verify_library():
     require(unicorn.__version__ == '2.1.4' and
             not any(k in os.environ for k in ('LD_PRELOAD', 'LIBUNICORN_PATH')),
-            'unexpected Level 7 replay interpreter')
+            'unexpected actor replay interpreter')
     path = Path(uclib._name).resolve(strict=True)
     require(sha(path.read_bytes()) == LIB_SHA and
             any(line.endswith(str(path)) for line in Path('/proc/self/maps').read_text().splitlines()),
-            'actual Level 7 replay library differs')
+            'actual actor replay library differs')
 
 
-def code_image():
+def code_image(recording):
     exe = (Path(__file__).resolve().parents[1] / 'LEZAC.EXE').read_bytes()
     require(len(exe) == 52384 and sha(exe) == EXE_SHA, 'unexpected LEZAC.EXE')
     header = struct.unpack_from('<14H', exe)
@@ -50,28 +91,34 @@ def code_image():
     for offset, segment in struct.iter_unpack('<HH', exe[start:start + 4 * count]):
         pos = segment * 16 + offset
         value, = struct.unpack_from('<H', image, pos)
-        struct.pack_into('<H', image, pos, (value + CS) & 0xffff)
-    return bytes(image[:(DS - CS) * 16])
+        struct.pack_into('<H', image, pos, (value + recording.cs) & 0xffff)
+    return bytes(image[:(recording.ds - recording.cs) * 16])
 
 
-def replay(tick, code, initial, planes, palette):
-    require(len(initial) == 65536 and len(planes) == 21840, f'{tick}: truncated DOS sample')
+# Original PSP + 16 paragraphs. Keep the stack and all registers other
+# than CS and DS synthetic: the capture did not retain the register file.
+def replay(recording, tick, code, initial, planes, palette):
+    w = recording.window
+    cells = w.width * w.height
+    require(len(initial) == 65536 and len(planes) == 3 * cells, f'{tick}: truncated DOS sample')
 
     def word(addr):
         return struct.unpack_from('<H', initial, addr)[0]
 
-    require(word(0x1af8) + 16 == CS and initial[0x79b7] == 7 and
-            word(0x78c2) == DOS_CLOCK + tick - FIRST and word(0xc204) == 140 and
+    require(word(0x1af8) + 16 == recording.cs and initial[0x79b7] == w.level and
+            word(0x78c2) == w.clock + tick - w.first and word(0xc204) == w.width and
+            word(0x2096) == (w.height - 21) * 8 and
             word(0xc1e0) == word(0x6612) == 0 and
-            word(0xc1fe) * 16 == word(0xc1e2) * 16 == TILES and
-            word(0x206e) * 16 == word(0x6614) * 16 == WORDS, f'{tick}: DOS frame layout differs')
+            word(0xc1fe) * 16 == word(0xc1e2) * 16 == recording.tiles and
+            word(0x206e) * 16 == word(0x6614) * 16 == recording.words, f'{tick}: DOS frame layout differs')
     cpu = unicorn.Uc(unicorn.UC_ARCH_X86, unicorn.UC_MODE_16)
     cpu.mem_map(0, 1 << 20)
-    cpu.mem_write(CS * 16, code)
-    cpu.mem_write(DS * 16, initial)
-    cpu.mem_write(TILES, planes[:7280])
-    cpu.mem_write(WORDS, planes[7280:])
-    registers = (0, 0, 0, 0, 0, 0, 0xe040, CS, DS, DS, 0x7000, 0xe000, 0x7a57, 0x202)
+    cpu.mem_write(recording.cs * 16, code)
+    cpu.mem_write(recording.ds * 16, initial)
+    cpu.mem_write(recording.tiles, planes[:cells])
+    cpu.mem_write(recording.words, planes[cells:])
+    registers = (0, 0, 0, 0, 0, 0, 0xe040, recording.cs, recording.ds, recording.ds,
+                 0x7000, 0xe000, 0x7a57, 0x202)
     for register, value in zip(REGS, registers, strict=True):
         cpu.reg_write(register, value)
 
@@ -93,68 +140,93 @@ def replay(tick, code, initial, planes, palette):
 
     watch = None
     if word(0x78c2) % 30 == 0:
-        watch = cpu.hook_add(unicorn.UC_HOOK_MEM_WRITE, record, None, DS * 16 + 0x2074, DS * 16 + 0x2075)
+        watch = cpu.hook_add(unicorn.UC_HOOK_MEM_WRITE, record, None,
+                             recording.ds * 16 + 0x2074, recording.ds * 16 + 0x2075)
 
     # Split the original instruction stream without injecting data at the split.
     samples = []
     for first, last in ((0x7a57, 0x7eea), (0x7eea, 0x8283)):
-        cpu.emu_start(CS * 16 + first, CS * 16 + last, count=2_000_000)
-        require(cpu.reg_read(UC_X86_REG_CS) == CS and cpu.reg_read(UC_X86_REG_DS) == DS and
+        cpu.emu_start(recording.cs * 16 + first, recording.cs * 16 + last, count=2_000_000)
+        require(cpu.reg_read(UC_X86_REG_CS) == recording.cs and
+                cpu.reg_read(UC_X86_REG_DS) == recording.ds and
                 cpu.reg_read(UC_X86_REG_IP) == last, f'{tick}: replay missed {last:04x}')
-        samples.append((bytes(cpu.mem_read(DS * 16, 65536)),
-                        bytes(cpu.mem_read(TILES, 7280) + cpu.mem_read(WORDS, 14560))))
+        samples.append((bytes(cpu.mem_read(recording.ds * 16, 65536)),
+                        bytes(cpu.mem_read(recording.tiles, cells) +
+                              cpu.mem_read(recording.words, 2 * cells))))
         if last == 0x7eea and watch is not None:
             cpu.hook_del(watch)
-    require(cpu.mem_read(CS * 16, len(code)) == code, f'{tick}: program changed')
+    require(cpu.mem_read(recording.cs * 16, len(code)) == code, f'{tick}: program changed')
     return samples, writes
 
 
-def audit(capture):
+def phases(capture, window):
+    if window.level == 5:
+        yield from audit_level5_storage.records(capture, audit_level5_storage.capture(capture))
+    elif window.level == 6:
+        yield from audit_level6_storage.phases(capture, audit_level6_storage.capture(capture))
+    else:
+        data = capture.read_bytes()
+        require(sha(data) == ARCHIVE_SHA, 'unexpected Level 7 observation')
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for tick in range(window.first, window.last + 1):
+                for phase in PHASES:
+                    ds = archive.read(f'ds-7-{tick}-{phase}.bin')
+                    planes = archive.read(f'planes-{tick}-{phase}.bin')
+                    yield tick, phase, ds, planes, None
+
+
+def audit(capture, level=7):
     verify_library()
-    code = code_image()
-    data = capture.read_bytes()
-    require(sha(data) == ARCHIVE_SHA, 'unexpected Level 7 observation')
+    recording = RECORDINGS[level]
+    w = recording.window
+    code = code_image(recording)
+    source = phases(capture, w)
+
+    def boundary(tick, phase):
+        record = next(source, None)
+        require(record is not None and record[:2] == (tick, phase), f'{tick}: expected DOS {phase}')
+        return record[2:4]
+
     handoff, replayed, deltas = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     live, cursors, ink = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     palette, changes, sites = Counter(), Counter(), Counter()
     different = carried = 0
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        for tick in range(FIRST, CLEAR + 1):
-            initial = archive.read(f'ds-7-{tick}-present.bin')
-            planes = archive.read(f'planes-{tick}-present.bin')
-            ((mid, terrain), (post, final)), writes = replay(tick, code, initial, planes, palette)
-            tag = struct.pack('<H', tick)
-            handoff.update(tag + original_backing(mid) + mid[0x1afe:0x1b02] + terrain)
-            live.update(json.dumps(native_damage(mid), sort_keys=True, separators=(',', ':')).encode('ascii'))
-            sites.update(writes)
-            before, now = (int.from_bytes(ds[0x2074:0x2076], 'little') for ds in (initial, mid))
-            if (DOS_CLOCK + tick - FIRST) % 30 == 0 and before != 0x9db4 and not writes:
-                require(now == before, f'{tick}: carried clock sample changed')
-                carried += 1
-            else:
-                cursors.update(struct.pack('<HH', tick, now))
-            ink.update(struct.pack('<HB', tick, mid[0x661e]))
-            # Later samples are comparison targets, never emulator inputs.
-            observed = archive.read(f'ds-7-{tick}-post_update.bin')
-            require(final == archive.read(f'planes-{tick}-post_update.bin') and
-                    original_backing(post) == original_backing(observed) and
-                    post[0x1afe:0x1b02] == observed[0x1afe:0x1b02], f'{tick}: DOS endpoint differs')
-            replayed.update(post + final)
-            delta = bytes(x ^ y for x, y in zip(post, observed, strict=True))
-            deltas.update(tag + delta)
-            if post != observed:
-                different += 1
-                changes.update(i for i, v in enumerate(delta) if v)
+    for tick in range(w.first, w.last + 1):
+        initial, planes = boundary(tick, 'present')
+        ((mid, terrain), (post, final)), writes = replay(recording, tick, code, initial, planes, palette)
+        tag = struct.pack('<H', tick)
+        handoff.update(tag + original_backing(mid) + mid[0x1afe:0x1b02] + terrain)
+        live.update(json.dumps(native_damage(mid), sort_keys=True, separators=(',', ':')).encode('ascii'))
+        sites.update(writes)
+        before, now = (int.from_bytes(ds[0x2074:0x2076], 'little') for ds in (initial, mid))
+        if (w.clock + tick - w.first) % 30 == 0 and before != 0x9db4 and not writes:
+            require(now == before, f'{tick}: carried clock sample changed')
+            carried += 1
+        else:
+            cursors.update(struct.pack('<HH', tick, now))
+        ink.update(struct.pack('<HB', tick, mid[0x661e]))
+        # Later samples are comparison targets, never emulator inputs.
+        observed, expected = boundary(tick, 'post_update')
+        require(final == expected and original_backing(post) == original_backing(observed) and
+                post[0x1afe:0x1b02] == observed[0x1afe:0x1b02], f'{tick}: DOS endpoint differs')
+        replayed.update(post + final)
+        delta = bytes(x ^ y for x, y in zip(post, observed, strict=True))
+        deltas.update(tag + delta)
+        if post != observed:
+            different += 1
+            changes.update(i for i, v in enumerate(delta) if v)
+    require(next(source, None) is None, 'unexpected extra DOS frames')
     verify_library()
-    require(replayed.hexdigest() == POST_SHA and deltas.hexdigest() == DELTA_SHA,
+    require(replayed.hexdigest() == recording.post and deltas.hexdigest() == recording.delta,
             'full post-update stream or exact DOS differences changed')
-    require(palette == {0x3c8: 2312, 0x3c9: 6936}, 'palette port counts differ')
-    require(carried == 44 and sites == {0x3163: 8, 0x3a73: 3, 0x5e81: 2}, 'clock word writes differ')
-    require(cursors.hexdigest() == CPU_CURSOR_SHA and ink.hexdigest() == CPU_INK_SHA,
-            'Level 7 replay scratch differs')
-    require(live.hexdigest() == CPU_LIVE_SHA, 'Level 7 replay damage differs')
-    require(handoff.hexdigest() == CPU_HANDOFF_SHA, 'Level 7 instruction handoff differs')
-    return dict(frames=CLEAR - FIRST + 1, handoff=handoff.hexdigest(), carried_clock_samples=carried,
+    require(palette == {0x3c8: recording.palette_indices, 0x3c9: 3 * recording.palette_indices},
+            'palette port counts differ')
+    require(carried == recording.carried and sites == recording.sites, 'clock word writes differ')
+    require(cursors.hexdigest() == recording.cursor and ink.hexdigest() == recording.ink,
+            f'Level {level} replay scratch differs')
+    require(live.hexdigest() == w.damage, f'Level {level} replay damage differs')
+    require(handoff.hexdigest() == w.actors, f'Level {level} instruction handoff differs')
+    return dict(frames=w.last - w.first + 1, handoff=handoff.hexdigest(), carried_clock_samples=carried,
                 different_frames=different,
                 offsets={hex(i): n for i, n in sorted(changes.items())}, whole_game_claim=False)
 
@@ -162,4 +234,6 @@ def audit(capture):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('capture', type=Path)
-    print(audit(parser.parse_args().capture))
+    parser.add_argument('--level', type=int, choices=sorted(RECORDINGS), default=7)
+    args = parser.parse_args()
+    print(audit(args.capture, args.level))

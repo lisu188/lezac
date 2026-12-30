@@ -1,8 +1,10 @@
 #include "app/governed_loop.hpp"
 
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -57,6 +59,40 @@ void checkCatchUp(GovernedLoop& loop, uint32_t elapsed, long expectedTicks, long
     require(loop.stats().droppedTicks == dropped
                 && loop.stats().maxTickGapMs == static_cast<long>(elapsed),
             "catch-up statistics changed");
+}
+
+void checkIntervals(std::span<const uint32_t> intervals, long expectedTicks,
+                    int64_t expectedDrops, int64_t expectedGap) {
+    uint32_t now = std::numeric_limits<uint32_t>::max() - 15u;
+    auto next = intervals.begin();
+    bool running = true;
+    GovernedLoop loop;
+    const long ticks = loop.pump(running, {
+        [&](bool&) { now += *next++; },
+        [](float) {},
+        [&] { return next == intervals.end(); },
+        [&] { return now; },
+        [](uint32_t) {}
+    });
+    require(ticks == expectedTicks, "split clock samples changed delivered ticks");
+    require(loop.stats().droppedTicks == expectedDrops, "whole discarded ticks miscounted");
+    require(loop.stats().maxTickGapMs == expectedGap, "tick gap truncated at clock rollover");
+}
+
+void checkElapsedAccounting() {
+    // At 408 ms exactly ten ticks are due. Two ran before the stall, then five fit.
+    checkIntervals(std::array{82u, 325u}, 7, 2, 325);
+    checkIntervals(std::array{82u, 326u}, 7, 3, 326);
+    checkIntervals(std::array{82u, 327u}, 7, 3, 327);
+
+    constexpr uint32_t longest = std::numeric_limits<uint32_t>::max();
+    constexpr int64_t gap = longest;
+    constexpr int64_t drops = gap * 5 / 204 - 5;
+    checkIntervals(std::array{longest}, 5, drops, gap);
+    checkIntervals(std::array{1u, longest}, 5, (gap + 1) * 5 / 204 - 5, gap + 1);
+    std::array<uint32_t, 21> stalls;
+    stalls.fill(longest);
+    checkIntervals(stalls, 105, 21 * drops, gap);
 }
 
 void checkStops(GovernedLoop& loop) {
@@ -151,6 +187,7 @@ int main() {
     checkCatchUp(loop, 204, 5, 0);
     checkCatchUp(loop, 205, 5, 0);
     checkCatchUp(loop, 1000, 5, 19);
+    checkElapsedAccounting();
     checkStops(loop);
     checkQuit(false);
     checkQuit(true);

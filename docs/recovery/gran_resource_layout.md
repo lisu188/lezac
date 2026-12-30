@@ -94,6 +94,13 @@ axis. X takes the sample 32 phases ahead of Y. Both products use the
 [Pascal startup table](../../src/core/scaled_sine.hpp), not host trigonometry.
 The outputs retain the low word. The shared pattern renderer uses radius 8.
 
+[ActorSlots](../../src/gameplay/actor_slots.hpp) loads the complete one-based
+table and refreshes both visual indices after compaction. The loop at
+`1000:7EBB` checks the link count, not the live actor count. Even after the
+last retirement the links can read coordinates left in an inactive row.
+The `actor_slots_binding_contract` test covers two removals in a single tick,
+continued motion from the retained row and writes to the original serials.
+
 The original `1000:2714..2767` initializer fills DS:7BDA with 128 Real48
 samples (768 bytes, SHA-256
 `466aea5bff071d610e66710d74d2ddecc79853ece03a4ae038113e83609e72d8`).

@@ -1,6 +1,7 @@
 #include "diagnostics/level_words.hpp"
 
 #include "core/progress.hpp"
+#include "diagnostics/hex.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <iomanip>
 #include <map>
 #include <ostream>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -21,12 +23,32 @@ constexpr uint16_t firstFragment = 0x4000;
 constexpr uint16_t firstFragile = 0x7fbd;
 constexpr uint16_t damagedBit = 0x8000;
 
-struct FragmentCounts {
-    int ordinary;
+struct ShippedLevel {
+    size_t offset;
+    uint16_t firstFreeFragmentWord;
+    uint16_t destructionDenominator;
     int fragile;
+
+    constexpr int ordinary() const { return firstFreeFragmentWord & 0x3fff; }
 };
-constexpr std::array<FragmentCounts, 7> shipped{{{5, 5}, {30, 2}, {54, 4}, {60, 4},
-                                                 {102, 4}, {159, 0}, {65, 7}}};
+
+// Raw and JSON must agree with the stored header, not just with each other.
+constexpr std::array<ShippedLevel, 7> shipped{{
+    {    0, 0x4005, 0x0042, 5},
+    { 1242, 0x401e, 0x0189, 2},
+    { 4923, 0x4036, 0x02e3, 4},
+    {10984, 0x403c, 0x01b3, 4},
+    {15225, 0x4066, 0x03dc, 4},
+    {21546, 0x409f, 0x0aa4, 0},
+    {36128, 0x4041, 0x014a, 7},
+}};
+
+void writeList(std::ostream& out, const auto& values, auto project) {
+    for (auto [i, value] : std::views::enumerate(values)) {
+        if (i != 0) out << ',';
+        out << project(value);
+    }
+}
 
 constexpr bool isFragment(uint16_t word) {
     return word >= firstFragment && word < damagedBit;
@@ -104,7 +126,7 @@ struct LevelWordAnalysis {
         }
         if (level.firstFreeFragmentWord != firstFragment + ordinary) fail("fieldA is not the next fragment word");
         if (level.destructionDenominator != lowWords) fail("fieldB is not the physical cell count");
-        if (ordinary != shipped[index].ordinary || fragile != shipped[index].fragile) {
+        if (ordinary != shipped[index].ordinary() || fragile != shipped[index].fragile) {
             fail("initial fragment counts differ");
         }
         for (int i = 0; i < fragile; ++i) {
@@ -163,6 +185,115 @@ struct LevelWordAnalysis {
 };
 
 }  // namespace
+
+void reportLevels(std::span<const resources::Level> levels, std::ostream& out) {
+    for (auto [index, level] : std::views::enumerate(levels)) {
+        const auto number = index + 1;
+        out << "level_" << number
+            << " offset=" << level.fileOffset
+            << " size=" << level.width << 'x' << level.height
+            << " tile_encoded=" << level.tileEncodedSize
+            << " word_encoded=" << level.wordEncodedSize
+            << " objective_tile=" << static_cast<int>(level.objectiveTile)
+            << " required_bonus=" << level.requiredBonus
+            << " required_destruction=" << static_cast<int>(level.requiredDestruction)
+            << " fieldA=" << level.firstFreeFragmentWord
+            << '(' << std::showbase << std::hex << level.firstFreeFragmentWord
+            << std::dec << std::noshowbase << ')'
+            << " fieldB=" << level.destructionDenominator
+            << '(' << std::showbase << std::hex << level.destructionDenominator
+            << std::dec << std::noshowbase << ')'
+            << " objective_tiles=" << level.startingObjectiveTiles
+            << " destructible_tiles=" << level.startingDestructibleTiles
+            << " spawners=" << level.monsterSpawners.size()
+            << " portals=" << level.portals.size()
+            << " triggers=" << level.tileTriggers.size() << '\n';
+        for (auto [i, portal] : std::views::enumerate(level.portals)) {
+            out << "portal level=" << number << " index=" << (i + 1)
+                << " key=" << portal.key << " xy=" << portal.x << ',' << portal.y
+                << " marker=" << static_cast<int>(portal.marker) << '\n';
+        }
+        for (auto [i, rule] : std::views::enumerate(level.tileTriggers)) {
+            out << "trigger level=" << number << " index=" << (i + 1)
+                << " range=" << rule.wordRangeFirst << ".." << rule.wordRangeLast
+                << " key=" << rule.triggerKey << " from=";
+            const auto decimal = [](uint8_t tile) { return static_cast<int>(tile); };
+            writeList(out, rule.from, decimal);
+            out << " to=";
+            writeList(out, rule.to, decimal);
+            out << '\n';
+        }
+    }
+}
+
+void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,
+                          std::span<const resources::Level> jsonLevels, std::ostream& out) {
+    if (rawLevels.size() != jsonLevels.size() || rawLevels.size() != shipped.size()) {
+        throw std::runtime_error("raw level count did not match JSON levels");
+    }
+
+    size_t cells = 0;
+    size_t spawners = 0;
+    size_t portals = 0;
+    size_t triggers = 0;
+    int totalDenominator = 0;
+    std::array<int, 256> kindCounts{};
+    std::array<int, 256> behaviorCounts{};
+    for (size_t i = 0; i < shipped.size(); ++i) {
+        const auto& raw = rawLevels[i];
+        const auto& json = jsonLevels[i];
+        const auto& expected = shipped[i];
+        if (raw.fileOffset != expected.offset || raw != json) {
+            throw std::runtime_error("raw level " + std::to_string(i + 1) +
+                                     " did not match JSON level data");
+        }
+        if (raw.firstFreeFragmentWord != expected.firstFreeFragmentWord ||
+            raw.destructionDenominator != expected.destructionDenominator ||
+            (raw.firstFreeFragmentWord & 0xc000u) != firstFragment) {
+            throw std::runtime_error("raw level " + std::to_string(i + 1) +
+                                     " embedded field words changed");
+        }
+        if (raw.destructionDenominator !=
+                static_cast<uint16_t>(core::countPhysicalDamageProgressCells(raw.wordLayer)) ||
+            raw.startingDestructibleTiles != raw.destructionDenominator ||
+            json.startingDestructibleTiles != json.destructionDenominator) {
+            throw std::runtime_error("raw level physical damage count mismatch");
+        }
+        for (const auto& spawner : raw.monsterSpawners) {
+            ++kindCounts[spawner.monsterKind];
+            ++behaviorCounts[spawner.spawnArg];
+        }
+        cells += static_cast<size_t>(raw.width) * raw.height;
+        spawners += raw.monsterSpawners.size();
+        portals += raw.portals.size();
+        triggers += raw.tileTriggers.size();
+        totalDenominator += raw.destructionDenominator;
+    }
+
+    if (cells != 47700 || spawners != 15 || portals != 21 || triggers != 3) {
+        throw std::runtime_error("raw level aggregate counts changed");
+    }
+    if (rawLevels[0].width != 60 || rawLevels[0].height != 33 ||
+        rawLevels[0].tileEncodedSize != 609 || rawLevels[0].wordEncodedSize != 570 ||
+        rawLevels[5].monsterSpawners.size() != 4 || rawLevels[5].tileTriggers.size() != 2 ||
+        !rawLevels[6].monsterSpawners.empty() || rawLevels[6].tileTriggers.size() != 1) {
+        throw std::runtime_error("raw level fixture assertions changed");
+    }
+    if (kindCounts[1] != 7 || kindCounts[2] != 2 || kindCounts[3] != 3 || kindCounts[4] != 3 ||
+        behaviorCounts[3] != 9 || behaviorCounts[4] != 6) {
+        throw std::runtime_error("raw spawner kind/behavior counts changed");
+    }
+
+    out << "level_raw_roundtrip=ok levels=" << rawLevels.size()
+        << " cells=" << cells << " spawners=" << spawners << " portals=" << portals
+        << " triggers=" << triggers << " fieldA_prefix=0x4000 fieldA_words=";
+    writeList(out, shipped, [](const auto& row) { return hex4(row.firstFreeFragmentWord); });
+    out << " fieldA_payloads=";
+    writeList(out, shipped, [](const auto& row) { return row.ordinary(); });
+    out << " fieldB_words=";
+    writeList(out, shipped, [](const auto& row) { return hex4(row.destructionDenominator); });
+    out << " fieldB_total=" << totalDenominator << '\n';
+}
 
 void reportLevelWords(std::span<const resources::Level> levels, std::ostream& out) {
     if (levels.size() != shipped.size()) throw std::runtime_error("expected seven starting word planes");

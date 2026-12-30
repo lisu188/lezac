@@ -36,13 +36,74 @@ void rejects(std::vector<Level> levels, auto change, std::string_view reason) {
     }
     throw std::runtime_error("accepted invalid plane: " + std::string(reason));
 }
+
+void checkLevelListing() {
+    Level level;
+    level.objectiveTile = 255;
+    level.firstFreeFragmentWord = 0x401a;
+    level.portals.push_back({10, 4, 8, 255});
+    level.tileTriggers.push_back({3, 5, 6, {0, 7, 10, 255}, {240, 1, 0, 255}});
+    std::ostringstream out;
+    lezac::diagnostics::reportLevels(std::span{&level, 1}, out);
+    if (out.view() != "level_1 offset=0 size=0x0 tile_encoded=0 word_encoded=0 objective_tile=255"
+                      " required_bonus=0 required_destruction=0 fieldA=16410(0x401a) fieldB=0(0)"
+                      " objective_tiles=0 destructible_tiles=0 spawners=0 portals=1 triggers=1\n"
+                      "portal level=1 index=1 key=10 xy=4,8 marker=255\n"
+                      "trigger level=1 index=1 range=3..5 key=6 from=0,7,10,255 to=240,1,0,255\n") {
+        throw std::runtime_error("level listing changed");
+    }
+}
+
+void rejectsBank(std::span<const Level> raw, std::span<const Level> json, std::string_view reason) {
+    std::ostringstream out;
+    try {
+        lezac::diagnostics::reportLevelRoundtrip(raw, json, out);
+    } catch (const std::runtime_error& error) {
+        if (error.what() == reason && out.view().empty()) return;
+        throw;
+    }
+    throw std::runtime_error("accepted invalid bank: " + std::string(reason));
+}
+
+void checkRoundtrip(const std::vector<Level>& raw, const std::vector<Level>& json) {
+    std::ostringstream out;
+    lezac::diagnostics::reportLevelRoundtrip(raw, json, out);
+    if (out.view() != "level_raw_roundtrip=ok levels=7 cells=47700 spawners=15 portals=21 triggers=3"
+                      " fieldA_prefix=0x4000 fieldA_words=0x4005,0x401e,0x4036,0x403c,0x4066,0x409f,0x4041"
+                      " fieldA_payloads=5,30,54,60,102,159,65"
+                      " fieldB_words=0x0042,0x0189,0x02e3,0x01b3,0x03dc,0x0aa4,0x014a fieldB_total=5675\n") {
+        throw std::runtime_error("level roundtrip summary changed");
+    }
+
+    rejectsBank(raw, {}, "raw level count did not match JSON levels");
+    auto different = json;
+    ++different.back().firstFreeFragmentWord;
+    rejectsBank(raw, different, "raw level 7 did not match JSON level data");
+
+    const auto rejectsBoth = [&](auto change, std::string_view reason) {
+        auto wrong = raw;
+        change(wrong);
+        rejectsBank(wrong, wrong, reason);
+    };
+    rejectsBoth([](auto& bank) { ++bank.back().fileOffset; }, "raw level 7 did not match JSON level data");
+    rejectsBoth([](auto& bank) { ++bank.back().firstFreeFragmentWord; }, "raw level 7 embedded field words changed");
+    rejectsBoth([](auto& bank) { ++bank.front().destructionDenominator; }, "raw level 1 embedded field words changed");
+    rejectsBoth([](auto& bank) { cell(bank.front(), 0x4000) = 1; }, "raw level physical damage count mismatch");
+    rejectsBoth([](auto& bank) { bank.front().portals.clear(); }, "raw level aggregate counts changed");
+    rejectsBoth([](auto& bank) { ++bank.front().tileEncodedSize; }, "raw level fixture assertions changed");
+    rejectsBoth([](auto& bank) { bank.front().monsterSpawners.at(0).spawnArg = 255; },
+                "raw spawner kind/behavior counts changed");
+}
 }  // namespace
 
 int main() {
     try {
         auto levels = lezac::resources::loadRawLevels("LIVELS.SCH");
+        const auto json = lezac::resources::loadLevels("LIVELS.SCH.json");
+        checkLevelListing();
+        checkRoundtrip(levels, json);
         const auto text = report(levels);
-        if (text != report(lezac::resources::loadLevels("LIVELS.SCH.json")) ||
+        if (text != report(json) ||
             !text.contains("fragment_words=ok levels=7 ordinary=475 fragile=26 next_matches=7\n") ||
             !text.contains("word_layer=ok levels=7 low=5675 high=501 high_unique=501 high_components=268 ")) {
             throw std::runtime_error("shipped word-layer reports differ");

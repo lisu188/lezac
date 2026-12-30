@@ -98,7 +98,10 @@ quirk.
   layout is: a 768-byte VGA palette, a 2-byte little-endian RLE-payload
   length (`0x82f2` = 33522), then a nibble-paired RLE where each 3-byte group
   `(b0, b1, b2)` emits `(b0>>4)+1` copies of `b1` followed by `(b0&0x0f)+1`
-  copies of `b2`, filling exactly one 64000-byte (320x200) screen. The menu
+  copies of `b2`. The caller at `1000:0478` requests `0xfa00` bytes. The last
+  group (`3f 01 01`) advances the cursor from 63,995 to 64,015. The inclusive
+  stores at `1000:836c` and `1000:83bd` also write the endpoint, so offsets
+  64,000 through 64,015 are outside the visible 320x200 image. The menu
   routine loads it via `call 1000:030b` then overlays art with `call
   1000:2226` and handles keys `1/2/i/z/r`, so the original main menu *is*
   this title image (not a text menu). The earlier "PCX-style 321x388"
@@ -110,7 +113,7 @@ quirk.
   indexed tiles.
   `--debug-core-resource-raw-roundtrip` verifies all three raw files against
   the converted JSON resources: `BOMPAL.PAL` size `768`, `SFONLEF.ZBG` size
-  `34292`, decoded background pixels `124548`, `CARO.CAR` size `8450`, tile
+  `34292`, visible background pixels `64000`, `CARO.CAR` size `8450`, tile
   count `132`, tile payload `8448`, and checksum-style sums/XORs pinned in
   CTest.
 - `FONTS.SPR`, `PROVA.SPR`, and `BOMOMIMK.SPR` start with an 8-bit sprite

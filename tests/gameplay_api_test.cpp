@@ -274,6 +274,105 @@ void checkActorContactStep(const resources::AssetCatalog& assets, const char* pa
               << " wall_words=65536 edge_masks=16 physical_records=1 natural_route=0\n";
 }
 
+// Controlled variants of the Level 7 head at tick 22124. The original loop
+// runs from 7ECB through the return at 7EE4, before the next actor moves.
+void checkBossTargetWriteback(const resources::AssetCatalog& assets) {
+    struct Motion {
+        int x, y;
+        int16_t vx, vy;
+        uint8_t fx, fy;
+        bool operator==(const Motion&) const = default;
+    };
+    struct Case {
+        int clock;
+        Motion before;
+        int dx, dy, dx2, dy2;
+        bool waiting;
+        uint8_t edges, tile;
+        Motion after;
+        uint32_t seed;
+    };
+    constexpr Case cases[]{
+        // P2 nearer, a tie, then the same nearer P2 waiting for reentry.
+        {18241, {100, 102, 0, 256, 0, 128}, 740, 226, -52, 20, false, 0, 0,
+         {98, 103, -321, 320, 191, 192}, 0x582b1c9f},
+        {18241, {100, 102, 0, 256, 0, 128}, 42, 30, -52, 20, false, 0, 0,
+         {101, 103, 321, 320, 65, 192}, 0x582b1c9f},
+        {18241, {100, 102, 0, 256, 0, 128}, 740, 226, -52, 20, true, 0, 0,
+         {101, 103, 321, 320, 65, 192}, 0x582b1c9f},
+        // Last edge cell only: ceiling cutoff, ceiling plus floor, both wall signs.
+        {18241, {100, 102, 0, -411, 255, 255}, 740, 226, -52, 20, false, 1, 76,
+         {99, 103, -321, 173, 190, 172}, 0x582b1c9f},
+        {18241, {100, 102, 0, -411, 255, 255}, 740, 226, -52, 20, false, 1, 77,
+         {99, 101, -321, -347, 190, 164}, 0x582b1c9f},
+        {18241, {100, 102, 0, -411, 255, 255}, 740, 226, -52, 20, false, 3, 76,
+         {99, 105, -321, 596, 190, 83}, 0xd0918b1c},
+        {18270, {100, 102, 0, 256, 0, 128}, -52, 20, 42, 10, false, 10, 76,
+         {99, 97, -160, -1193, 96, 215}, 0xd0918b1c},
+        {18270, {100, 102, 0, 256, 0, 128}, 52, 20, -42, 10, false, 6, 76,
+         {100, 97, 160, -1193, 160, 215}, 0xd0918b1c},
+        // Controlled coordinate limits, not natural Level 7 positions.
+        {18240, {32767, 102, 256, 256, 0, 128}, -42, 30, -52, 20, false, 0, 0,
+         {-32768, 103, 256, 320, 0, 192}, 0x3df10481},
+        {18240, {-32768, 102, -1, 256, 0, 128}, 42, 30, 52, 20, false, 0, 0,
+         {32767, 103, -1, 320, 255, 192}, 0x3df10481},
+        {18240, {100, 32767, 256, 192, 0, 128}, 42, -30, 52, -20, false, 0, 0,
+         {101, -32768, 256, 256, 0, 128}, 0x3df10481},
+        {18240, {100, -32768, -1, -65, 0, 0}, 42, 30, 52, 20, false, 0, 0,
+         {99, 32767, -1, -1, 255, 255}, 0x3df10481},
+    };
+    for (const auto& c : cases) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        state.legacyActorSeedsEnabled_ = false;
+        state.playerCount_ = 2;
+        state.lives_ = state.lives2_ = 2;
+        replay.resetLevel(6);
+        auto& head = state.monsters_.at(0);
+        require(head.kind == 30 && head.behavior == 6 && head.bossVisual == 6 &&
+                head.bossBoxW == 5 && head.bossBoxH == 4 && !head.hotspotY, "Unexpected GRAN head");
+        const auto [x, y, vx, vy, fx, fy] = c.before;
+        head.x = x; head.y = y;
+        head.vx8 = vx; head.vy8 = vy;
+        head.fracX = fx; head.fracY = fy;
+        head.animTick = 3;
+        state.logicTick_ = c.clock;
+        state.randomSeed_ = 0x3df10481;
+        state.player_.x = static_cast<float>(x + c.dx);
+        state.player_.y = static_cast<float>(y + c.dy);
+        state.player2_.x = static_cast<float>(x + c.dx2);
+        state.player2_.y = static_cast<float>(y + c.dy2);
+        state.player2Dead_ = c.waiting;
+        auto& tiles = state.level_.tiles;
+        // Back the full object segment, including the off-map word-limit probes.
+        tiles.assign(65536, 0);
+        // All marked cases use the 5x4 box at (100, 102), tile (12, 12).
+        constexpr int stride = 140, base = 12 * stride + 12;
+        constexpr int ends[]{base - stride + 4, base + 4 * stride + 4,
+                             base + 3 * stride - 1, base + 3 * stride + 5};
+        for (size_t edge = 0; edge < std::size(ends); ++edge)
+            if (c.edges & (1u << edge)) tiles[ends[edge]] = c.tile;
+        auto& slots = state.actorSlots_;
+        slots.writeMonsterMotion(head.actorOrder, head);
+        replay.updateMonsters(0.0f, head.actorOrder);
+        const auto& raw = slots.actor(head.actorOrder);
+        const auto& visual = slots.visual(head.actorOrder);
+        const auto word = [](const auto& row, size_t i) {
+            return static_cast<int16_t>(row[i] | (uint16_t{row[i + 1]} << 8));
+        };
+        const auto& wanted = c.after;
+        require(word(visual, 0) == wanted.x && word(visual, 2) == wanted.y &&
+                word(raw, 6) == wanted.vx && word(raw, 8) == wanted.vy &&
+                word(raw, 10) == wanted.fx && word(raw, 12) == wanted.fy &&
+                state.randomSeed_ == c.seed, "Boss physical motion or final seed differs");
+        if (Motion{head.x, head.y, head.vx8, head.vy8, head.fracX, head.fracY} != wanted)
+            throw std::runtime_error("Boss motion differs after (" + std::to_string(x) + ", " +
+                                     std::to_string(y) + "): (" + std::to_string(head.x) + ", " +
+                                     std::to_string(head.y) + ")");
+    }
+}
+
 // The 6053 inputs in tools/audit_actor_targets.py vary the two words that
 // may survive from the caller. Only player state 1 replaces its Y word.
 void checkActorTargets(const resources::AssetCatalog& assets, const char* path) {
@@ -1825,6 +1924,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--actor-targets") {
+        checkBossTargetWriteback(assets);
         checkActorTargets(assets, argc == 3 ? argv[2] : nullptr);
         return 0;
     }

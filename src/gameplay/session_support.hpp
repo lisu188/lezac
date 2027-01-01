@@ -439,9 +439,10 @@ constexpr int16_t clampI16(int value) noexcept {
 }
 
 inline void integrateAxis8_8(int& pos, uint8_t& frac, int16_t velocity) {
-    lezac::core::Fixed8_8Axis axis{pos, frac};
+    // 73FD and 741B add the fractional carry into word-sized coordinates.
+    lezac::core::Fixed8_8Axis axis{static_cast<int16_t>(pos), frac};
     lezac::core::integrateFixed8_8(axis, velocity);
-    pos = axis.position;
+    pos = static_cast<int16_t>(axis.position);
     frac = axis.fraction;
 }
 

@@ -106,6 +106,35 @@ offsets used by `1000:5CB0` are actor-update caller locals.
    - The equivalent left/right tests replace horizontal velocity `-0x0C` with
      `-(velocity / 2)`.
 
+## Controlled Head Writeback
+
+The `actor_targets_original` test also runs twelve controlled Level 7
+updates through `updateMonsters` with the loaded GRAN head. The reference
+starts with the private campaign presentation at tick 22,124, using the
+[actor replay](../../tools/audit_level7_actor_pass.py) image and synthetic
+stack. Set the loop index at `DS:2082` to 1, start at `1000:7ECB` and stop
+at `7EE4` after the return from `6053`. With the original input, the complete
+38-byte head at `DS:1BD4` and eight-byte visual at `DS:C24E` agree with
+the recorded post-update state.
+
+For each [test case](../../tests/gameplay_api_test.cpp), keep seed
+`3DF10481`, replace the clock, velocities, fraction words and visual XY,
+and place both player visuals at the listed deltas. Both states are 1
+except the waiting player (2). Clear the map planes and place the selected
+tile only at the last cell of each marked edge (top, bottom, left, right).
+Two instruction replays, with and without execution hooks, agree on the
+data segment and target locals. The C++ checks compare both motion records,
+the typed head and the final seed.
+
+At clock 18,241 a nearer player 2 reverses the head; an equal distance
+retains player 1. With vertical velocity -411 and no floor, gravity gives
+-347. Ceiling tile 76 reflects this to +173; tile 77 lets it pass.
+`73FD` and `741B` add the carry into **word** coordinates before the
+visual writes at `754A` and `7553`. The physical record already wrapped,
+but the C++ head previously kept 32768 instead of -32768. Both axes now
+wrap in either direction. These limits and the two-player ceiling cases
+are controlled inputs, not observations of natural play.
+
 ## Defeat Runtime Evidence
 
 The [2026-09-06 continuous defeat replay](boss_defeat_runtime_2026-09-06.md)

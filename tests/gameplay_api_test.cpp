@@ -910,6 +910,28 @@ void checkFlameSpawners(const resources::AssetCatalog& assets) {
     require(fixture.good(), "missing original flame-to-spawner cases");
     auto first = resources::loadRawLevels("LIVELS.SCH").at(0).monsterSpawners.at(0);
     first.cooldown = 1;
+    // Controlled source words at the signed limits, before any movement.
+    struct Position { uint16_t rawX, rawY; int x, y; };
+    for (const auto& [rawX, rawY, x, y] : {Position{0xffff, 0, -1, -6},
+                                           Position{0x8000, 0x8000, -32768, 32762},
+                                           Position{0x7fff, 0x8006, 32767, -32768}}) {
+        Host host(assets);
+        diagnostics::GameplayReplay replay(host.services());
+        auto& state = replay.fixture();
+        auto source = first;
+        source.x = rawX;
+        source.y = rawY;
+        state.level_.monsterSpawners.push_back(source);
+        state.spawnerStorage_.loadRecord(1, resources::packMonsterSpawner(source));
+        state.spawnerStates_.push_back({source.spawnBudget, source.liveAllowance, source.cooldown});
+        replay.updateMonsterSpawners();
+        const auto& monster = state.monsters_.at(0);
+        const auto& visual = state.actorSlots_.state().visuals.at(2);
+        require(monster.x == x && monster.y == y && monster.hotspotY == 6 &&
+                resources::recLe16(visual, 0) == rawX && resources::recLe16(visual, 2) == rawY,
+                "signed spawn changed actor entry or visual words");
+    }
+
     const auto row = resources::packMonsterSpawner(first);
     std::set<std::array<int, 3>> cases;
     size_t full = 0, actors = 0, impactDifferences = 0, spawnDifferences = 0;
@@ -974,7 +996,12 @@ void checkFlameSpawners(const resources::AssetCatalog& assets) {
         FlameDigest records, visuals;
         for (size_t i = 0; i < slots.count; ++i) {
             for (auto byte : slots.actors.at(i + 1)) records.byte(byte);
-            for (auto byte : slots.visuals.at(i + 2)) visuals.byte(byte);
+            const auto& visual = slots.visuals.at(i + 2);
+            for (auto byte : visual) visuals.byte(byte);
+            const auto& monster = state.monsters_.at(i);
+            require(monster.x == static_cast<int16_t>(resources::recLe16(visual, 0)) &&
+                    monster.y == static_cast<int16_t>(resources::recLe16(visual, 2) - monster.hotspotY),
+                    "spawn position differs from signed actor entry");
         }
         actors += slots.count;
         const bool spawned = sources() == expectedFinal && slots.count == expectedCount &&
@@ -988,7 +1015,7 @@ void checkFlameSpawners(const resources::AssetCatalog& assets) {
     }
     if (impactDifferences || spawnDifferences)
         std::cerr << "impact differences=" << impactDifferences << " spawn differences=" << spawnDifferences << '\n';
-    require(fixture.eof() && cases.size() == 142 && full == 130 && actors == 1024 &&
+    require(fixture.eof() && cases.size() == 144 && full == 130 && actors == 1026 &&
             !impactDifferences && !spawnDifferences, "original flame-to-spawner replay differs");
 }
 
@@ -1892,7 +1919,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 2 && std::string_view(argv[1]) == "--flame-spawners") {
         checkFlameSpawners(assets);
-        std::cout << "flame_spawners=ok cases=142 full_bank_tags=130 actors=1024 natural_gameplay=0\n";
+        std::cout << "flame_spawners=ok cases=144 full_bank_tags=130 actors=1026 natural_gameplay=0\n";
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");

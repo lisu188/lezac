@@ -144,9 +144,8 @@ public:
         monster.vy8 = static_cast<int16_t>(resources::recLe16(row, 8));
         monster.fracX = row[10];
         monster.fracY = row[12];
-        monster.hotspotY = static_cast<int8_t>(row[20]);
-        monster.x = static_cast<int16_t>(resources::recLe16(position, 0));
-        monster.y = static_cast<int16_t>(resources::recLe16(position, 2) - monster.hotspotY);
+        monster.setVisualPosition(resources::recLe16(position, 0), resources::recLe16(position, 2),
+                                  static_cast<int8_t>(row[20]));
         if (monster.kind == 0x1e) {
             monster.bossGroup = resources::recLe16(row, 18);
             monster.bossHpByte = row[36];

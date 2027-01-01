@@ -287,7 +287,7 @@ if(BUILD_TESTING)
     set_tests_properties(flame_spawners_original PROPERTIES
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
-        PASS_REGULAR_EXPRESSION "flame_spawners=ok cases=142 full_bank_tags=130 actors=1024 natural_gameplay=0")
+        PASS_REGULAR_EXPRESSION "flame_spawners=ok cases=144 full_bank_tags=130 actors=1026 natural_gameplay=0")
     set_tests_properties(gameplay_owned_fixture_api flame_physical_planes_original PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
     add_test(NAME gameplay_live_no_fixture_bridge COMMAND lezac_cpp --debug-gameplay-live-ownership

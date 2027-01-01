@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 
 import campaign_actor_backing as backing
-from campaign_actor_pass import ActorHandoff, ReplayWindow
+from campaign_actor_pass import ActorHandoff, ActorScratch, ReplayWindow
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, sha256, validate_state
 import level5_flyer_motion as flight
@@ -39,6 +39,11 @@ REPLAY = ReplayWindow(
     5, FIRST, LAST, FIRST - 2423, 110, 62,
     actors='d2bec47c37f7f66f6a05f7d57d99c051f3d9988ede910f3e7d03d021a32beb5d',
     damage='9b17acf09a6aad8f575a83e32748a2ae54cd860a3314140d30435506e6c05127',
+    shared='7d80f3fda25bf85e77deb863a0910cf3116b3cd7a2952e904eab14f097d61d64',
+    dos_elapsed='8a20e3dca09f7d9b5a10dbd7d8c3da0a3f88380ad98393f8b828cfcea5c28fa7',
+    cpp_elapsed='cfddf53d5df3696cc60518c86e234b607bb8ffda4826ec6b382608981c099402',
+    cursor='fb9ae5a2e647620cbd4e3d1682686f305d8285e2df79bf227d0ce3021200cbd6',
+    ink='023fa9978b31a44ced0f9990c16a841acd71b67ab8c2b178501e32eb7f256dae',
 )
 
 
@@ -117,10 +122,12 @@ def compare(case):
     effects = CampaignEffects(sprites, FIRST, FIRST - 2423)
     timed = TimedActors(sprites)
     actor_pass = ActorHandoff(REPLAY)
+    scratch = ActorScratch(REPLAY)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     motion = flight.Flight(flight.EXIT)
     hashes['flight'] = motion.digest
     for row, raw, orders, pixels in joined_rows(case):
+        scratch.observe(row)
         tick, phase, state = row['tick'], row['phase'], row['state']
         if phase == 'after_nonplayers':
             validate_state(state)
@@ -145,6 +152,7 @@ def compare(case):
         motion.observe(state, dict(tick=tick, phase=phase, projection=frame))
         timed.observe(tick, phase, raw, tiles, frame)
     actor_pass.finish()
+    scratch.finish()
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 5 {name} differs from DOS')
     totals = effects.finish(DOS['damage'], **COUNTS)

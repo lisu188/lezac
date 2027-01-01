@@ -7,7 +7,7 @@ from pathlib import Path
 import struct
 import unittest
 
-from campaign_actor_pass import ActorHandoff
+from campaign_actor_pass import ActorHandoff, ActorScratch
 import campaign_effect_playback as effects
 import level7_boss_links as boss_links
 import natural_explosion_playback as blast
@@ -276,13 +276,58 @@ class BossEffectTests(unittest.TestCase):
                 handoff.observe(tick, record, state)
 
 
+    def test_mountain_scratch(self):
+        for profile in (five.REPLAY, six.REPLAY):
+            tick = profile.first
+            post = 16 if profile.level == 5 else 6
+            present = 40756 if profile.level == 5 else 40628
+            rows = [dict(tick=tick, phase='input'),
+                    dict(tick=tick, phase='present', actor_scratch=[present, 31]),
+                    dict(tick=tick, phase='after_nonplayers', actor_scratch=[40948, 31]),
+                    dict(tick=tick, phase='post_update', actor_scratch=[post, 0])]
+            shared = struct.pack('<HHHBHB', tick, present, tick, 31, post, 0)
+            window = profile._replace(shared=hashlib.sha256(shared).hexdigest(),
+                                      cpp_elapsed=hashlib.sha256().hexdigest(),
+                                      cursor=hashlib.sha256(struct.pack('<HH', tick, 40948)).hexdigest(),
+                                      ink=hashlib.sha256(struct.pack('<HB', tick, 31)).hexdigest())
+
+            def check(samples):
+                trace = ActorScratch(window)
+                for row in samples:
+                    trace.observe(row)
+                trace.finish()
+
+            check(rows)
+            for i in (1, 2, 3):
+                for field in (0, 1):
+                    altered = deepcopy(rows)
+                    altered[i]['actor_scratch'][field] ^= 1
+                    with self.subTest(level=window.level, phase=i, field=field), self.assertRaises(EvidenceError):
+                        check(altered)
+            with self.assertRaisesRegex(EvidenceError, 'input scratch'):
+                check([dict(rows[0], actor_scratch=[0, 0]), *rows[1:]])
+            with self.assertRaisesRegex(EvidenceError, 'actor scratch'):
+                check([rows[0], dict(tick=tick, phase='present'), *rows[2:]])
+            with self.assertRaisesRegex(EvidenceError, 'boss_scratch'):
+                check([dict(rows[0], boss_scratch=[0, 0]), *rows[1:]])
+
+    def test_hud_replaces_clock(self):
+        for window, tick, word in ((five.REPLAY, 12533, 0x9f34), (six.REPLAY, 21003, 0x9db4)):
+            self.assertEqual((window.clock + tick - window.first) % 30, 0)
+            for cursor in (word, *range(0x9db4, 0x9db4 + 640, 64), word + 1):
+                trace = ActorScratch(window)
+                trace.observe(dict(tick=tick, phase='present', actor_scratch=[cursor, 1]))
+                trace.observe(dict(tick=tick, phase='after_nonplayers', actor_scratch=[cursor, 0]))
+                data = struct.pack('<HH', tick, cursor)
+                elapsed = cursor == word + 1
+                self.assertEqual(trace.elapsed.digest(), hashlib.sha256(data if elapsed else b'').digest())
+                self.assertEqual(trace.cursor.digest(), hashlib.sha256(b'' if elapsed else data).digest())
+
     def test_instruction_handoff_scratch(self):
         def sample(tick, before, now, ink=0):
-            state = dict(level=7, logic_tick=campaign.DOS_CLOCK + tick - campaign.FIRST,
-                         random_seed=0, dimensions=[140, 52], tiles_hex='00' * 7280,
-                         words_hex='00' * 14560, debris=[], collapse=[])
-            observed = campaign.ActorPass()
-            observed.observe(tick, bytes(1612), state, [before, 0], [now, ink])
+            observed = ActorScratch(campaign.REPLAY)
+            observed.observe(dict(tick=tick, phase='present', boss_scratch=[before, 0]))
+            observed.observe(dict(tick=tick, phase='after_nonplayers', boss_scratch=[now, ink]))
             return observed.cursor.digest(), observed.ink.digest()
 
         # 18240 is a clock poll. Only a genuine unchanged sample is local.
@@ -359,16 +404,17 @@ class BossEffectTests(unittest.TestCase):
         row = dict(tick=campaign.FIRST, phase='present')
         for bad in (None, [], [0], [1, 2, 3], [0.0, 0], [False, 1], [1, True], [0, -1], [65536, 0], [0, 256]):
             with self.subTest(bad=bad), self.assertRaisesRegex(EvidenceError, 'boss scratch'):
-                campaign.boss_scratch(dict(row, boss_scratch=bad))
-        shared, elapsed = hashlib.sha256(), hashlib.sha256()
-        campaign.observe_scratch(shared, elapsed, 22120, [1, 31], [2, 0])
-        campaign.observe_scratch(shared, elapsed, 22123, [9225, 0], [3, 0])
-        campaign.observe_scratch(shared, elapsed, 22513, [0x9db4, 1], [4, 1])
+                ActorScratch(campaign.REPLAY).observe(dict(row, boss_scratch=bad))
+        trace = ActorScratch(campaign.REPLAY)
+        for tick, before, after in ((22120, [1, 31], [2, 0]), (22123, [9225, 0], [3, 0]),
+                                    (22513, [0x9db4, 1], [4, 1])):
+            trace.observe(dict(tick=tick, phase='present', boss_scratch=before))
+            trace.observe(dict(tick=tick, phase='post_update', boss_scratch=after))
         direct = (struct.pack('<HHHBHB', 22120, 1, 22120, 31, 2, 0)
                   + struct.pack('<HBHB', 22123, 0, 3, 0)
                   + struct.pack('<HHHBHB', 22513, 0x9db4, 22513, 1, 4, 1))
-        self.assertEqual(shared.digest(), hashlib.sha256(direct).digest())
-        self.assertEqual(elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
+        self.assertEqual(trace.shared.digest(), hashlib.sha256(direct).digest())
+        self.assertEqual(trace.elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
 
     def head_snapshot(self, player_x, point, speed, delay, hp, sprite, hotspot):
         raw = bytearray(1612)

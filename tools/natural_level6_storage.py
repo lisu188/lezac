@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import campaign_actor_backing as backing
-from campaign_actor_pass import ActorHandoff, ReplayWindow
+from campaign_actor_pass import ActorHandoff, ActorScratch, ReplayWindow
 from campaign_effect_playback import CampaignEffects
 from level1_fidelity import read_ppm, require, safe_file, validate_state
 from level6_campaign_flight import Motion
@@ -48,6 +48,11 @@ REPLAY = ReplayWindow(
     6, FIRST, LAST, FIRST - 3153, 180, 64,
     actors='db1dda2ec9308c4c15fe21e1958f556d3c9618aae9da20d13f8e4d5e62d97008',
     damage='456917e12dbfc54daf97369e9341d0433b568cfc581658e8a500f00bea41fe2f',
+    shared='306d5a149399b8930871142eb7e39a3903561bbc8e100c4d6fea115c4dab8ba4',
+    dos_elapsed='a8b0ac05b705e98ef655398e923987332e22cd49ea0c2ab20c2a51e3e144aa2b',
+    cpp_elapsed='df32331fea7d14ba3b8cd982265d4a016670ec21a7c19eb1c08f069fff983c3b',
+    cursor='dc4e841622aad3a99511a3407fd0d398f3f4f33b20bde005147d73b771befa01',
+    ink='f4df24f3a81d30f992beb3382c28336eb2c3aba5af74b885379011adb94bd55d',
 )
 
 
@@ -91,10 +96,12 @@ def compare(case):
     effects = CampaignEffects(sprites, FIRST, FIRST - 3153)
     motion = Motion(sprites)
     actor_pass = ActorHandoff(REPLAY)
+    scratch = ActorScratch(REPLAY)
     hashes = {key: hashlib.sha256() for key in DOS if key != 'damage'}
     inactive = 0
     handoff = None
     for row, raw, orders, pixels in joined_rows(case):
+        scratch.observe(row)
         tick, phase, state = row['tick'], row['phase'], row['state']
         if phase == 'after_nonplayers':
             require(handoff is None and tick == motion.tick and motion.before is not None,
@@ -122,6 +129,7 @@ def compare(case):
         handoff = None
         motion.check_typed(state, tick, phase, raw, orders)
     actor_pass.finish()
+    scratch.finish()
     for name, digest in hashes.items():
         require(digest.hexdigest() == DOS[name], f'Level 6 {name} differs from DOS')
     require(inactive == INACTIVE, 'Level 6 debris slot lifetime differs')

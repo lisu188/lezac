@@ -441,8 +441,12 @@ public:
             const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
             if (boundary && captureDamage)
                 row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
-            if (campaignDamage && bossPresent_ && std::string_view(phase) != "input")
-                row["boss_scratch"] = trace::numbers({sound_.requestCursor(), damageLaneData_[kLaneHelperNeighborLaneScratch]});
+            const bool captureActorScratch = detail == ReplayDetail::CampaignDamage &&
+                                            (levelIndex_ == 4 || levelIndex_ == 5);
+            if (campaignDamage && (bossPresent_ || captureActorScratch) && std::string_view(phase) != "input") {
+                const auto field = bossPresent_ ? "boss_scratch" : "actor_scratch";
+                row[field] = trace::numbers({sound_.requestCursor(), damageLaneData_[kLaneHelperNeighborLaneScratch]});
+            }
             if (capturePickups && std::string_view(phase) != "input") {
                 const auto& pickups = gameplayView().playerContacts_.pickups;
                 row["pickup_latches"] = trace::numbers({pickups[0], pickups[1]});

@@ -97,3 +97,40 @@ This is one natural input route. It does not establish other shatter paths,
 all explosion and collapse sprites, all clock phases, wall time, physical
 keyboard behavior, sound output or whole-game fidelity. The broad playback
 and counter items remain open. No RAM images or screenshots are in Git.
+
+## Campaign fragment phases on Levels 5 to 7
+
+The [instruction audit](../../tools/audit_level7_actor_pass.py) reproduces
+the same eight observation points from the private DOS campaign recordings.
+Each update starts from its recorded pre-update data and planes, with a
+synthetic caller stack and the relocated original code at 7A57. It runs
+through 7EEA to 8283. The captured post-update maps, actor backing and
+RNG are comparison targets, not replay inputs. The existing full-data
+difference checks still apply; this is not interrupt timing evidence.
+
+The after-instruction observations above use the next instruction at
+49A4, 4A1B and 4B27. At 4A1B the audit requires the preceding store at
+4A18: the branch at 49CF can skip it. The phases below count each route
+tick once, even when two replay windows include it.
+
+| Level | Updates | Loads | Advances / selections / stamps (each) | Removals | Landings | Restarts | Moves |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 3,500 | 186,955 | 104 | 39 | 61 | 36 | 186,916 |
+| 6 | 4,889 | 395,286 | 167 | 155 | 103 | 65 | 395,131 |
+| 7 | 1,693 | 39,879 | 23 | 64 | 23 | 9 | 39,815 |
+
+All six remainders occur at the landing test on each level. In 24 cases
+a restart follows a stamp at the same cell in the same update. On Level 7
+this happens at ticks 22619 and 22656. A comparison of the final map or
+the next visible frame cannot prove the order of those writes.
+
+The C++ campaign damage scout writes the ordered stream alongside the
+ordinary replay. The [seven SHA-256 checks](../../tools/natural_campaign_clear.py)
+bind both sides of each join, the shorter Level 6 approach and the Level 7
+gameplay window through tick 23812. Level 6 ticks 16501 through 18100
+require a present but empty file. No sidecar is required for pickup-only
+or ordinary campaign scouts.
+
+```sh
+ctest --test-dir build --output-on-failure -R '^(natural_level5_storage_original|natural_level6_storage_original|natural_campaign_clear_cpp|boss_effect_playback_guard)$'
+```

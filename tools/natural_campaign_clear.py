@@ -165,12 +165,32 @@ def check_live_segments(row, raw):
                 f'{tick} {phase}: segment timer in slot {slot} differs')
 
 
+# Original fragment phases, including both copies of each joined tick.
+# tools/audit_level7_actor_pass.py reproduces these from the DOS recordings.
+FRAGMENT_SHA = {
+    (5, 12271, 13875): '4d77f1f5160c3aed59f23d41307b02e02bcdb334bfa6115ed43271e719033ebb',
+    (5, 13875, 15770): 'cf13197b7e4327eee6f9d3b989f64b901764deb89eb228ce488d0169c7949df3',
+    (6, 16501, 18100): 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    (6, 18100, 19952): 'a68cdca15d75066256805dcee2d44965a3a7ed0ef46e0982fa5699805537e5db',
+    (6, 19232, 19952): 'c17c821d545744fe84cd6bbcd12c2b6b971ea1bf9adc41a8cf3404397341470e',
+    (6, 19952, 21389): '8dc774674034b5dcd3166e78290ba545d8d0f6b3d40fdda20601be515c3c6754',
+    (7, 22120, 23812): '0a7e9ee113f9b74d284b828082fd718d36e2d1feef9eea184e57b6aea0ddee26',
+}
+
+
+def check_fragments(run, level, first, clear):
+    expected = FRAGMENT_SHA.get((level, first, clear))
+    require(expected is not None and sha256(safe_file(run, 'fragment_playback.jsonl')) == expected,
+            f'Level {level} fragment stream {first}..{clear} differs')
+
+
 def campaign_rows(case, *, first, last, level, clear, route_sha):
-    """Validate both scout streams in lockstep, including result-only frames."""
+    """Bind the fragment stream and validate the scout checkpoints through results."""
     route = case / 'route.txt'
     require(sha256(route) == route_sha, 'campaign input differs')
     settings, events = read_route(route, campaign_start=first)
     run = case / 'run'
+    check_fragments(run, level, first, clear)
     count = 0
     checkpoints = 4 * (clear - first + 1) + 3 * (last - clear)
     with (run / 'trace.jsonl').open(encoding='ascii') as stream, \

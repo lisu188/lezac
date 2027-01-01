@@ -68,8 +68,11 @@ That distinction should be stated wherever such a pin is registered.
   Its separate original counter/updater calls do not execute the intervening
   original frame work. A [two-player route](natural_fragment_playback.md)
   directly observes 14 eligible landings across Levels 1 and 2, including
-  four restarts and two failed phase tests. This does not cover every game
-  flow, so the entry remains open.
+  four restarts and two failed phase tests. The same [campaign phase
+  audit](natural_fragment_playback.md#campaign-fragment-phases-on-levels-5-to-7)
+  compares 187 landing tests and 110 restarts on Levels 5 to 7 by replaying
+  original instructions from recorded inputs. This does not cover every
+  game flow, so the entry remains open.
 
 ## Deliberately not listed
 

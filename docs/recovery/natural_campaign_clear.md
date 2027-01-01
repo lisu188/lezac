@@ -248,6 +248,49 @@ These include 82 gravity steps, eight landings, 37 braking steps and
 boundary observations below; the two counts are not additional routes.
 This does not test arbitrary terrain, seeds or intervening writes.
 
+### Post-actor instruction replay
+
+The archive has no screenshot or DS dump at `1000:7EEA`. Reproduce that
+point with [the offline interpreter check](../../tools/audit_level7_actor_pass.py).
+For each tick from 22120 through 23812, start a fresh copy of the canonical
+MZ code with the captured presentation DS and both map planes. Use synthetic
+registers and stack. Run from `7A57` to the exit of the nonplayer loop
+at `7EEA`, then resume to `8283` without injecting the later state. Only
+VGA palette writes are accepted and counted. No device input, interrupts,
+game code patches, or calls to the port are part of the replay.
+
+At the split the two C++ builds and both independent instruction replays
+agree on 1,693 records. Hash a little-endian 16-bit tick followed by the
+1,612 bytes of physical actor storage, the 32-bit RNG seed, 7,280 object
+bytes and 14,560 word-plane bytes. The order and empty slots matter.
+The live damage comparison includes 39,739 debris and 4,613 collapse
+observations, using the [native field order](../../tools/natural_level2.py).
+It does not compare the inactive damage bank at this extra sample.
+
+Track writes to the shared word at `DS:2074` on all 57 clock polls. Of the
+52 with a clock value at presentation, 44 carry it unchanged and eight
+overwrite it before the split. Compare the 44 carried values to each run's
+own presentation, already checked by the separate elapsed digests. Compare
+the other 1,649 words and all 1,693 ink bytes directly across sources.
+
+At the end of each update the actor backing, RNG and both map planes
+match the archive. Of the 1,693 complete data segments, 1,289 match
+byte for byte. Across the other 404 updates the only differing addresses
+are `78C0..78C1`, `799E`, `79A0..79A2` and `79C4`. Pin the complete computed
+post-update stream and the complete bytewise XOR with the DOS observations,
+including those differences. This does not establish interrupt or sound timing.
+
+Run the optional audit on Linux with the private archive and the interpreter
+pinned by `tools/requirements-unicorn-linux.txt`:
+
+```sh
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py "$LEVEL7_ARCHIVE"
+```
+
+The regular `natural_campaign_clear_cpp` CTest only needs the reference
+digests. Neither private recordings nor an interpreter are needed to run it.
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the

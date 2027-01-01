@@ -1,11 +1,13 @@
-"""Negative controls for campaign effects and retained storage on Levels 6 and 7."""
+"""Negative controls for campaign effects and retained storage on Levels 5-7."""
 from collections import Counter
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import struct
 import unittest
 
+from campaign_actor_pass import ActorHandoff
 import campaign_effect_playback as effects
 import level7_boss_links as boss_links
 import natural_explosion_playback as blast
@@ -13,10 +15,60 @@ import level6_flyer_motion as flyers
 import level5_timed_motion as timed
 import level7_campaign_timers as level7
 import natural_campaign_clear as campaign
+import natural_level5_storage as five
+import natural_level6_storage as six
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
 from level4_flyer_motion import RandomWords
 from level7_boss_motion import BossDebris, BossMotion
+
+
+class ActorHandoffTests(unittest.TestCase):
+    @staticmethod
+    def check(profile, tick, raw, state):
+        stream = ActorHandoff(profile)
+        stream.observe(tick, raw, state)
+        stream.finish()
+
+    def test_pre_player_changes(self):
+        # Reproduce the seven accepted mutations in isolation. Keep only the
+        # first affected live record; the other backing and planes are synthetic.
+        for window, tick, key, record, native in (
+                (five.REPLAY, 12275, 'links', [], []),
+                (five.REPLAY, 12278, 'words', [], []),
+                (five.REPLAY, 12327, 'debris', [3216, 49198, 0, 4, 0, 0, 1, 104, 0], None),
+                (five.REPLAY, 12332, 'collapse',
+                 [38, 35, 7776, 7798, 3, 32771, 0, 3, 0, 3, 0, 1, 3, 24, 12],
+                 [7776, 7798, 32771, 0, 3, 0, 3, 3, 0, 1, 24]),
+                (six.REPLAY, 16505, 'links', [], []),
+                (six.REPLAY, 18294, 'collapse',
+                 [103, 31, 11366, 11374, 121, 32889, 0, 11, 0, 7, 0, 1, 11, 10, 5],
+                 [11366, 11374, 32889, 0, 11, 0, 7, 11, 0, 1, 10]),
+                (six.REPLAY, 18297, 'debris', [5504, 49223, -39, 0, -39, 0, 1, 105, 0], None)):
+            cells = window.width * window.height
+            state = dict(level=window.level, logic_tick=window.clock + tick - window.first,
+                         random_seed=42, dimensions=[window.width, window.height], tiles_hex='00' * cells,
+                         words_hex='00' * (2 * cells), debris=[], collapse=[])
+            raw = bytearray(1612)
+            damage = dict(last_live_debris=199, debris=[], collapse=[])
+            if record:
+                state[key] = [record]
+                damage[key] = [record if native is None else native]
+                damage['last_live_debris'] += int(key == 'debris')
+            reference = struct.pack('<H1612xI', tick, 42) + bytes(3 * cells)
+            live = json.dumps(damage, sort_keys=True, separators=(',', ':')).encode('ascii')
+            profile = window._replace(actors=hashlib.sha256(reference).hexdigest(),
+                                      damage=hashlib.sha256(live).hexdigest())
+            with self.subTest(level=window.level, tick=tick, field=key):
+                self.check(profile, tick, raw, state)
+                if key == 'links':
+                    raw[1607] ^= 1
+                elif key == 'words':
+                    state['words_hex'] = '00000001' + state['words_hex'][8:]
+                else:
+                    record[0 if key == 'debris' else 2] ^= 1
+                with self.assertRaisesRegex(EvidenceError, 'handoff damage' if record else 'handoff differs'):
+                    self.check(profile, tick, raw, state)
 
 
 class BossEffectTests(unittest.TestCase):
@@ -206,24 +258,27 @@ class BossEffectTests(unittest.TestCase):
 
     def test_instruction_handoff_layout(self):
         raw = bytes(range(256)) * 6 + bytes(range(76))
-        state = dict(logic_tick=18237, random_seed=0x1234abcd, dimensions=[140, 52],
+        state = dict(level=7, debris=[], collapse=[], logic_tick=18237, random_seed=0x1234abcd, dimensions=[140, 52],
                      tiles_hex='47' * 7280, words_hex='0102' * 7280)
         expected = (bytes.fromhex('6856') + raw + bytes.fromhex('cdab3412') +
                     bytes([0x47]) * 7280 + bytes([1, 2]) * 7280)
-        self.assertEqual(campaign.actor_pass_sample(22120, raw, state), expected)
-        for override in (dict(random_seed=True), dict(random_seed=-1), dict(random_seed=1 << 32),
+        handoff = ActorHandoff(campaign.REPLAY)
+        handoff.observe(22120, raw, state)
+        self.assertEqual(handoff.actors.digest(), hashlib.sha256(expected).digest())
+        for override in (dict(level=5), dict(random_seed=True), dict(random_seed=-1), dict(random_seed=1 << 32),
                          dict(dimensions=[52, 140]), dict(logic_tick=18236),
-                         dict(tiles_hex='47', words_hex='00' * 21839)):
+                         dict(tiles_hex='47', words_hex='00' * 21839), dict(debris=[[0] * 8]),
+                         dict(collapse=[[0] * 14]), dict(collapse=[[0] * 14 + [True]])):
             with self.subTest(field=next(iter(override))), self.assertRaisesRegex(EvidenceError, 'handoff'):
-                campaign.actor_pass_sample(22120, raw, dict(state, **override))
+                handoff.observe(22120, raw, dict(state, **override))
         for tick, record in ((22119, raw), (22120, raw[:-1]), (23813, raw)):
             with self.subTest(tick=tick), self.assertRaisesRegex(EvidenceError, 'handoff'):
-                campaign.actor_pass_sample(tick, record, state)
+                handoff.observe(tick, record, state)
 
 
     def test_instruction_handoff_scratch(self):
         def sample(tick, before, now, ink=0):
-            state = dict(logic_tick=campaign.DOS_CLOCK + tick - campaign.FIRST,
+            state = dict(level=7, logic_tick=campaign.DOS_CLOCK + tick - campaign.FIRST,
                          random_seed=0, dimensions=[140, 52], tiles_hex='00' * 7280,
                          words_hex='00' * 14560, debris=[], collapse=[])
             observed = campaign.ActorPass()

@@ -5,6 +5,7 @@ import json
 import struct
 from pathlib import Path
 
+from campaign_actor_pass import ActorHandoff, ReplayWindow
 from campaign_effect_playback import CampaignEffects
 from level7_boss_links import BossLinks
 import campaign_actor_backing as backing
@@ -13,7 +14,6 @@ import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
 from level7_campaign_timers import TimedActors
-from natural_level2 import cpp_damage
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
@@ -29,15 +29,19 @@ DOS_SCRATCH_SHA = '97929d692046a8ab7c371d6882ba9d6a2b059c7f5d7cad1558ebaebebc4e0
 # Elapsed hundredths have different inputs: observed DOS clock vs. the pinned step.
 DOS_ELAPSED_SHA = 'bb49e1c4003af4bc03b465e7a24ac3f530a6d34d1aba2067f56160ef9a242e7d'
 CPP_ELAPSED_SHA = 'c9ffa6ebda837f5c8cf8597ac37142402c52e50161ca73184934117b2d9ac409'
-# Instruction replay of the captured presentation states, not a third DOS capture.
-CPU_HANDOFF_SHA = '0c9dba1ec81f7646fed8ea1aa44e08ff6502c333e5a680f9556cd27f039a65be'
-CPU_LIVE_SHA = '45c9e2d74fe9cdd886a4775c3b79c43b18db13a6a4a3831bf31a36d4ecdb3d49'
 CPU_CURSOR_SHA = '8d5d49951089dd6c87ef4d115314b0306dba287290f7dac9a2d244708ba741f3'
 CPU_INK_SHA = '719b93bcb5caf321b1b472036c8b740dbeceda7cf826ea52bf81d7373c1e6f61'
 # C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
 CPP_RESULTS_SHA = '27c57567c649998073d2c9c49435b3e548c8213bc4a7c2fa688b0b6187b3154a'
 PICKUP, CLEAR, LAST = 23758, 23812, 24165
+
+# Original instruction replay, distinct from the two observed DOS phases.
+REPLAY = ReplayWindow(
+    7, FIRST, CLEAR, DOS_CLOCK, 140, 52,
+    actors='0c9dba1ec81f7646fed8ea1aa44e08ff6502c333e5a680f9556cd27f039a65be',
+    damage='45c9e2d74fe9cdd886a4775c3b79c43b18db13a6a4a3831bf31a36d4ecdb3d49',
+)
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))
 
@@ -234,29 +238,16 @@ def campaign_rows(case, *, first, last, level, clear, route_sha):
                 and footer['original_fidelity_claim'] is False and not stream.read(1), 'campaign footer differs')
 
 
-def actor_pass_sample(tick, raw, state):
-    # The unmodified program reaches 7EEA before either player call. Match
-    # its two map planes in native byte order, including unoccupied cells.
-    require(integer(tick, FIRST, CLEAR) and len(raw) == 1612 and
-            state['logic_tick'] == DOS_CLOCK + tick - FIRST and state['dimensions'] == [140, 52] and
-            integer(state['random_seed'], 0, 0xffffffff), f'{tick}: invalid Level 7 handoff header')
-    tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
-    require(len(tiles) == 7280 and len(words) == 14560, f'{tick}: invalid Level 7 handoff planes')
-    return struct.pack('<H', tick) + raw + struct.pack('<I', state['random_seed']) + tiles + words
-
-
 class ActorPass:
     """Compare the pre-player snapshot to the original instructions at 7EEA."""
 
     def __init__(self):
-        self.actors = hashlib.sha256()
-        self.damage = hashlib.sha256()
+        self.handoff = ActorHandoff(REPLAY)
         self.cursor = hashlib.sha256()
         self.ink = hashlib.sha256()
 
     def observe(self, tick, raw, state, present, scratch):
-        self.actors.update(actor_pass_sample(tick, raw, state))
-        self.damage.update(json.dumps(cpp_damage(state), sort_keys=True, separators=(',', ':')).encode('ascii'))
+        self.handoff.observe(tick, raw, state)
         # A clock value carried unchanged is still verified by CPP_ELAPSED_SHA.
         # Include every other word in the common CPU digest, even at a clock poll.
         if not (elapsed_sample(tick, present[0]) and scratch[0] == present[0]):
@@ -264,8 +255,7 @@ class ActorPass:
         self.ink.update(struct.pack('<HB', tick, scratch[1]))
 
     def finish(self):
-        require(self.actors.hexdigest() == CPU_HANDOFF_SHA, 'Level 7 handoff differs from original instruction replay')
-        require(self.damage.hexdigest() == CPU_LIVE_SHA, 'Level 7 handoff damage differs')
+        self.handoff.finish()
         require(self.cursor.hexdigest() == CPU_CURSOR_SHA and self.ink.hexdigest() == CPU_INK_SHA,
                 'Level 7 handoff scratch differs')
 

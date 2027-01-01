@@ -4,6 +4,10 @@ from pathlib import Path
 from source_guardrails import mask_cpp, source_files, unqualify_definitions
 
 
+OPERATIONS_HEADER = (r"\bclass\s+GameplayOperations\s*:\s*protected\s+"
+                     r"GameplayFields<std::unique_ptr<GameplayFixture>>\s*\{")
+
+
 def argument_names(parameters: str) -> list[str]:
     parts, start, depth = [], 0, 0
     for index, char in enumerate(parameters):
@@ -32,7 +36,7 @@ def argument_names(parameters: str) -> list[str]:
 def private_operation_signatures(header: str) -> set[str]:
     """Recognize simple out-of-line private members, never nested types or inline bodies."""
     masked = mask_cpp(header)
-    owner = re.search(r"\bclass\s+GameplayOperations\s*\{", masked)
+    owner = re.search(OPERATIONS_HEADER, masked)
     if not owner:
         return set()
     signatures = set()

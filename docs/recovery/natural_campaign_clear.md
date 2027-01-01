@@ -112,6 +112,41 @@ records and gameplay frames matched DOS. Only the diagnostic projection
 changes. On the fatal update the head becomes kind 14, so offset 2 and
 `health[2]` are again the ordinary timer (60), not the reserve.
 
+### Six segment links
+
+The [GRAN file layout](gran_resource_layout.md) ends in six 16-byte links.
+At `1000:7EBB` a nonzero count at DS:79F9 calls `432A` before the actor
+pass. Read coordinates from the **presentation**, not the moved head.
+The two springs multiply the relative displacement plus offset by the gain
+and add a signed Y bias. The four orbits advance a 7-bit phase and use
+the original Real48 sine table at DS:7BDA (X is 32 samples ahead).
+The independent [orbit sweep](../../tools/audit_gran_orbit.py) covers
+all 32,768 phase/radius pairs. No host trigonometric approximation is used.
+
+On this route each of the six live segments uses exactly one forward serial
+at actor offset 14 (`6362..63BD`). The spring response at `5872` only
+subtracts resistance from magnitudes strictly above the threshold.
+An orbit replaces the position and clears velocity, retaining the fractional
+words. Before the fatal hit the checker predicts all 38 actor bytes and
+eight visual bytes for 2,854 spring and 5,708 orbit steps, including 833
+animation advances. At tick 22,120 the first spring gives (60, -50) in
+8.8 units, moving (92, 118) to (92, 117) with remainders (60, 206).
+
+The links themselves keep updating through tick 23,812, including the
+fatal tick and after cleanup. At `3441` and `3453` removing a visual
+decrements only indices **above** the removed one. At 23,666 removing
+8 and 2 moves target 6 to 5 but leaves self 2 alone. At 23,678 slots 4
+and 2 both precede self 5, moving it to 3. At 23,750 only the two player
+visuals remain active, yet the links read (1022, 243) from physical row 2.
+
+Run `python -B tools/audit_boss_effects.py <private-level7.zip>` to check
+the DOS presentation and post-update records and all 3,386 sine tables.
+`natural_campaign_clear_cpp` checks the same predictions at the earlier
+C++ `after_nonplayers` handoff. Both cover 10,158 links, 158 phase wraps,
+26 rebased records after effect removals, and 60 reads outside the active
+visual count. The intermediate C++ boundary is a prediction, not a third
+DOS sample. This does not cover arbitrary GRAN groups or two-player play.
+
 ### Which flame wins
 
 The optional Level 7 damage trace adds `boss_scratch`: the physical

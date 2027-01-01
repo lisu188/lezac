@@ -6,6 +6,7 @@ import struct
 from pathlib import Path
 
 from campaign_effect_playback import CampaignEffects
+from level7_boss_links import BossLinks
 import campaign_actor_backing as backing
 from level7_boss_motion import BossMotion, CLEANUP, DEFEAT, DOS_CLOCK, FIRST
 import natural_level5_entry as campaign
@@ -233,6 +234,7 @@ def check_case(case):
     debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     hp_before = contact = last_cell = present = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
+    links = BossLinks(effects.descriptors)
     motion = BossMotion(effects.descriptors)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
@@ -262,6 +264,7 @@ def check_case(case):
             if phase == 'present':
                 before, tiles, seed = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
             elif phase == 'after_nonplayers':
+                links.step(tick, DOS_CLOCK + tick - FIRST, before, raw, live=tick < DEFEAT)
                 debit = contact[3] if tick <= DEFEAT else 0
                 motion.step(tick, before, raw, tiles, seed, state['random_seed'], debit, actor_pass=True)
         if tick <= CLEAR and phase in backing.PHASES:
@@ -292,6 +295,7 @@ def check_case(case):
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
+                boss_links=links.finish(),
                 checkpoints=count, effects=totals, boss_motion=motion.finish(), original_fidelity_claim=False)
 
 

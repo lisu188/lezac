@@ -25,9 +25,43 @@ void compare(const lezac::resources::SoundBank& bank,uint16_t cursor,SoundInterr
     require(work.callbacks==1 && work.dispatchedInstructions>=24 && work.dispatchedInstructions<128,"runtime work not accounted");
     if(!active)require(work.dispatchedInstructions==24 && work.portReads==0 && work.portWrites==0,"idle work differs");
 }
+
+// Level 7, tick 23547. The two calls to 165A share the INT 1Ch counters.
+void checkBossRequests(const lezac::resources::SoundBank& bank) {
+    const auto matchesDos = [&](int before, int between, int after) {
+        SoundEngine game(bank);
+        game.restoreLatchForFixture({false, 4, 60000});
+        game.restoreInterruptForFixture({0, 1, 1});
+        const auto advance = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i) game.advanceSoundInterruptWorkOrdered();
+        };
+        advance(before);
+        require(game.latchSoundRequest(39, 6), "first boss-frame request rejected");
+        advance(between);
+        require(game.latchSoundRequest(61, 12), "second boss-frame request rejected");
+        advance(after);
+        const auto latch = game.latch();
+        const auto irq = game.interruptState();
+        return latch.active && latch.currentSelector == 12 && latch.latchedOffset == 61 &&
+               irq.accumulator == 1 && irq.gateTick == 2 && irq.periodTicks == 2;
+    };
+
+    // Original-instruction replay over these 165 placements, not measured IRQ times.
+    // The first bank step loads period two. The second request preserves its phase.
+    for (int total = 0; total <= 8; ++total) {
+        for (int before = 0; before <= total; ++before) {
+            for (int between = 0; between <= total - before; ++between) {
+                const int after = total - before - between;
+                const bool expected = between > 0 && after == between % 2;
+                require(matchesDos(before, between, after) == expected, "boss-frame IRQ placement differs");
+            }
+        }
+    }
+}
 }
 int main(int argc,char** argv){try{
     require(argc==2,"expected sound bank path");const auto bank=lezac::resources::loadRawSon(argv[1]);
+    checkBossRequests(bank);
     std::size_t cases=0;
     for(unsigned cursor=0;cursor<130;++cursor)
         for(uint8_t acc:{uint8_t{0},uint8_t{1},uint8_t{254},uint8_t{255}})
@@ -57,5 +91,5 @@ int main(int argc,char** argv){try{
     live.skipClockedSamples(kAudioSampleRate);
     require(!live.latch().active && live.interruptWorkState().callbacks==live.clockState().interrupts &&
             live.interruptWorkState().dispatchedInstructions>live.clockState().interrupts*24,"live clock did not use runtime IRQ");
-    std::cout<<"sound_interrupt_runtime=ok cases="<<cases<<" canonical_owner=1 live_route=1 idle_work=24 host_schedule_unchanged=1\n";
+    std::cout<<"sound_interrupt_runtime=ok cases="<<cases<<" canonical_owner=1 live_route=1 idle_work=24 host_schedule_unchanged=1 boss_irq_placements=165\n";
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

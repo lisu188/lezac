@@ -36,8 +36,16 @@ result, then wraps the resulting cell to 16 bits. Actor visual coordinates
 independently confirm selected cells 0, 32748, 59, 1220 and 1953. The retirement
 scenes create no actor. Constructor admission and animation parameters are unchanged.
 
+`CollapseRectangle::fractureActorCell` owns the placement arithmetic. On the
+[natural Level 7 route](natural_campaign_clear.md), tick 22596, the 4 by 7
+rectangle spans cells 4820..5663. Original instruction replay from the saved
+presentation observes 16 fragments, then a column draw at 558C that advances
+the seed from 3832174980 to 945541013. The distance is 3, giving cell 5660
+and pixel (480, 320). Only 5661 and 5662 are occupied on the bottom row:
+the draw ranges over columns, not surviving tiles.
+
 The separate `collapse_removal.hpp` helper reproduces the signed endpoint walk
-and actor arithmetic. It deliberately introduces no arbitrary traversal clamp.
+without an arbitrary traversal clamp.
 Some endpoint combinations do not terminate under the original comparisons.
 The unit visitor interrupts a synthetic full cycle to verify that the C++ helper
 has no hidden cap; those unbounded combinations are not executed in the original

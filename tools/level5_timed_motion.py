@@ -23,7 +23,7 @@ def visual(raw, index):
 def small_edges(plane, x, y, *, width=110, height=62):
     # 65DA..6642 tests one cell per side. Column 108 is reached three times.
     col, line = (x + 4) // 8, y // 8
-    require((width, height) in ((110, 62), (180, 64)) and len(plane) == width * height and
+    require((width, height) in ((110, 62), (180, 64), (140, 52)) and len(plane) == width * height and
             1 <= col < width - 1 and 1 <= line < height - 2,
             'small bomb outside recorded map')
     center = line * width + col
@@ -125,7 +125,7 @@ def transient_step(row, shown, frame, desc, stats):
 
 
 def burst(records, count, point, draws, kind, desc):
-    require(kind in (12, 13, 14, 16), 'unobserved particle burst')
+    require(kind in (12, 13, 14, 15, 16), 'unobserved particle burst')
     size = 2 if kind == 12 else kind - 11
     require(count + size <= 30, 'insufficient backing for particles')
     # Corpses draw the reward and sound before any fragment velocities.
@@ -150,11 +150,17 @@ def far_draws(row, shown, pre, clock):
 
 
 def remove(records, index, active):
-    # 3358..340A shifts the live records, leaving the old tail untouched.
+    # 3358..340A compacts both tables independently, leaving the former
+    # tail in place. GRAN can assign an earlier actor a later visual.
+    removed = records[index][0][1]
+    require(2 <= removed < active + 2, 'invalid retired visual')
     for j in range(index, active - 1):
-        row, picture = records[j + 1]
-        records[j] = row.copy(), picture.copy()
-        records[j][0][1] -= 1
+        records[j][0][:] = records[j + 1][0]
+    for j in range(removed - 2, active - 1):
+        records[j][1][:] = records[j + 1][1]
+    for row, _ in records[:active - 1]:
+        if row[1] > removed:
+            row[1] -= 1
 
 
 def launch_velocity(vx, vy):

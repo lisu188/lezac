@@ -13,6 +13,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -194,6 +195,87 @@ private:
     void record(uint32_t a, uint16_t value, uint8_t size) {
         store(a, value, size);
         writes.push_back({a, size, value});
+    }
+};
+
+// Run the timer one instruction at a time, then compare two ways to resume the
+// interrupted operation. The callers own the operation-specific accounting.
+template<class Operation, const IrqPolicy& irq>
+class TimerReplay {
+    Operation& active;
+    Memory<irq>& memory;
+    const core::TimerIrqBus bus;
+    const char* label;
+    unsigned steps = 0;
+    static constexpr auto all = [](uint16_t count) { return count; };
+
+    void check(bool condition, const char* detail) const {
+        if (!condition) throw std::runtime_error(std::string(label) + detail);
+    }
+
+    bool rejectsIrq() {
+        try {
+            active.deliverTimerInterrupt(bus);
+        } catch (const std::logic_error&) {
+            return true;
+        }
+        return false;
+    }
+
+    uint64_t deliveries() const {
+        const auto& state = active.snapshot();
+        if constexpr (requires { state.timerDeliveries; }) return state.timerDeliveries;
+        else return state.cpu.timerDeliveries;
+    }
+
+public:
+    TimerReplay(Operation& operation, Memory<irq>& image, const char* name)
+        : active(operation), memory(image), bus(image.bus()), label(name) {
+        memory.store(0x70, 0x0fbe);
+        memory.store(0x72, 0x1000);
+        memory.store(0x46c, 100);
+        memory.store(0x46e, 0);
+        memory.bytes[0x440] = 2;
+        memory.bytes[0x43f] = 0xa5;
+        memory.bytes[0x1aa20 + 0x79c4] = 0;
+    }
+
+    void partialCopy(const char* missing, const char* mismatch, uint8_t width = 0) {
+        const auto before = active.registers();
+        const auto writes = memory.writes.size();
+        require(before.cx > 1, missing);
+        active.advance(1, bus, [](uint16_t) { return uint16_t{1}; });
+        const auto after = active.registers();
+        require(after.ip == before.ip && after.cx == before.cx - 1 &&
+                memory.writes.size() == writes + 1 && (!width || memory.writes.back().size == width), mismatch);
+    }
+
+    void interrupt(uint64_t expectedDeliveries) {
+        active.deliverTimerInterrupt(bus);
+        check(rejectsIrq() && deliveries() == expectedDeliveries, " nesting/accounting differs");
+        while (active.interruptInProgress()) {
+            check(steps++ < 4096, " did not return");
+            active.advance(1, bus, all);
+            active = Operation(active.snapshot());
+        }
+    }
+
+    [[nodiscard]] bool finishAndRejectIrq() {
+        auto other = active;
+        auto otherMemory = memory;
+        const auto otherBus = otherMemory.bus();
+        while (!active.finished()) {
+            check(steps++ < 3'000'000, " continuation stalled");
+            active.advance(1, bus, all);
+        }
+        while (!other.finished()) {
+            check(steps++ < 6'000'000, " alternate stalled");
+            other.advance(17, otherBus, all);
+            other = Operation(other.snapshot());
+        }
+        check(active.snapshot() == other.snapshot() && memory.bytes == otherMemory.bytes &&
+              memory.writes == otherMemory.writes, " continuation grant/snapshot differs");
+        return rejectsIrq();
     }
 };
 

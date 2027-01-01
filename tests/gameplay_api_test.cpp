@@ -1094,6 +1094,20 @@ void compareSessionAndReplay(const resources::AssetCatalog& assets, int level, i
     replay.buildBackdropBuffer();
     require(*live.snapshotOwned() == replay.fixture(), "initial recovered session state differs");
     const auto initial = live.snapshotOwned();
+    const auto held = live.view();
+    const auto detached = replay.view();
+    replay.fixture().score_ = 100;
+    replay.fixture().score2_ = 200;
+    replay.fixture().fireLatches_.second = true;
+    replay.fixture().sharedWait_ = {17, true};
+    live.restoreFixture(replay.fixture());
+    replay.replaceFixture(*initial);
+    require(held.score_ == 100 && held.score2_ == 200 &&
+            !held.reentryFire1_ && held.reentryFire2_ &&
+            held.noActivePlayerTicks_ == 17 && held.levelRestartPromoted_ &&
+            detached.score_ == initial->score_ && !detached.reentryFire2_,
+            "held views must follow their own fixture across replacement");
+    live.restoreFixture(*initial);
     for (const auto player : std::array<uint8_t, 2>{1, 2}) {
         replay.setFireLatch(player, true);
         require(*initial != replay.fixture(), "fixture equality omitted a player fire latch");
@@ -1793,6 +1807,8 @@ int main(int argc, char** argv) {
     static_assert(!std::is_move_constructible_v<diagnostics::GameplayReplay>);
     static_assert(!std::is_convertible_v<GameSession*, detail::GameplayOperations*>);
     static_assert(!std::is_convertible_v<diagnostics::GameplayReplay*, detail::GameplayOperations*>);
+    static_assert(!std::is_constructible_v<GameplayView, GameplayFixture&&>);
+    static_assert(std::is_same_v<decltype(GameplayView::score_), const uint32_t&>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::monsters_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::actorSlots_)>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(GameplayView::mapPlaneMemory_)>>);

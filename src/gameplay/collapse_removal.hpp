@@ -24,8 +24,4 @@ void visitCollapseRemovalWords(uint16_t first, uint16_t right, uint16_t last,
     } while (signedCollapseEndpoint(right) <= signedCollapseEndpoint(last));
 }
 
-constexpr uint16_t collapseActorCell(uint16_t lastWordOffset, uint16_t distance) {
-    return static_cast<uint16_t>((lastWordOffset >> 1) - distance);
-}
-
 }  // namespace lezac::gameplay

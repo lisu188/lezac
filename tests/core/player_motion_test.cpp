@@ -85,40 +85,19 @@ struct Driver {
         return used;
     }
 };
-uint64_t irqCheck(PlayerMotionOperation active,Memory memory,bool partial) {
-    memory.store(0x70,0x0fbe);memory.store(0x72,0x1000);memory.store(0x46c,100);memory.store(0x46e,0);
-    memory.bytes[0x440]=2;memory.bytes[0x43f]=0xa5;memory.bytes[0x1aa20+0x79c4]=0;
-    const auto bus=memory.bus();const auto all=[](uint16_t n) { return n; };
-    if (partial) {
-        const auto before=active.registers();const auto writes=memory.writes.size();
-        require(before.cx>1,"Player partial-copy IRQ lacks bytes");
-        active.advance(1,bus,[](uint16_t) { return uint16_t{1}; });
-        require(active.registers().ip==before.ip && active.registers().cx==before.cx-1 &&
-            memory.writes.size()==writes+1,"Player partial copy did not transfer one byte");
-    }
-    const auto before=active.registers();const auto deliveries=active.snapshot().cpu.timerDeliveries;
-    const auto instructions=active.snapshot().cpu.timerInstructions;
-    active.deliverTimerInterrupt(bus);
-    bool nested=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { nested=true; }
-    require(nested && active.snapshot().cpu.timerDeliveries==deliveries+1,"Player IRQ nesting/accounting differs");
-    unsigned steps=0;
-    while (active.interruptInProgress()) {
-        require(steps++<4096,"Player IRQ did not return");active.advance(1,bus,all);
-        active=PlayerMotionOperation(active.snapshot());
-    }
-    require(active.registers()==before && memory.word(0x40,0x6c)==101,"Player IRQ did not restore CPU/BIOS tick");
-    auto other=active;auto otherMemory=memory;const auto otherBus=otherMemory.bus();
-    const auto irqInstructions=active.snapshot().cpu.timerInstructions-instructions;
-    while (!active.finished()) { require(steps++<3000000,"Player IRQ continuation stalled");active.advance(1,bus,all); }
-    while (!other.finished()) {
-        require(steps++<6000000,"Player IRQ alternate stalled");other.advance(17,otherBus,all);
-        other=PlayerMotionOperation(other.snapshot());
-    }
-    require(active.snapshot()==other.snapshot() && memory.bytes==otherMemory.bytes && memory.writes==otherMemory.writes,
-        "Player IRQ continuation grant/snapshot differs");
-    bool ended=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { ended=true; }
-    require(ended && irqInstructions>0,"Finished player admitted IRQ or IRQ did not dispatch");
-    return irqInstructions;
+uint64_t irqCheck(PlayerMotionOperation active, Memory memory, bool partial) {
+    traceio::TimerReplay replay(active, memory, "Player IRQ");
+    if (partial)
+        replay.partialCopy("Player partial-copy IRQ lacks bytes", "Player partial copy did not transfer one byte");
+
+    const auto before = active.registers();
+    const auto instructions = active.snapshot().cpu.timerInstructions;
+    replay.interrupt(active.snapshot().cpu.timerDeliveries + 1);
+    require(active.registers() == before && memory.word(0x40, 0x6c) == 101,
+            "Player IRQ did not restore CPU/BIOS tick");
+    const auto elapsed = active.snapshot().cpu.timerInstructions - instructions;
+    require(replay.finishAndRejectIrq() && elapsed > 0, "Finished player admitted IRQ or IRQ did not dispatch");
+    return elapsed;
 }
 void replay(const char* path,const char* root) {
     require(std::filesystem::file_size(path)==49667615,"Player corpus size differs");

@@ -15,6 +15,15 @@ decoder tail before decoding words, and applies the word tail afterwards.
 and overlapping map reads. A small allocation can alias an object tail with
 the later word allocation, so this write order is significant.
 
+The C++26 map and ZBG readers share `expandRle3`. Each complete three-byte
+group specifies two runs: high nibble plus one of byte 1, then low nibble
+plus one of byte 2. Stop after either run reaches the target. Each new run
+overwrites the previous endpoint, so only level planes append one final
+inclusive byte before splitting off the tail. The ZBG loader counts cursor
+advances inside the declared payload and crops to 64,000 pixels. It rejects
+a short stream, even one that advances 63,999 pixels. This is a C++ input
+validation rule, not evidence about malformed files in DOS.
+
 ## Rebuilding the shipped compressed input
 
 The JSON rows describe the result of decoding just the stored bytes into a

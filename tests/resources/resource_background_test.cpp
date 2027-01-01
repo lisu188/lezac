@@ -104,22 +104,29 @@ int main() {
     std::remove(rawSmallPath.c_str());
     if (!rawSmall) return 5;
 
-    std::vector<uint8_t> shortRle(773, 0);
+    const auto rejectsShortRle = [](const std::vector<uint8_t>& bytes) {
+        const std::string path = "resource_background_short_rle.raw";
+        writeBinary(path, bytes);
+        bool rejected = false;
+        try {
+            lezac::resources::Palette palette{};
+            lezac::resources::loadRawBackground(path, palette);
+        } catch (const std::runtime_error&) {
+            rejected = true;
+        }
+        std::remove(path.c_str());
+        return rejected;
+    };
+    std::vector<uint8_t> shortRle(770, 0);
     shortRle[768] = 3;
-    shortRle[770] = 0x00;
-    shortRle[771] = 0x01;
-    shortRle[772] = 0x02;
-    const std::string shortRlePath = "resource_background_short_rle.raw";
-    writeBinary(shortRlePath, shortRle);
-    bool shortDecode = false;
-    try {
-        lezac::resources::Palette palette{};
-        lezac::resources::loadRawBackground(shortRlePath, palette);
-    } catch (const std::runtime_error&) {
-        shortDecode = true;
-    }
-    std::remove(shortRlePath.c_str());
-    if (!shortDecode) return 6;
+    shortRle.insert(shortRle.end(), {0x00, 0x01, 0x02});
+    if (!rejectsShortRle(shortRle)) return 6;
+
+    // 63,999 pixels: neither the inclusive map endpoint nor a group beyond
+    // the declared payload may complete the screen.
+    raw[raw.size() - 3] = 0xfe;
+    raw.insert(raw.end(), {0xff, 0x56, 0x78});
+    if (!rejectsShortRle(raw)) return 7;
 
     std::cout << "resource_background=ok json=4 raw=64000 palette=256 guards=4\n";
     return 0;

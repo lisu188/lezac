@@ -790,6 +790,12 @@ jobs:
         run: python -B tools/check_source_guardrails.py
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - name: Check standalone gameplay runtime before building the app
+        run: |
+          set -e
+          cmake --build build --parallel --target lezac_gameplay_api_test
+          runtime=$(cat build/sdl3-runtime-Release.txt)
+          cmake -E compare_files "$runtime" "build/${runtime##*/}"
       - name: Build
         run: cmake --build build --parallel
       - name: Level decoder and startup map regressions

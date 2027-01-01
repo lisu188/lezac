@@ -28,7 +28,7 @@ class WindowTests(unittest.TestCase):
         window, geometry = self.acquire(123, xdo)
         self.assertEqual(window, "2097154")
         self.assertEqual(geometry, {"X": "0", "Y": "0", "WIDTH": "960", "HEIGHT": "600"})
-        self.assertEqual(calls, [("search", "--onlyvisible", "--pid", "123", "--name", "Larax"),
+        self.assertEqual(calls, [("search", "--all", "--onlyvisible", "--pid", "123", "--name", "Larax"),
                                  ("windowfocus", "--sync", "2097154"),
                                  ("getwindowgeometry", "--shell", "2097154")])
 
@@ -55,8 +55,23 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(self.acquire(123, stale))
         calls, fresh = self.probe(search="4194306")
         self.assertEqual(self.acquire(123, fresh)[0], "4194306")
-        self.assertEqual(calls[0][3], "123")
+        self.assertEqual(calls[0][4], "123")
         self.assertEqual(calls[1][-1], "4194306")
+
+    def test_focus_failure_after_unmap(self):
+        lost = subprocess.CalledProcessError(1, ["xdotool", "windowfocus", "--sync", "2097199"])
+        for empty in ("", subprocess.CalledProcessError(1, ["xdotool", "search"])):
+            with self.subTest(empty=empty):
+                xdo = Mock(side_effect=["2097199", lost, empty])
+                self.assertIsNone(self.acquire(123, xdo))
+                self.assertEqual(xdo.call_args_list[0], xdo.call_args_list[-1])
+
+    def test_focus_failure_on_still_visible_window(self):
+        lost = subprocess.CalledProcessError(1, ["xdotool", "windowfocus", "--sync", "2097199"])
+        xdo = Mock(side_effect=["2097199", lost, "2097199\n4194306"])
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            self.acquire(123, xdo)
+        self.assertIs(caught.exception, lost)
 
     def test_other_focus_error_fails(self):
         _, xdo = self.probe(subprocess.CalledProcessError(1, ["xdotool", "windowfocus"], stderr="BadMatch"))
@@ -84,13 +99,25 @@ class BufferedWindowTests(WindowTests):
 
 
 class MainMenuWindowTests(unittest.TestCase):
+    def test_focus_retries_only_after_the_owned_window_changes(self):
+        child = Mock(pid=123)
+        child.poll.return_value = None
+        lost = subprocess.CalledProcessError(1, ["xdotool", "windowfocus", "--sync", "2097199"])
+        xdo = Mock(side_effect=["2097199", lost, "4194306", "4194306", "", "X=0\nY=0\nWIDTH=960\nHEIGHT=600"])
+        self.assertEqual(window_geometry(child, xdo), {"X": "0", "Y": "0", "WIDTH": "960", "HEIGHT": "600"})
+        search = call("search", "--all", "--onlyvisible", "--pid", "123", "--name", "Larax")
+        self.assertEqual(xdo.call_args_list, [
+            search, call("windowfocus", "--sync", "2097199"), search,
+            search, call("windowfocus", "--sync", "4194306"), call("getwindowgeometry", "--shell", "4194306"),
+        ])
+
     def test_geometry_retries_with_same_child(self):
         child = Mock(pid=123)
         child.poll.return_value = None
         stale = subprocess.CalledProcessError(1, ["xdotool", "getwindowgeometry"], stderr="BadWindow")
         xdo = Mock(side_effect=["2097199", "", stale, "4194306", "", "X=0\nY=0\nWIDTH=960\nHEIGHT=600"])
         self.assertEqual(window_geometry(child, xdo), {"X": "0", "Y": "0", "WIDTH": "960", "HEIGHT": "600"})
-        search = call("search", "--onlyvisible", "--pid", "123", "--name", "Larax")
+        search = call("search", "--all", "--onlyvisible", "--pid", "123", "--name", "Larax")
         self.assertEqual(xdo.call_args_list, [
             search, call("windowfocus", "--sync", "2097199"), call("getwindowgeometry", "--shell", "2097199"),
             search, call("windowfocus", "--sync", "4194306"), call("getwindowgeometry", "--shell", "4194306"),
@@ -101,4 +128,4 @@ if __name__ == "__main__":
     result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__]))
     if not result.wasSuccessful():
         raise SystemExit(1)
-    print(f"bios_menu_window_contract=ok cases={result.testsRun} ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+    print(f"bios_menu_window_contract=ok cases={result.testsRun} ownership=pid visible=1 stale_focus=1 no_game_restart=1")

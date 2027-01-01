@@ -132,6 +132,7 @@ if(WIN32)
                 "$<TARGET_FILE:SDL3::SDL3-shared>" "$<TARGET_FILE_DIR:lezac_cpp>"
         VERBATIM)
     add_dependencies(lezac_cpp lezac_sdl3_runtime)
+    add_dependencies(lezac_gameplay lezac_sdl3_runtime)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_target_properties(lezac_cpp PROPERTIES
         BUILD_RPATH "$<TARGET_FILE_DIR:SDL3::SDL3-shared>"
@@ -8526,7 +8527,7 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bios_menu_window.py)
         set_tests_properties(bios_menu_window_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
-            PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=21 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+            PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=26 ownership=pid visible=1 stale_focus=1 no_game_restart=1")
         add_test(NAME level_intro_trail_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_level_intro_trail.py
                     $<TARGET_FILE:lezac_cpp>)

@@ -14,17 +14,29 @@ from check_main_menu_fixture import HEADER, ROOT, load_fixture, require, sha
 from intro_frame import intro
 
 
-def acquire_window(pid, xdo):
+def visible_windows(pid, xdo):
     try:
-        windows = xdo("search", "--onlyvisible", "--pid", str(pid), "--name", "Larax").split()
-        if not windows:
-            return None
-        window = windows[-1]
+        return xdo("search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "Larax").split()
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1 and not error.stderr:
+            return []
+        raise
+
+
+def acquire_window(pid, xdo):
+    windows = visible_windows(pid, xdo)
+    if not windows:
+        return None
+    window = windows[-1]
+    try:
         xdo("windowfocus", "--sync", window)
         geometry = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).splitlines())
         return window, geometry
     except subprocess.CalledProcessError as error:
-        if (error.cmd[1] == "search" and error.returncode == 1) or "BadWindow" in (error.stderr or ""):
+        if "BadWindow" in (error.stderr or ""):
+            return None
+        # SDL can unmap its startup window before focus, without a BadWindow diagnostic.
+        if error.cmd[1] == "windowfocus" and error.returncode == 1 and window not in visible_windows(pid, xdo):
             return None
         raise
 

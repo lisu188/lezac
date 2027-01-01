@@ -23513,7 +23513,6 @@ private:
     // solid for tiles 1..0x4C; the bottom edge additionally accepts the
     // 0x4D..0x52 jump-through platform class. Tiles >= 0x53 never collide.
     static bool solidTileSide(uint8_t t) { return lezac::diagnostics::GameplayReplay::solidTileSide(t); }
-    static bool solidTileBottom(uint8_t t) { return lezac::diagnostics::GameplayReplay::solidTileBottom(t); }
 
     lezac::gameplay::ActorTerrainWindow actorTerrainWindow(int x, int y) const { return gameplayReplay_.actorTerrainWindow(x, y); }
     lezac::gameplay::ActorTerrainWindow cacheActorTerrain(int x, int y) { return gameplayReplay_.cacheActorTerrain(x, y); }
@@ -23525,8 +23524,6 @@ private:
     bool collides(float x, float y) const { return gameplayReplay_.collides(x, y); }
 
     bool monsterCollides(float x, float y) const { return gameplayReplay_.monsterCollides(x, y); }
-
-    bool playerOverlaps(const Player& player, float x, float y, float w, float h) const { return gameplayReplay_.playerOverlaps(player, x, y, w, h); }
 
     int bombTypeIndex(BombType type) const { return gameplayReplay_.bombTypeIndex(type); }
 
@@ -24016,11 +24013,6 @@ private:
     void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
                       int& timer, int& damageCooldown, uint8_t startMarker) { return gameplayReplay_.damagePlayer(player, energy, lives, dead, timer, damageCooldown, startMarker); }
 
-    bool playerOverlapsTileArea(const Player& player, int tx0, int ty0,
-                                int tx1, int ty1) const { return gameplayReplay_.playerOverlapsTileArea(player, tx0, ty0, tx1, ty1); }
-
-    void damagePlayersInTileArea(int tx0, int ty0, int tx1, int ty1) { return gameplayReplay_.damagePlayersInTileArea(tx0, ty0, tx1, ty1); }
-
     void beginPlayerDeath(Player& player, int& energy, int& lives, bool& dead,
                           int& timer, uint8_t startMarker) { return gameplayReplay_.beginPlayerDeath(player, energy, lives, dead, timer, startMarker); }
 
@@ -24160,8 +24152,6 @@ private:
 
     bool updateSharedReentryFallback() { return gameplayReplay_.updateSharedReentryFallback(); }
 
-    void respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker) { return gameplayReplay_.respawnPlayerAtStart(player, energy, startMarker); }
-
     void restartCurrentLevelAfterDeath() { return gameplayReplay_.restartCurrentLevelAfterDeath(); }
 
     bool scoreQualifies(uint32_t score) const { return withGameplay([&](auto& game) -> decltype(auto) { return game.scoreQualifies(score); }); }
@@ -24280,11 +24270,6 @@ private:
                       float bx, float by, float bw, float bh) const { return gameplayReplay_.rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh); }
 
     void damageMonster(ActiveMonster& monster, int damage, bool updatedThisTick = false) { return gameplayReplay_.damageMonster(monster, damage, updatedThisTick); }
-
-    bool playerOverlapsAnyExplosionTile(const Player& player,
-                                        const std::vector<std::array<int, 2>>& tiles) const { return gameplayReplay_.playerOverlapsAnyExplosionTile(player, tiles); }
-
-    void damagePlayersInExplosion(const std::vector<std::array<int, 2>>& tiles) { return gameplayReplay_.damagePlayersInExplosion(tiles); }
 
     // The seeded full-update tile-damage fixture verifies the impact table
     // for kinds 1..8 and both velocity signs, including stationary fatal hits.

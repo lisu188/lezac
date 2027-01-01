@@ -65,8 +65,6 @@ public:
     using GameplayOperations::damageMonster;
     using GameplayOperations::damageMonstersInExplosion;
     using GameplayOperations::damagePlayer;
-    using GameplayOperations::damagePlayersInExplosion;
-    using GameplayOperations::damagePlayersInTileArea;
     using GameplayOperations::deathStateTimerFor;
     using GameplayOperations::destructionPercent;
     using GameplayOperations::applyPlayerDamage;
@@ -125,9 +123,6 @@ public:
     using GameplayOperations::placeBombAt;
     using GameplayOperations::placePlayerAtStart;
     using GameplayOperations::playCompatibilitySound;
-    using GameplayOperations::playerOverlaps;
-    using GameplayOperations::playerOverlapsAnyExplosionTile;
-    using GameplayOperations::playerOverlapsTileArea;
     using GameplayOperations::playerWalkVelocity;
     using GameplayOperations::portalDownControl;
     using GameplayOperations::prepareHudObjectives;
@@ -163,7 +158,6 @@ public:
     using GameplayOperations::resetLevel;
     using GameplayOperations::resetState2VisualCursor;
     using GameplayOperations::resolveDamagePhase;
-    using GameplayOperations::respawnPlayerAtStart;
     using GameplayOperations::restartCurrentLevelAfterDeath;
     using GameplayOperations::retireActor;
     using GameplayOperations::runActorMotionPrefix;
@@ -187,7 +181,6 @@ public:
     using GameplayOperations::sharedActorEntries;
     using GameplayOperations::sharedActorVisualKey;
     using GameplayOperations::solidPixel;
-    using GameplayOperations::solidTileBottom;
     using GameplayOperations::solidTileSide;
     using GameplayOperations::spawnBonusDrop;
     using GameplayOperations::spawnExpiryParticles;

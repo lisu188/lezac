@@ -64,7 +64,6 @@ public:
     using GameplayOperations::damageLaneMemory;
     using GameplayOperations::damageMonster;
     using GameplayOperations::damageMonstersInExplosion;
-    using GameplayOperations::damagePlayer;
     using GameplayOperations::damagePlayersInExplosion;
     using GameplayOperations::damagePlayersInTileArea;
     using GameplayOperations::deathStateTimerFor;
@@ -217,7 +216,6 @@ public:
     using GameplayOperations::advanceFrameTail;
     using GameplayOperations::updateCameraShake;
     using GameplayOperations::updateCollapseRecords;
-    using GameplayOperations::updateDamageCooldowns;
     using GameplayOperations::updateDebrisRecords;
     using GameplayOperations::updateDyingPlayerMotion;
     using GameplayOperations::updateFlameRecords;

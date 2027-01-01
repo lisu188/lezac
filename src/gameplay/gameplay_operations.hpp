@@ -233,14 +233,11 @@ protected:
     void consumeMonsterObjectTiles(uint16_t footprint);
     void updateMonsters(float dt, uint64_t onlyOrder = 0);
     void releaseMonsterSlot(ActiveMonster& monster);
-    void updateDamageCooldowns();
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1);
     void finishPlayerSlot(uint8_t marker, bool refreshScore);
     void applyPlayerDamage(Player& player, int& energy, int& lives,
                            bool& dead, int& timer, uint8_t amount,
                            uint8_t startMarker);
-    void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
-                      int& timer, int& damageCooldown, uint8_t startMarker);
     bool playerOverlapsTileArea(const Player& player, int tx0, int ty0,
                                 int tx1, int ty1) const;
     void damagePlayersInTileArea(int tx0, int ty0, int tx1, int ty1);

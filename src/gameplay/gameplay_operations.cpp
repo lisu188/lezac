@@ -179,8 +179,6 @@ void GameplayOperations::resetLevel(int index, bool replaceMapAllocation ) {
         state2Visual2_ = {};
         state2Effect_ = {};
         state2Effect2_ = {};
-        damageCooldown_ = 0;
-        damageCooldown2_ = 0;
         playerContacts_.hits.fill(0);
         bombInventory_ = {};
         bombInventory2_ = {};
@@ -714,7 +712,6 @@ void GameplayOperations::updateWithControls(const FrameControls& controls, float
         if (ui_.snapshot().menu || levelFlow_.intro().active) return;
         // 1000:7ECB..7EE8 precedes the player calls at 7F59. New pickup
         // and collapse-fracture actors therefore start on the next frame.
-        updateDamageCooldowns();
         if (!(controls.hasPhysicalDownBanks ? controls.physicalCDown : controls.p1Down)) portalDownConsumed_[0] = false;
         if (!(controls.hasPhysicalDownBanks ? controls.physicalArrowDown : controls.p2Down)) portalDownConsumed_[1] = false;
         if (portalCooldown_ > 0) --portalCooldown_;
@@ -2053,15 +2050,9 @@ void GameplayOperations::releaseMonsterSlot(ActiveMonster& monster) {
         monster.hasSpawner = false;
     }
 
-void GameplayOperations::updateDamageCooldowns() {
-        if (damageCooldown_ > 0) --damageCooldown_;
-        if (damageCooldown2_ > 0) --damageCooldown2_;
-    }
-
 void GameplayOperations::queuePlayerDamage(uint8_t startMarker, uint8_t amount) {
-        const bool second = startMarker == 2 && playerCount_ > 1;
-        playerContacts_.queueDamage(second ? 1 : 0, amount, second ? player2Dead_ : playerDead_,
-                                    second ? damageCooldown2_ : damageCooldown_);
+        const size_t slot = startMarker == 2 && playerCount_ > 1 ? 1 : 0;
+        playerContacts_.queueDamage(slot, amount);
     }
 
 void GameplayOperations::finishPlayerSlot(uint8_t marker, bool refreshScore) {
@@ -2092,12 +2083,6 @@ void GameplayOperations::applyPlayerDamage(Player& player, int& energy, int& liv
             hudEnergy = sound_.requestCursor(); // 30D9, not the refill at 3134
         }
         updatePlayerHudEnergy(startMarker, hudEnergy, globalState);
-    }
-
-void GameplayOperations::damagePlayer(Player& player, int& energy, int& lives, bool& dead,
-                      int& timer, int& damageCooldown, uint8_t startMarker) {
-        (void)damageCooldown;
-        applyPlayerDamage(player, energy, lives, dead, timer, 1, startMarker);
     }
 
 bool GameplayOperations::playerOverlapsTileArea(const Player& player, int tx0, int ty0,

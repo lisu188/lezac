@@ -223,10 +223,6 @@ constexpr uint8_t kSharedReentryTicks = 0xe6;  // 1000:7EFC compares DS:79B9 wit
 using lezac::gameplay::kState2VisualStartFrame;
 using lezac::gameplay::kState2VisualEndFrame;
 using lezac::gameplay::kState2VisualDelay;
-// UNEVIDENCED port policy (@unevidenced:damage_cooldown_ticks): no byte citation and no
-// capture fixes it. Left at its pre-governed-loop value, so its wall-clock
-// duration changed from ~0.30 s to ~0.73 s when the live loop was governed.
-constexpr int kDamageCooldownTicks = 18;
 // The original kind-1 kill trace holds sprite 47 for DS:78C2 frames 263..311:
 // 49 governed ticks. updateMonsters runs after bomb damage in the same tick,
 // so the death actor is initialized one count above the first externally

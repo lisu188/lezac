@@ -37,13 +37,6 @@ That distinction should be stated wherever such a pin is registered.
 
 ## Entries
 
-- `damage_cooldown_ticks` — `kDamageCooldownTicks = 18`. The invulnerability
-  window after taking damage. No byte citation and no capture fixes it. Its
-  wall-clock duration changed from ~0.30 s to ~0.73 s when the live loop was
-  governed, because it is a tick count that was chosen under the old 60 fps
-  pacing. Echoed by the `player_state2_death_fields` and
-  `player_state2_return_active` pins.
-
 - `bomb_direct_monster_damage` - legacy diagnostics still use weapon-sized
   damage from `monsterDamageForBomb`. Live `explode` no longer calls it:
   `flame_lifecycle_original` now verifies 520 continuous original states for
@@ -73,6 +66,14 @@ That distinction should be stated wherever such a pin is registered.
 
 ## Deliberately not listed
 
+The former `damage_cooldown_ticks` entry described a timer that no live
+path started. The unused 18-tick constant, its two counters and the test-only
+positive gate are gone. The [continuous Level 6 hits](natural_level6_storage.md#consecutive-contact)
+show three consecutive debits; [two-player Level 2](level2_flyer_contacts.md)
+separates counting a hit from charging it during death. The fourth element
+of a replay player's `health` array remains zero for wire compatibility.
+This is not a change to the death countdown or shared reentry wait.
+
 The former `corpse_sprite_non_kind1` entry is now covered by the
 [full tile-damage capture](monster_tile_damage_runtime_2026-10-04.md): two
 independent original runs include 96 actual fatal conversions across kinds
@@ -80,7 +81,7 @@ independent original runs include 96 actual fatal conversions across kinds
 visual descriptor bytes retained. The production replay matches every
 conversion and sprite assignment. This establishes the table's runtime
 consumption, not natural spawning or the subsequent corpse lifecycle.
-The other inventory entries and the four broad OPEN recovery items remain.
+The other inventory entries and the three broad OPEN recovery items remain.
 
 Values that are byte-cited or capture-backed do not belong here even when they
 look arbitrary — for example the `+0x40` gravity step, the `0x7b` debris

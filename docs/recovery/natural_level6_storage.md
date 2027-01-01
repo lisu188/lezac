@@ -234,6 +234,33 @@ address and 136 retain an elapsed time. Only 10 of those times survive
 to the player handoff. All post-update words and all three ink samples
 per tick are compared against DOS or the instruction replay.
 
+## Consecutive contact
+
+At update ticks 19772, 19773 and 19774 the player loses one point each
+time (6 to 5 to 4 to 3). The last contact at 20190 leaves 2. Across all
+4,889 updates, these are the only nonzero post-update DS:79E8 counts,
+all one. DS:79E9 stays zero. The [original audit](../../tools/audit_level6_storage.py)
+checks those two bytes at presentation and after the update. The
+[C++ replay](../../tools/natural_level6_storage.py) also checks the
+intermediate hit before the player pass has charged it.
+
+An instruction replay of 19771..19776 and 20189..20191 starts at 7A57
+from each recorded pre-update state. The hit survives to the following
+presentation. 7A57 and 7A5C clear both bytes before the actor pass.
+On each of the four hits, 63F0 increments the first byte, 7011 leaves
+the actor's energy unchanged and 7F75 subtracts one from DS:1BAC.
+Both passes (with and without the write observer) agree on the actor
+handoff and post-update state. The DOS recording brackets the update;
+it does not itself capture each store.
+
+REA 6.8.0 with Ghidra 12.1.4 verified 124 instructions (382 bytes) at
+62C5..6350, 63BE..63F6, 645F..6497, 7A57..7A6B and 7F40..7FAF
+(exclusive ends, CS=1000). The charge window's on-disk SHA-256 is
+`0d2c2b0b88f0ae025c6ec3ea384e5f21bcd2bed1c7226f8b5fdee30cf347f82c`.
+The [Level 2 two-player audit](level2_flyer_contacts.md) covers the two
+independent increments and the behavior-2 debit exception. Neither route
+establishes that all sources of damage have identical timing.
+
 ## Limits
 
 Across the two DOS recordings all 4,316 shared **full** 64 KiB DS snapshots

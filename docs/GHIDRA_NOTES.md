@@ -267,6 +267,24 @@ loader reads three counted fixed-size blocks:
   level 7 has none. Their shipped monster-kind counts are kind 1: seven, kind
   2: two, kind 3: three, and kind 4: three. Behavior values are behavior 3:
   nine records and behavior 4: six records.
+- `1000:0f07..0f29` loads count times 30 bytes at `DS:74c6`. The words at
+  +0/+2 are pixel x/y; +4 is a separately stored cell and +6 equals
+  `wordLayer[storedCell]` in all 15 shipped rows. Only the first Level 4
+  record (file `0x3b1f`, cell 2149) stores a nonzero word, `0x002d`.
+  Thirteen cells equal `(y / 8) * width + x / 8`. Both Level 2 rows
+  (`0x12ef`, `0x130d`) store cells four rows lower: 4971 and 3250, **not**
+  4571 and 2850. Keep the original JSON names `tileIndex` and
+  `savedWordOrLink` and preserve both words when repacking. Only the
+  shipped-bank diagnostic checks this relationship.
+- At `1000:7b02` and `7b08` the spawn loop pushes +0 and +2. In controlled
+  [spawn passes](../tools/frame_spawner_oracle.py) from `7a57` up to
+  `7c3d`, use one shipped row at a time with seeds 0, `12345678h` and
+  `ffffffffh`. Compare the initial cooldown, ready (1), disabled, no
+  budget, no live allowance and full actor table. Complementing +4..+7
+  in each pair left registers and all other memory identical (270 pairs).
+  Changing each coordinate byte separately in the ready cases moved the
+  new visual (180 controls). This does not establish a use for the stored
+  words elsewhere or make them safe to discard.
 - Monster reward sprites follow `BOMOMIMK.SPR` indices `61..67`, matching the
   score table sequence found at executable file offset `0xb1c6`, which maps
   through the pinned MZ image base `0x0770` to Ghidra offset `1000:aa56`:

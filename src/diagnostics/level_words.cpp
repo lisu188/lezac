@@ -50,6 +50,34 @@ void writeList(std::ostream& out, const auto& values, auto project) {
     }
 }
 
+struct SpawnerCounts {
+    using Histogram = std::map<int, int>;
+    Histogram kinds;
+    Histogram behaviors;
+    size_t total = 0;
+
+    void add(const resources::MonsterSpawner& spawner) {
+        ++kinds[spawner.monsterKind];
+        ++behaviors[spawner.spawnArg];
+        ++total;
+    }
+};
+
+void checkStoredCell(const resources::Level& level, const resources::MonsterSpawner& spawner,
+                     size_t number) {
+    // In the shipped bank both Level 2 cells are exactly four rows below x/y.
+    const int column = spawner.x / 8;
+    const int row = spawner.y / 8 + (number == 2 ? 4 : 0);
+    if (spawner.x % 8 || spawner.y % 8 || column >= level.width || row >= level.height ||
+        spawner.storedCell != int64_t{row} * level.width + column ||
+        spawner.storedCell >= level.wordLayer.size()) {
+        throw std::runtime_error("raw level " + std::to_string(number) + " stored spawner cell changed");
+    }
+    if (spawner.storedMapWord != level.wordLayer[spawner.storedCell]) {
+        throw std::runtime_error("raw level " + std::to_string(number) + " stored spawner word changed");
+    }
+}
+
 constexpr bool isFragment(uint16_t word) {
     return word >= firstFragment && word < damagedBit;
 }
@@ -226,6 +254,44 @@ void reportLevels(std::span<const resources::Level> levels, std::ostream& out) {
     }
 }
 
+void reportSpawners(std::span<const resources::Level> levels, std::ostream& out) {
+    SpawnerCounts counts;
+    for (auto [index, level] : std::views::enumerate(levels)) {
+        const auto number = index + 1;
+        out << "level_" << number << "_spawners=" << level.monsterSpawners.size() << '\n';
+        for (auto [i, spawner] : std::views::enumerate(level.monsterSpawners)) {
+            counts.add(spawner);
+            out << "spawner level=" << number << " index=" << (i + 1)
+                << " enabled=" << static_cast<int>(spawner.enabled)
+                << " budget=" << static_cast<int>(spawner.spawnBudget)
+                << " live=" << static_cast<int>(spawner.liveAllowance)
+                << " kind=" << static_cast<int>(spawner.monsterKind)
+                << " behavior=" << static_cast<int>(spawner.spawnArg)
+                << " xy=" << spawner.x << ',' << spawner.y
+                << " tile_index=" << spawner.storedCell
+                << " saved=" << std::showbase << std::hex << spawner.storedMapWord << std::dec << std::noshowbase
+                << " ai0=" << spawner.param0Base << '+' << spawner.param0Range
+                << " ai1=" << spawner.param1Base << '+' << spawner.param1Range
+                << " ai2=" << spawner.param2Base << '+' << spawner.param2Range
+                << " random_hp=" << static_cast<int>(spawner.randomBase) << '+' << static_cast<int>(spawner.randomRange)
+                << " cooldown=" << static_cast<int>(spawner.cooldown)
+                << " reset=" << static_cast<int>(spawner.cooldownReset)
+                << " anim_delay=" << static_cast<int>(spawner.animationDelay) << '\n';
+        }
+    }
+    const auto printCounts = [&](const char* label, const SpawnerCounts::Histogram& values) {
+        out << label << '=';
+        if (values.empty()) out << "none";
+        writeList(out, values, [](const auto& entry) {
+            return std::to_string(entry.first) + ':' + std::to_string(entry.second);
+        });
+        out << '\n';
+    };
+    out << "spawner_total=" << counts.total << '\n';
+    printCounts("monster_kind_counts", counts.kinds);
+    printCounts("behavior_counts", counts.behaviors);
+}
+
 void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,
                           std::span<const resources::Level> jsonLevels, std::ostream& out) {
     if (rawLevels.size() != jsonLevels.size() || rawLevels.size() != shipped.size()) {
@@ -233,12 +299,10 @@ void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,
     }
 
     size_t cells = 0;
-    size_t spawners = 0;
+    SpawnerCounts spawners;
     size_t portals = 0;
     size_t triggers = 0;
     int totalDenominator = 0;
-    std::array<int, 256> kindCounts{};
-    std::array<int, 256> behaviorCounts{};
     for (size_t i = 0; i < shipped.size(); ++i) {
         const auto& raw = rawLevels[i];
         const auto& json = jsonLevels[i];
@@ -260,17 +324,16 @@ void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,
             throw std::runtime_error("raw level physical damage count mismatch");
         }
         for (const auto& spawner : raw.monsterSpawners) {
-            ++kindCounts[spawner.monsterKind];
-            ++behaviorCounts[spawner.spawnArg];
+            checkStoredCell(raw, spawner, i + 1);
+            spawners.add(spawner);
         }
         cells += static_cast<size_t>(raw.width) * raw.height;
-        spawners += raw.monsterSpawners.size();
         portals += raw.portals.size();
         triggers += raw.tileTriggers.size();
         totalDenominator += raw.destructionDenominator;
     }
 
-    if (cells != 47700 || spawners != 15 || portals != 21 || triggers != 3) {
+    if (cells != 47700 || spawners.total != 15 || portals != 21 || triggers != 3) {
         throw std::runtime_error("raw level aggregate counts changed");
     }
     if (rawLevels[0].width != 60 || rawLevels[0].height != 33 ||
@@ -279,13 +342,13 @@ void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,
         !rawLevels[6].monsterSpawners.empty() || rawLevels[6].tileTriggers.size() != 1) {
         throw std::runtime_error("raw level fixture assertions changed");
     }
-    if (kindCounts[1] != 7 || kindCounts[2] != 2 || kindCounts[3] != 3 || kindCounts[4] != 3 ||
-        behaviorCounts[3] != 9 || behaviorCounts[4] != 6) {
+    if (spawners.kinds != SpawnerCounts::Histogram{{1, 7}, {2, 2}, {3, 3}, {4, 3}} ||
+        spawners.behaviors != SpawnerCounts::Histogram{{3, 9}, {4, 6}}) {
         throw std::runtime_error("raw spawner kind/behavior counts changed");
     }
 
     out << "level_raw_roundtrip=ok levels=" << rawLevels.size()
-        << " cells=" << cells << " spawners=" << spawners << " portals=" << portals
+        << " cells=" << cells << " spawners=" << spawners.total << " portals=" << portals
         << " triggers=" << triggers << " fieldA_prefix=0x4000 fieldA_words=";
     writeList(out, shipped, [](const auto& row) { return hex4(row.firstFreeFragmentWord); });
     out << " fieldA_payloads=";

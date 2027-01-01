@@ -11634,55 +11634,7 @@ public:
 
     void debugSpawners() {
         load();
-        std::array<int, 256> kindCounts{};
-        std::array<int, 256> behaviorCounts{};
-        int total = 0;
-        for (size_t levelIndex = 0; levelIndex < levels_.size(); ++levelIndex) {
-            const Level& level = levels_[levelIndex];
-            std::cout << "level_" << (levelIndex + 1)
-                      << "_spawners=" << level.monsterSpawners.size() << '\n';
-            for (size_t i = 0; i < level.monsterSpawners.size(); ++i) {
-                const MonsterSpawner& spawner = level.monsterSpawners[i];
-                ++total;
-                ++kindCounts[spawner.monsterKind];
-                ++behaviorCounts[spawner.spawnArg];
-                std::cout << "spawner level=" << (levelIndex + 1)
-                          << " index=" << (i + 1)
-                          << " enabled=" << static_cast<int>(spawner.enabled)
-                          << " budget=" << static_cast<int>(spawner.spawnBudget)
-                          << " live=" << static_cast<int>(spawner.liveAllowance)
-                          << " kind=" << static_cast<int>(spawner.monsterKind)
-                          << " behavior=" << static_cast<int>(spawner.spawnArg)
-                          << " xy=" << spawner.x << ',' << spawner.y
-                          << " tile_index=" << spawner.tileIndex
-                          << " saved=" << std::showbase << std::hex << spawner.savedWordOrLink
-                          << std::dec << std::noshowbase
-                          << " ai0=" << spawner.param0Base << '+' << spawner.param0Range
-                          << " ai1=" << spawner.param1Base << '+' << spawner.param1Range
-                          << " ai2=" << spawner.param2Base << '+' << spawner.param2Range
-                          << " random_hp=" << static_cast<int>(spawner.randomBase)
-                          << '+' << static_cast<int>(spawner.randomRange)
-                          << " cooldown=" << static_cast<int>(spawner.cooldown)
-                          << " reset=" << static_cast<int>(spawner.cooldownReset)
-                          << " anim_delay=" << static_cast<int>(spawner.animationDelay)
-                          << '\n';
-            }
-        }
-        auto printCounts = [](const char* label, const std::array<int, 256>& counts) {
-            std::cout << label << '=';
-            bool first = true;
-            for (size_t i = 0; i < counts.size(); ++i) {
-                if (counts[i] == 0) continue;
-                if (!first) std::cout << ',';
-                first = false;
-                std::cout << i << ':' << counts[i];
-            }
-            if (first) std::cout << "none";
-            std::cout << '\n';
-        };
-        std::cout << "spawner_total=" << total << '\n';
-        printCounts("monster_kind_counts", kindCounts);
-        printCounts("behavior_counts", behaviorCounts);
+        lezac::diagnostics::reportSpawners(levels_, std::cout);
     }
 
     void debugExplosions() {

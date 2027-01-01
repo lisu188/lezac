@@ -765,9 +765,9 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   including simultaneous and staggered expiry and reentry. In a separate
   [controlled flame pass](flame_physical_planes.md#chains-on-damaged-tiles),
   40 flagged chains check the map, live damage slots and shared cursor,
-  including 16 cases where the tile aliases its own word. Another 142
+  including 16 cases where the tile aliases its own word. Another 144
   [controlled lookup misses](flame_physical_planes.md#impacts-on-loaded-spawners)
-  check the next spawner pass, including 1,024 enemy and visual records.
+  check the next spawner pass, including 1,026 enemy and visual records.
   Natural occurrence of these tags, chain reactions on these targets and
   writes between samples remain unverified.
   The [natural fragment

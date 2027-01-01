@@ -1833,7 +1833,6 @@ void GameplayOperations::updateMonsterSpawners() {
             // live record as the gate, including any earlier impact writes.
             const auto spawner = lezac::resources::parseMonsterSpawner(row);
             ActiveMonster monster;
-            monster.x = spawner.x;
             monster.kind = spawner.monsterKind;
             const auto selectors = lezac::gameplay::monsterAnimationSelectors(monster.kind);
             monster.animationSetLeft = selectors[0];
@@ -1844,8 +1843,8 @@ void GameplayOperations::updateMonsterSpawners() {
             startMonsterAnimation(monster, monsterFacingFrameRange(monster));
             // DS:79A3 is also the corpse-reward roll scratch byte.
             corpseRewardRoll_ = static_cast<uint8_t>(monster.animFrame + 1);
-            monster.hotspotY = static_cast<int8_t>(16 - actorSpriteDescriptor(corpseRewardRoll_)[1]);
-            monster.y = static_cast<int>(spawner.y) - monster.hotspotY;
+            const auto hotspot = static_cast<int8_t>(16 - actorSpriteDescriptor(corpseRewardRoll_)[1]);
+            monster.setVisualPosition(spawner.x, spawner.y, hotspot);
             // Raw delay byte: the shared advance fires when the counter
             // EXCEEDS it (1000:608F cmp/ja), so delay 3 means period 4.
             monster.animDelay = spawner.animationDelay;
@@ -1857,7 +1856,7 @@ void GameplayOperations::updateMonsterSpawners() {
             initializeMonsterMotion(monster);
             monster.actorOrder = allocateActor({monster.kind, static_cast<uint8_t>(monster.stateTimer), monster.behavior,
                 static_cast<uint16_t>(monster.animFrame + 1), monster.vx8, monster.vy8,
-                static_cast<int16_t>(monster.x), static_cast<int16_t>(monster.y + monster.hotspotY)});
+                static_cast<int16_t>(spawner.x), static_cast<int16_t>(spawner.y)});
             if (!monster.actorOrder) continue;
             spawnerStorage_.consume(source);
             state = MonsterSpawnerStorage::counters(row);

@@ -335,11 +335,8 @@ struct ActiveMonster {
     // touching animFrame, so the flip becomes visible at the next boundary.
     uint8_t animCursor = 0;
     ActorAnimation animationBackup{0, 0, 0, 0, 0, 0, 0};
-    // Original actor byte +0x14: the collision-space y is visual_y - hotspotY
-    // (1000:629D `mov al,es:[di+0x14]; cbw; ... sub`). monster.y stores the
-    // COLLISION-space y; rendering adds hotspotY back. Value 6 for kind 1 is
-    // uniquely forced by the motion lockstep (2370/2370 vs <=14/2370 for every
-    // other value 0..22); other kinds are unevidenced and keep 0.
+    // Actor +0x14 is the signed offset from collision Y to sprite Y.
+    // The shipped kind-1 profile gives 6; use the live descriptor at spawn.
     int8_t hotspotY = 0;
     size_t spawnerIndex = 0;
     bool hasSpawner = false;
@@ -370,6 +367,13 @@ struct ActiveMonster {
     uint64_t bossVisualOrder = 0;
     bool bossDebris = false;
     uint16_t bossGroup = 0;
+
+    // 1000:629D..62B6: subtract the sign-extended hotspot in a word register.
+    constexpr void setVisualPosition(uint16_t visualX, uint16_t visualY, int8_t hotspot) {
+        hotspotY = hotspot;
+        x = static_cast<int16_t>(visualX);
+        y = static_cast<int16_t>(visualY - hotspotY);
+    }
 
     bool operator==(const ActiveMonster&) const = default;
 };

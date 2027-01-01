@@ -32,6 +32,10 @@ def cases():
     for tag, count in ((0xf062, 2), (0xd91e, 1), (0xf064, 2), (0x9a96, 2), (0x8984, 1)):
         yield tag, count, 0x66, -79, 0, 3, 0xf3
 
+    # 74C9 aliases the high byte of source Y. A leftward impact sets its sign bit.
+    yield 0xc1d6, 1, 0x67, -79, 0, 1, 0
+    yield 0xc1d6, 1, 0x66, -79, 0, 3, 0xf3
+
 
 def inputs(root):
     levels = (root / 'LIVELS.SCH').read_bytes()

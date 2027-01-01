@@ -125,11 +125,21 @@ spawner stack. These are two controlled calls, not consecutive frames.
 The input duplicates the Level 1 source with countdown 1 and uses the
 shipped descriptor table and seed 12345678h. The 130 full-bank cases
 exhaust the flagged words whose two-byte destination intersects eight
-rows; 12 more use one or two sources, including five chain stamps and
+rows; 14 more use one or two sources, including six chain stamps and
 two out-of-bank controls. Eight sources are a capacity test, not a
 shipped level. The generator checks both write addresses and compares
 14 registers and all 1 MiB of guest memory with and without the extra
 write observer. It does not publish guest memory.
+
+A left-moving impact on C1D6h writes the high byte of source Y at
+DS:74C9. For tiles 67h and 66h the two added controls give signed visual
+Y values -9816 and -15704. The visual bytes alone cannot detect an unsigned
+C++ position. The original actor entry (6053 through 62C5) sign-extends
+actor +14h and subtracts it from Y in a word register, so the kind-1
+collision coordinates are -9822 and -15710. The replay checks this
+projection before motion. Separate controlled source words include
+X=FFFFh (-1) and Y=8000h (32762 after subtracting 6). No shipped source
+has to wrap in this way.
 
 Each [fixture row](../../tests/gameplay/flame_spawners_original.txt) gives
 the hexadecimal tag, decimal source count, target tile, X/Y velocity, mass,
@@ -145,5 +155,5 @@ python3 -B tools/capture_original_flame_spawners.py --verify
 ctest --test-dir build --output-on-failure -R '^(flame_spawners_original|damage_lane_memory_unit)$'
 ```
 
-The 142-row LF fixture has SHA-256
-`533fc9ea9a77c4a909d9f8d151dc9a87b87ed4f3e0926a1471b173c00414f769`.
+The 144-row LF fixture has SHA-256
+`86abb997978bcf38bd8862d29608b2d6336cd5e40c801b61a83a5ac34f6fb320`.

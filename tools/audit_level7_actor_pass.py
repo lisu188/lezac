@@ -12,8 +12,8 @@ import zipfile
 
 import unicorn
 from unicorn.unicorn_py3.unicorn import uclib
-from unicorn.x86_const import (UC_X86_INS_IN, UC_X86_INS_OUT, UC_X86_REG_CS, UC_X86_REG_DS,
-                               UC_X86_REG_IP)
+from unicorn.x86_const import (UC_X86_INS_IN, UC_X86_INS_OUT, UC_X86_REG_BP, UC_X86_REG_CS,
+                               UC_X86_REG_DS, UC_X86_REG_IP, UC_X86_REG_SS)
 
 from audit_boss_effects import ARCHIVE_SHA, clock
 import audit_level5_storage
@@ -88,9 +88,54 @@ def code_image(recording):
     return bytes(image[:(recording.ds - recording.cs) * 16])
 
 
+def watch_fragments(cpu, recording, tick, streams):
+    """Project the same eight phases as the production fragment observer."""
+    cs, ds = recording.cs * 16, recording.ds * 16
+    width = recording.window.width
+    targets = [digest for (first, last), digest in streams.items() if first <= tick <= last]
+    require(targets, f'{tick}: uncovered fragment tick')
+    wrote_tile = False
+
+    def read(address, size=2):
+        return int.from_bytes(cpu.mem_read(address, size), 'little')
+
+    def observe(machine, address, size, phase):
+        nonlocal wrote_tile
+        # 49CF can jump straight to 4A1B without executing the stamp.
+        if address == cs + 0x4a18:
+            wrote_tile = True
+            return
+        if phase == 3:
+            if not wrote_tile:
+                return
+            wrote_tile = False
+        bp = machine.reg_read(UC_X86_REG_SS) * 16 + machine.reg_read(UC_X86_REG_BP)
+        glyph, word, cell, slot = struct.unpack('<B7xH2xH4xH', machine.mem_read(bp - 20, 20))
+        if phase == 4:
+            slot += 1  # 458D has already decremented BP-2 for the shifted survivor.
+        frame = read(ds + 0x78c2)
+        bound = read(ds + 0x207e)
+        require(199 <= bound <= 1600 and 200 <= slot <= bound + (phase == 4) and
+                frame == recording.window.clock + tick - recording.window.first,
+                f'{tick}: fragment slot or clock differs')
+        event = [tick, frame, phase, slot, bound, cell, word, glyph,
+                 read(recording.tiles + cell, 1),
+                 read(recording.tiles + ((cell + width) & 0xffff), 1),
+                 read(recording.words + ((2 * cell) & 0xffff)),
+                 *struct.unpack('4b', machine.mem_read(ds + 0x78d2, 4)), read(ds + 0x1afe, 4)]
+        line = (json.dumps(event, separators=(',', ':')) + '\n').encode('ascii')
+        for digest in targets:
+            digest.update(line)
+
+    # After load, before advance, selected, stamped, removed, landing, restarted, move.
+    phases = (0x49a4, 0x49d1, 0x4a0c, 0x4a1b, 0x4a4c, 0x4afa, 0x4b27, 0x4b35)
+    for phase, ip in enumerate((*phases, 0x4a18)):
+        cpu.hook_add(unicorn.UC_HOOK_CODE, observe, phase, cs + ip, cs + ip)
+
+
 # Original PSP + 16 paragraphs. Keep the stack and all registers other
 # than CS and DS synthetic: the capture did not retain the register file.
-def replay(recording, tick, code, initial, planes, palette):
+def replay(recording, tick, code, initial, planes, palette, fragments):
     w = recording.window
     cells = w.width * w.height
     require(len(initial) == 65536 and len(planes) == 3 * cells, f'{tick}: truncated DOS sample')
@@ -136,6 +181,8 @@ def replay(recording, tick, code, initial, planes, palette):
         watch = cpu.hook_add(unicorn.UC_HOOK_MEM_WRITE, record, None,
                              recording.ds * 16 + 0x2074, recording.ds * 16 + 0x2075)
 
+    watch_fragments(cpu, recording, tick, fragments)
+
     # Split the original instruction stream without injecting data at the split.
     samples = []
     for first, last in ((0x7a57, 0x7eea), (0x7eea, 0x8283)):
@@ -174,6 +221,8 @@ def audit(capture, level=7):
     w = recording.window
     code = code_image(recording)
     source = phases(capture, w)
+    fragments = {(first, last): hashlib.sha256()
+                 for number, first, last in boss.FRAGMENT_SHA if number == level}
 
     def boundary(tick, phase):
         record = next(source, None)
@@ -188,7 +237,7 @@ def audit(capture, level=7):
     different = carried = 0
     for tick in range(w.first, w.last + 1):
         initial, planes = boundary(tick, 'present')
-        ((mid, terrain), (post, final)), writes = replay(recording, tick, code, initial, planes, palette)
+        ((mid, terrain), (post, final)), writes = replay(recording, tick, code, initial, planes, palette, fragments)
         tag = struct.pack('<H', tick)
         handoff.update(tag + original_backing(mid) + mid[0x1afe:0x1b02] + terrain)
         live.update(json.dumps(native_damage(mid), sort_keys=True, separators=(',', ':')).encode('ascii'))
@@ -229,6 +278,9 @@ def audit(capture, level=7):
             f'Level {level} replay scratch differs')
     require(live.hexdigest() == w.damage, f'Level {level} replay damage differs')
     require(handoff.hexdigest() == w.actors, f'Level {level} instruction handoff differs')
+    for (first, last), digest in fragments.items():
+        require(digest.hexdigest() == boss.FRAGMENT_SHA[level, first, last],
+                f'Level {level} fragment stream {first}..{last} differs')
     return dict(frames=w.last - w.first + 1, handoff=handoff.hexdigest(), carried_clock_samples=carried,
                 different_frames=different,
                 offsets={hex(i): n for i, n in sorted(changes.items())}, whole_game_claim=False)

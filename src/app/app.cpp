@@ -179,7 +179,7 @@ void writeArgbPpm(const std::string& path, const std::vector<uint32_t>& pixels,
 
 enum class ReplayDetail {
     Standard, OwnedActors, HudCompletion, ForwardDebris, Campaign, ExplosionPlayback,
-    CampaignDamage, CampaignContacts, CampaignPickups
+    CampaignDamage, CampaignContacts, CampaignPickups, CampaignFragments
 };
 
 template<class T>
@@ -299,13 +299,13 @@ public:
     }
     void debugLevel1Replay(const std::string& routePath, const std::string& outDir, bool originalIntroWait = false,
                            bool captureResultReels = false, bool captureResultTyping = false,
-                           uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard,
-                           bool captureFragments = false) {
+                           uint32_t scoutStartTick = 0, ReplayDetail detail = ReplayDetail::Standard) {
         namespace trace = lezac::diagnostics::level1;
         const bool captureContacts = detail == ReplayDetail::CampaignContacts;
         const bool capturePickups = detail == ReplayDetail::CampaignPickups;
         const bool campaignDamage = detail == ReplayDetail::CampaignDamage || capturePickups;
-        const bool campaign = detail == ReplayDetail::Campaign || campaignDamage || captureContacts;
+        const bool captureFragments = detail == ReplayDetail::CampaignFragments || detail == ReplayDetail::CampaignDamage;
+        const bool campaign = detail == ReplayDetail::Campaign || campaignDamage || captureContacts || captureFragments;
         const bool captureDamage = detail == ReplayDetail::ExplosionPlayback || campaignDamage;
         const bool captureOwnedActors = campaign || captureDamage || detail == ReplayDetail::OwnedActors;
         const bool captureHud = campaign || detail == ReplayDetail::HudCompletion;
@@ -24680,7 +24680,7 @@ int lezac::app::runApplication(int argc, char** argv) {
             if (argc != 5) throw std::runtime_error("usage: --replay-fragment-scout ROUTE OUTPUT_DIR START_TICK");
             const auto first = trace::decimal(argv[4], trace::campaignTickLimit);
             if (!first) throw std::runtime_error("fragment scout start must be positive");
-            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::Campaign, true);
+            app.debugLevel1Replay(argv[2], argv[3], true, true, false, first, ReplayDetail::CampaignFragments);
             return 0;
         }
         if (command == "--replay-campaign-scout") {

@@ -5,7 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from campaign_actor_pass import ActorHandoff, ActorScratch
 import campaign_effect_playback as effects
@@ -21,6 +23,32 @@ import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
 from level4_flyer_motion import RandomWords
 from level7_boss_motion import BossDebris, BossMotion
+
+
+class FragmentStreamTests(unittest.TestCase):
+    def test_fragment_windows_are_not_interchangeable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            events = run / 'fragment_playback.jsonl'
+            # No active fragments in the opening Level 6 window, but the
+            # observer must still have opened and closed the sidecar.
+            empty = (6, 16501, 18100)
+            self.assertRaises(EvidenceError, campaign.check_fragments, run, *empty)
+            events.touch()
+            campaign.check_fragments(run, *empty)
+            self.assertRaises(EvidenceError, campaign.check_fragments, run, 6, 16501, 18099)
+            self.assertRaises(EvidenceError, campaign.check_fragments, run, 6, 18100, 19952)
+
+            window = (7, 22120, 23812)
+            load = b'[22270,18387,0,200,200,4947,49175,103,103,78,49175,0,0,-7,0,2003850848]\n'
+            move = b'[22270,18387,7,200,200,4947,49175,103,103,78,49175,0,0,-7,-7,2003850848]\n'
+            with patch.dict(campaign.FRAGMENT_SHA, {window: hashlib.sha256(load + move).hexdigest()}):
+                events.write_bytes(load + move)
+                campaign.check_fragments(run, *window)
+                for data in (load, move + load, load + move * 2, load.replace(b'18387', b'18386') + move,
+                             load + move.replace(b'103', b'118'), load + move.replace(b'200,', b'201,', 1)):
+                    events.write_bytes(data)
+                    self.assertRaises(EvidenceError, campaign.check_fragments, run, *window)
 
 
 class ActorHandoffTests(unittest.TestCase):

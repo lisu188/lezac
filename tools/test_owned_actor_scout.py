@@ -305,6 +305,8 @@ class OwnedScoutTests(unittest.TestCase):
         recorded, proc = self.replay("damage", 600, (*flags, "--damage-storage"), "--replay-campaign-scout", route)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((recorded / "actor_storage.jsonl").read_bytes(), (new / "actor_storage.jsonl").read_bytes())
+        self.assertFalse((new / "fragment_playback.jsonl").exists())
+        self.assertTrue((recorded / "fragment_playback.jsonl").is_file())
         observed = rows(recorded / "trace.jsonl")
         self.assertEqual(observed[0].pop("damage_storage"), "retained-damage-v1")
         for r in observed:
@@ -318,6 +320,7 @@ class OwnedScoutTests(unittest.TestCase):
         pickups, proc = self.replay("pickups", 600, (*flags, "--pickup-latches"), "--replay-campaign-scout", route)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((pickups / "actor_storage.jsonl").read_bytes(), (recorded / "actor_storage.jsonl").read_bytes())
+        self.assertFalse((pickups / "fragment_playback.jsonl").exists())
         observed = rows(pickups / "trace.jsonl")
         self.assertEqual(observed[0].pop("pickup_latches"), "two-player-v1")
         for r in observed:

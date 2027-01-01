@@ -1,6 +1,7 @@
 """Compare the C++ state before either player moves with original 7EEA instruction replay."""
 import hashlib
 import json
+import re
 import struct
 from typing import NamedTuple
 
@@ -22,6 +23,7 @@ class ReplayWindow(NamedTuple):
     cpp_elapsed: str
     cursor: str
     ink: str
+    requests: str
 
     def planes(self, state):
         tiles, words = bytes.fromhex(state['tiles_hex']), bytes.fromhex(state['words_hex'])
@@ -41,6 +43,7 @@ class ActorScratch:
         self.elapsed = hashlib.sha256()
         self.cursor = hashlib.sha256()
         self.ink = hashlib.sha256()
+        self.requests = hashlib.sha256()
         self.clock_word = None
 
     def observe(self, row):
@@ -49,6 +52,13 @@ class ActorScratch:
         field, other = (('boss_scratch', 'actor_scratch') if w.level == 7
                         else ('actor_scratch', 'boss_scratch'))
         require(other not in row, f'{tick} {phase}: unexpected {other}')
+        if w.first <= tick <= w.last and phase in ('after_nonplayers', 'post_update'):
+            encoded = row.get('sound_requests_hex')
+            require(isinstance(encoded, str) and re.fullmatch(r'(?:[0-9a-f]{6}){0,255}', encoded),
+                    f'{tick} {phase}: invalid sound requests')
+            self.requests.update(struct.pack('<IB', tick, len(encoded) // 6) + bytes.fromhex(encoded))
+        else:
+            require('sound_requests_hex' not in row, f'{tick} {phase}: unexpected sound requests')
         if phase == 'input':
             require(field not in row, f'{tick}: unexpected input scratch')
             return None
@@ -84,6 +94,7 @@ class ActorScratch:
         require(self.elapsed.hexdigest() == w.cpp_elapsed, f'Level {w.level} fixed-step elapsed words changed')
         require(self.cursor.hexdigest() == w.cursor and self.ink.hexdigest() == w.ink,
                 f'Level {w.level} handoff scratch differs')
+        require(self.requests.hexdigest() == w.requests, f'Level {w.level} ordered sound requests differ')
 
 
 class ActorHandoff:

@@ -283,13 +283,14 @@ class BossEffectTests(unittest.TestCase):
             present = 40756 if profile.level == 5 else 40628
             rows = [dict(tick=tick, phase='input'),
                     dict(tick=tick, phase='present', actor_scratch=[present, 31]),
-                    dict(tick=tick, phase='after_nonplayers', actor_scratch=[40948, 31]),
-                    dict(tick=tick, phase='post_update', actor_scratch=[post, 0])]
+                    dict(tick=tick, phase='after_nonplayers', sound_requests_hex='', actor_scratch=[40948, 31]),
+                    dict(tick=tick, phase='post_update', sound_requests_hex='', actor_scratch=[post, 0])]
             shared = struct.pack('<HHHBHB', tick, present, tick, 31, post, 0)
             window = profile._replace(shared=hashlib.sha256(shared).hexdigest(),
                                       cpp_elapsed=hashlib.sha256().hexdigest(),
                                       cursor=hashlib.sha256(struct.pack('<HH', tick, 40948)).hexdigest(),
-                                      ink=hashlib.sha256(struct.pack('<HB', tick, 31)).hexdigest())
+                                      ink=hashlib.sha256(struct.pack('<HB', tick, 31)).hexdigest(),
+                                      requests=hashlib.sha256(struct.pack('<IB', tick, 0) * 2).hexdigest())
 
             def check(samples):
                 trace = ActorScratch(window)
@@ -311,13 +312,51 @@ class BossEffectTests(unittest.TestCase):
             with self.assertRaisesRegex(EvidenceError, 'boss_scratch'):
                 check([dict(rows[0], boss_scratch=[0, 0]), *rows[1:]])
 
+    def test_sound_request_order(self):
+        # Both Level 7 defeat calls happen before player movement at 23547.
+        tick = 23547
+        early = '2700063d000c'
+        expected = struct.pack('<IBHBHBIB', tick, 2, 39, 6, 61, 12, tick, 0)
+        rows = [dict(tick=tick, phase='after_nonplayers', boss_scratch=[61, 2], sound_requests_hex=early),
+                dict(tick=tick, phase='post_update', boss_scratch=[1, 0], sound_requests_hex='')]
+        window = campaign.REPLAY._replace(
+            shared=hashlib.sha256(struct.pack('<HB', 1, 0)).hexdigest(),
+            cpp_elapsed=hashlib.sha256().hexdigest(),
+            cursor=hashlib.sha256(struct.pack('<HH', tick, 61)).hexdigest(),
+            ink=hashlib.sha256(struct.pack('<HB', tick, 2)).hexdigest(),
+            requests=hashlib.sha256(expected).hexdigest())
+
+        def check(samples):
+            trace = ActorScratch(window)
+            for row in samples:
+                trace.observe(row)
+            trace.finish()
+
+        check(rows)
+        for before, after in (('3d000c270006', ''), ('270006', '3d000c'), ('', early),
+                              ('3d000c', ''), (early, '270006'), ('2700063d000d', ''), ('2700063d010c', '')):
+            with self.subTest(before=before, after=after), self.assertRaisesRegex(EvidenceError, 'sound requests'):
+                check([dict(rows[0], sound_requests_hex=before), dict(rows[1], sound_requests_hex=after)])
+        for bad in (None, 0, [], '0', '00', '0000', '00000 ', '270006 3d000c', early.upper(), '000000' * 256):
+            with self.subTest(bad=bad), self.assertRaisesRegex(EvidenceError, 'sound requests'):
+                ActorScratch(window).observe(dict(rows[0], sound_requests_hex=bad))
+        for row in rows:
+            missing = row.copy()
+            del missing['sound_requests_hex']
+            with self.assertRaisesRegex(EvidenceError, 'sound requests'):
+                ActorScratch(window).observe(missing)
+        for row in (dict(rows[0], phase='input'), dict(rows[0], phase='present'),
+                    dict(rows[1], tick=campaign.CLEAR + 1)):
+            with self.assertRaisesRegex(EvidenceError, 'sound requests'):
+                ActorScratch(window).observe(row)
+
     def test_hud_replaces_clock(self):
         for window, tick, word in ((five.REPLAY, 12533, 0x9f34), (six.REPLAY, 21003, 0x9db4)):
             self.assertEqual((window.clock + tick - window.first) % 30, 0)
             for cursor in (word, *range(0x9db4, 0x9db4 + 640, 64), word + 1):
                 trace = ActorScratch(window)
                 trace.observe(dict(tick=tick, phase='present', actor_scratch=[cursor, 1]))
-                trace.observe(dict(tick=tick, phase='after_nonplayers', actor_scratch=[cursor, 0]))
+                trace.observe(dict(tick=tick, phase='after_nonplayers', sound_requests_hex='', actor_scratch=[cursor, 0]))
                 data = struct.pack('<HH', tick, cursor)
                 elapsed = cursor == word + 1
                 self.assertEqual(trace.elapsed.digest(), hashlib.sha256(data if elapsed else b'').digest())
@@ -327,7 +366,7 @@ class BossEffectTests(unittest.TestCase):
         def sample(tick, before, now, ink=0):
             observed = ActorScratch(campaign.REPLAY)
             observed.observe(dict(tick=tick, phase='present', boss_scratch=[before, 0]))
-            observed.observe(dict(tick=tick, phase='after_nonplayers', boss_scratch=[now, ink]))
+            observed.observe(dict(tick=tick, phase='after_nonplayers', sound_requests_hex='', boss_scratch=[now, ink]))
             return observed.cursor.digest(), observed.ink.digest()
 
         # 18240 is a clock poll. Only a genuine unchanged sample is local.
@@ -409,7 +448,7 @@ class BossEffectTests(unittest.TestCase):
         for tick, before, after in ((22120, [1, 31], [2, 0]), (22123, [9225, 0], [3, 0]),
                                     (22513, [0x9db4, 1], [4, 1])):
             trace.observe(dict(tick=tick, phase='present', boss_scratch=before))
-            trace.observe(dict(tick=tick, phase='post_update', boss_scratch=after))
+            trace.observe(dict(tick=tick, phase='post_update', sound_requests_hex='', boss_scratch=after))
         direct = (struct.pack('<HHHBHB', 22120, 1, 22120, 31, 2, 0)
                   + struct.pack('<HBHB', 22123, 0, 3, 0)
                   + struct.pack('<HHHBHB', 22513, 0x9db4, 22513, 1, 4, 1))

@@ -1,3 +1,4 @@
+#include "core/random.hpp"
 #include "gameplay/collapse_rectangle.hpp"
 #include "gameplay/collapse_removal.hpp"
 
@@ -26,6 +27,31 @@ void walk(uint16_t first, uint16_t right, uint16_t last,
     }
 }
 
+void checkFracturePlacement() {
+    using lezac::gameplay::CollapseRectangle;
+    const CollapseRectangle origin(0, 0, 60);
+    require(origin.fractureActorCell(0) == 0);
+    require(origin.fractureActorCell(1) == 65535);
+    require(CollapseRectangle(65496, 65496, 60).fractureActorCell(0) == 32748);
+    require(CollapseRectangle(65534, 65534, 60).fractureActorCell(32768) == 65535);
+
+    CollapseRectangle crossing(116, 118, 60);
+    crossing.translate(1);
+    require(crossing.first == 59 && crossing.last == 60 && crossing.columns() == 2);
+    require(crossing.fractureActorCell(1) == 59);
+    CollapseRectangle wrapped(80, 80, 60);
+    wrapped.translate(-60);
+    require(wrapped.last == 65516 && wrapped.fractureActorCell(0) == 32748);
+
+    // Level 7, tick 22596: after 16 fragments the draw lands on an empty
+    // bottom cell, not either occupied cell (5661, 5662).
+    const CollapseRectangle group(4820 * 2, 5663 * 2, 140);
+    lezac::core::TurboRandom random(3832174980u);
+    const auto distance = random.range(0, group.columns());
+    require(group.columns() == 4 && distance == 3 && random.seed() == 945541013u);
+    require(group.fractureActorCell(distance) == 5660);
+}
+
 }  // namespace
 
 int runTests() {
@@ -39,14 +65,7 @@ int runTests() {
     walk(32764, 32764, 32768, 16382, 0, 1);
     require(lezac::gameplay::signedCollapseEndpoint(32768) == -32768);
     require(lezac::gameplay::signedCollapseEndpoint(65535) == -1);
-    require(lezac::gameplay::collapseActorCell(0, 0) == 0);
-    require(lezac::gameplay::collapseActorCell(0, 1) == 65535);
-    require(lezac::gameplay::collapseActorCell(65496, 0) == 32748);
-    require(lezac::gameplay::collapseActorCell(120, 1) == 59);
-    require(lezac::gameplay::collapseActorCell(65534, 32768) == 65535);
-    lezac::gameplay::CollapseRectangle rectangle(116, 118, 60);
-    rectangle.translate(1);
-    require(rectangle.first == 59 && rectangle.last == 60 && rectangle.columns() == 2);
+    checkFracturePlacement();
 
     // The visitor stops this test, not the production traversal, after a full cycle.
     struct Stop {};

@@ -14,17 +14,29 @@ from check_main_menu_fixture import HEADER, ROOT, load_fixture, require, sha
 from intro_frame import intro
 
 
-def acquire_window(pid, xdo):
+def visible_windows(pid, xdo):
     try:
-        windows = xdo("search", "--onlyvisible", "--pid", str(pid), "--name", "Larax").split()
-        if not windows:
-            return None
-        window = windows[-1]
+        return xdo("search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "Larax").split()
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1 and not error.stderr:
+            return []
+        raise
+
+
+def acquire_window(pid, xdo):
+    windows = visible_windows(pid, xdo)
+    if not windows:
+        return None
+    window = windows[-1]
+    try:
         xdo("windowfocus", "--sync", window)
         geometry = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).splitlines())
         return window, geometry
     except subprocess.CalledProcessError as error:
-        if (error.cmd[1] == "search" and error.returncode == 1) or "BadWindow" in (error.stderr or ""):
+        if "BadWindow" in (error.stderr or ""):
+            return None
+        # SDL can unmap its startup window before focus, without a BadWindow diagnostic.
+        if error.cmd[1] == "windowfocus" and error.returncode == 1 and window not in visible_windows(pid, xdo):
             return None
         raise
 
@@ -39,6 +51,7 @@ def observe(exe, output, scenario, expected):
                   harness_sha256=sha(Path(__file__).read_bytes()),
                   intro_detector_sha256=sha(Path(__file__).with_name("intro_frame.py").read_bytes()),
                   events=[], captures=[])
+    frames = []
     started = time.monotonic()
     with (output / "process.log").open("w") as log:
         child = subprocess.Popen([str(exe)], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -73,8 +86,8 @@ def observe(exe, output, scenario, expected):
 
             def capture(name, image=None):
                 image = frame() if image is None else image
-                image.save(output / (name + ".png"))
-                image.resize((960, 600), Image.Resampling.NEAREST).save(output / (name + "-preview.png"))
+                # PNG compression between keys can outlast the intro's typing animation.
+                frames.append((name, image))
                 result["captures"].append(dict(name=name, seconds=time.monotonic() - started,
                                                pixel_sha256=sha(image.tobytes())))
                 return image
@@ -301,7 +314,15 @@ def observe(exe, output, scenario, expected):
                     child.kill()
                     child.wait(timeout=5)
             result["child_exit_code"] = child.returncode
+            for name, image in frames:
+                try:
+                    image.save(output / (name + ".png"))
+                    image.resize((960, 600), Image.Resampling.NEAREST).save(output / (name + "-preview.png"))
+                except Exception as error:
+                    result["status"] = "failed"
+                    result.setdefault("capture_errors", {})[name] = str(error)
             (output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    require("capture_errors" not in result, "failed to save BIOS menu frames: " + str(output))
     return result
 
 

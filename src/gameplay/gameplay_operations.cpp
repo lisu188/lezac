@@ -3550,9 +3550,7 @@ void GameplayOperations::updateCollapseRecords() {
                                                         randomRangeValue(0, 40));
                     queuePhysicalTileDamage(static_cast<uint16_t>(cell), x, y, true);
                 }
-                // 1000:558C selects a cell backward from the bottom-right.
-                const uint16_t actorCell = lezac::gameplay::collapseActorCell(
-                    static_cast<uint16_t>(last * 2u), randomRangeValue(0, rectangle.columns()));
+                const auto actorCell = rectangle.fractureActorCell(randomRangeValue(0, rectangle.columns()));
                 spawnTransientActor((actorCell % width) * 8, (actorCell / width) * 8,
                                     {}, 74, 0x0b, 8, ActorAnimation::initialize(74, 79, 2, 1));
             }
@@ -3685,7 +3683,8 @@ lezac::rendering::MenuView GameplayOperations::menuRenderView() const {
     }
 
 GameplayOperations::GameplayOperations(GameplayServices services)
-    : services_(std::move(services)), assets_(services_.assets),
+    : GameplayFields(std::make_unique<GameplayFixture>()),
+      services_(std::move(services)), assets_(services_.assets),
       sprites_(assets_.spriteAtlas()),
       altSprites_(assets_.altSpriteAtlas()),
       gran_(assets_.gran()),

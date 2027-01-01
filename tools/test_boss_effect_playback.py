@@ -1,20 +1,74 @@
-"""Negative controls for campaign effects and retained storage on Levels 6 and 7."""
+"""Negative controls for campaign effects and retained storage on Levels 5-7."""
 from collections import Counter
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import struct
 import unittest
 
+from campaign_actor_pass import ActorHandoff, ActorScratch
 import campaign_effect_playback as effects
+import level7_boss_links as boss_links
 import natural_explosion_playback as blast
 import level6_flyer_motion as flyers
 import level5_timed_motion as timed
+import level7_campaign_timers as level7
 import natural_campaign_clear as campaign
+import natural_level5_storage as five
+import natural_level6_storage as six
 import natural_level6_flash as flash
 from level1_fidelity import EvidenceError
 from level4_flyer_motion import RandomWords
 from level7_boss_motion import BossDebris, BossMotion
+
+
+class ActorHandoffTests(unittest.TestCase):
+    @staticmethod
+    def check(profile, tick, raw, state):
+        stream = ActorHandoff(profile)
+        stream.observe(tick, raw, state)
+        stream.finish()
+
+    def test_pre_player_changes(self):
+        # Reproduce the seven accepted mutations in isolation. Keep only the
+        # first affected live record; the other backing and planes are synthetic.
+        for window, tick, key, record, native in (
+                (five.REPLAY, 12275, 'links', [], []),
+                (five.REPLAY, 12278, 'words', [], []),
+                (five.REPLAY, 12327, 'debris', [3216, 49198, 0, 4, 0, 0, 1, 104, 0], None),
+                (five.REPLAY, 12332, 'collapse',
+                 [38, 35, 7776, 7798, 3, 32771, 0, 3, 0, 3, 0, 1, 3, 24, 12],
+                 [7776, 7798, 32771, 0, 3, 0, 3, 3, 0, 1, 24]),
+                (six.REPLAY, 16505, 'links', [], []),
+                (six.REPLAY, 18294, 'collapse',
+                 [103, 31, 11366, 11374, 121, 32889, 0, 11, 0, 7, 0, 1, 11, 10, 5],
+                 [11366, 11374, 32889, 0, 11, 0, 7, 11, 0, 1, 10]),
+                (six.REPLAY, 18297, 'debris', [5504, 49223, -39, 0, -39, 0, 1, 105, 0], None)):
+            cells = window.width * window.height
+            state = dict(level=window.level, logic_tick=window.clock + tick - window.first,
+                         random_seed=42, dimensions=[window.width, window.height], tiles_hex='00' * cells,
+                         words_hex='00' * (2 * cells), debris=[], collapse=[])
+            raw = bytearray(1612)
+            damage = dict(last_live_debris=199, debris=[], collapse=[])
+            if record:
+                state[key] = [record]
+                damage[key] = [record if native is None else native]
+                damage['last_live_debris'] += int(key == 'debris')
+            reference = struct.pack('<H1612xI', tick, 42) + bytes(3 * cells)
+            live = json.dumps(damage, sort_keys=True, separators=(',', ':')).encode('ascii')
+            profile = window._replace(actors=hashlib.sha256(reference).hexdigest(),
+                                      damage=hashlib.sha256(live).hexdigest())
+            with self.subTest(level=window.level, tick=tick, field=key):
+                self.check(profile, tick, raw, state)
+                if key == 'links':
+                    raw[1607] ^= 1
+                elif key == 'words':
+                    state['words_hex'] = '00000001' + state['words_hex'][8:]
+                else:
+                    record[0 if key == 'debris' else 2] ^= 1
+                with self.assertRaisesRegex(EvidenceError, 'handoff damage' if record else 'handoff differs'):
+                    self.check(profile, tick, raw, state)
 
 
 class BossEffectTests(unittest.TestCase):
@@ -23,6 +77,142 @@ class BossEffectTests(unittest.TestCase):
         bank = (Path(__file__).resolve().parents[1] / 'PROVA.SPR').read_bytes()
         cls.indices = blast.sprite_indices(bank)
         cls.descriptors = list(cls.indices)
+
+
+    def test_timed_visual_permutation(self):
+        # The second actor expires. Visual 2 belongs to it, visual 4 to
+        # the already processed first actor, and visual 3 to its successor.
+        pre = bytearray(1612)
+        pre[-4:-2] = bytes((3, 5))
+        for i, (visual, timer) in enumerate(((4, 3), (2, 1), (3, 4))):
+            start = 76 + 38 * i
+            pre[start:start + 3] = bytes((10, visual, timer))
+            pre[start + 21] = 5
+            pre[1232 + 8 * i] = 10 + i
+        pre[152 + 7] = 1  # Third actor moves one pixel right.
+        after = pre.copy()
+        after[-4:-2] = bytes((2, 4))
+        after[77:79] = bytes((3, 2))
+        after[114:152] = pre[152:190]
+        after[115:117] = bytes((2, 3))
+        after[1232:1248] = pre[1240:1256]
+        after[1232] += 1
+
+        def check(mid, retired=1):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(22120, 18237, pre, after, bytes(140 * 52), 7, 7, handoff=(mid, 7))
+            self.assertEqual(timers.effects['expired'], retired)
+            self.assertEqual(timers.effects['moved'], 1)
+
+        check(after)
+        for offset in (77, 116, 1232, 1240, 152, 1248):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad)
+
+        # At 23678 the first two expire in order (visual 4, then 2).
+        # The third actor shifts twice but takes just one step. The two
+        # vacated physical records still contain the original third actor.
+        pre[78] = 1
+        after = pre.copy()
+        after[-4:-2] = bytes((1, 3))
+        after[76:152] = pre[152:190] * 2
+        after[77:79] = bytes((2, 3))
+        after[1232:1240] = pre[1240:1248]
+        after[1232] += 1
+        check(after, retired=2)
+        for offset in (78, 115, 116, 153, 154, 1232, 1240, 1248):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad, retired=2)
+
+    def test_level7_wall_throw_and_reused_slot(self):
+        # Tick 23529: left input precedes the throw. Player reflection follows it.
+        pre = bytearray(1612)
+        pre[-3] = 2
+        pre[76:79] = bytes((11, 2, 0))
+        pre[79], pre[90], pre[105] = 5, 6, 7
+        struct.pack_into('<hh', pre, 1216, 849, 237)
+        struct.pack_into('<hh', pre, 6, 954, -1104)
+        tiles = bytearray(140 * 52)
+        tiles[29 * 140 + 106 + 2] = 9
+        after = pre.copy()
+        after[-4:-2] = bytes((1, 3))
+        struct.pack_into('<hh', after, 6, -445, -1040)
+        after[76:79] = bytes((13, 2, 20))
+        after[1232:1240] = pre[1216:1220] + self.descriptors[57]
+        after[96:98] = bytes((16 - after[1237], 2))
+        after[104] = 1
+        struct.pack_into('<hh', after, 82, 1335, -1540)
+
+        def check(mid, final):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(23529, 19646, pre, final, tiles, 2093610859, 2093610859,
+                        handoff=(mid, 2093610859))
+            self.assertEqual(timers.allocations, {(13, 20): 1})
+
+        check(pre, after)
+        for offset in (76, 82, 1232, 1239):
+            bad = pre.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'timed handoff'):
+                check(bad, after)
+        for offset in (6, 79, 82, 90, 105, 1232, 1239):
+            bad = after.copy()
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaisesRegex(EvidenceError, 'allocation'):
+                check(pre, bad)
+
+    def test_level7_four_fragments_move_on_birth(self):
+        pre = bytearray(1612)
+        pre[-4:-2] = bytes((1, 3))
+        pre[76:79] = bytes((15, 2, 1))
+        pre[97] = 2
+        struct.pack_into('<h', pre, 84, -64)
+        pre[1232:1240] = struct.pack('<hh', 100, 100) + self.descriptors[59]
+        final = pre.copy()
+        final[-4:-2] = bytes((5, 7))
+        final[76:79] = bytes((0, 2, 18))
+        final[84:86] = bytes(2)
+        final[97:105] = bytes((5, 69, 69, 79, 2, 2, 1, 1))
+        final[1236:1240] = self.descriptors[68]
+        # Eight draws from seed 0x1234. All four fragments run immediately,
+        # including the signed carry, countdown and offset-only sprite change.
+        fragments = ((-193, -110, 63, 146, 99, 99), (277, 275, 21, 19, 101, 101),
+                     (-91, -118, 165, 138, 99, 99), (-226, -189, 30, 67, 99, 99))
+        for i, (vx, vy, fx, fy, x, y) in enumerate(fragments, 1):
+            start, image = 76 + 38 * i, 1232 + 8 * i
+            final[start:start + 3] = bytes((11, i + 2, 14))
+            struct.pack_into('<hhHH', final, start + 6, vx, vy, fx, fy)
+            final[start + 21:start + 29] = bytes((5, 70, 69, 79, 0, 2, 2, 1))
+            final[image:image + 8] = struct.pack('<hh', x, y) + self.descriptors[12][:2] + self.descriptors[69][2:]
+
+        def check(seed):
+            timers = level7.TimedActors(self.descriptors, defeat=campaign.DEFEAT)
+            timers.step(22120, 18237, pre, final, bytes(140 * 52), 0x1234, 0xd35fb12c,
+                        handoff=(final, seed))
+            self.assertEqual(timers.events['particles'], 4)
+            self.assertEqual(timers.effects['advances'], 4)
+
+        check(0xd35fb12c)
+        with self.assertRaisesRegex(EvidenceError, 'RNG'):
+            check(0xdd06f316)  # Only three velocity pairs.
+
+    def test_level7_score_popup_on_landing(self):
+        pre = bytearray(1612)
+        struct.pack_into('<hh', pre, 1216, 919, 234)
+        struct.pack_into('<h', pre, 8, 897)
+        tiles = bytearray(140 * 52)
+        cell = 29 * 140 + 115
+        tiles[cell + 141] = 0x71
+        tiles[cell + 280] = 1
+        draws = level7.RandomWords(2418572096, 2320984129)
+        picture, speed = level7.pickup(pre, tiles, draws, self.descriptors)
+        self.assertEqual(picture, struct.pack('<hh', 929, 242) + self.descriptors[89])
+        self.assertEqual(speed, -55)
+        self.assertEqual(draws.seed, 2320984129)
 
     def test_exact_fuse_and_placement(self):
         ds = bytearray(65536)
@@ -65,6 +255,90 @@ class BossEffectTests(unittest.TestCase):
             with self.subTest(hp=hp, reserve=reserve), self.assertRaisesRegex(EvidenceError, 'boss counters'):
                 head['health'][0], head['health'][2] = hp, reserve
                 campaign.check_live_segments(row, raw)
+
+    def test_instruction_handoff_layout(self):
+        raw = bytes(range(256)) * 6 + bytes(range(76))
+        state = dict(level=7, debris=[], collapse=[], logic_tick=18237, random_seed=0x1234abcd, dimensions=[140, 52],
+                     tiles_hex='47' * 7280, words_hex='0102' * 7280)
+        expected = (bytes.fromhex('6856') + raw + bytes.fromhex('cdab3412') +
+                    bytes([0x47]) * 7280 + bytes([1, 2]) * 7280)
+        handoff = ActorHandoff(campaign.REPLAY)
+        handoff.observe(22120, raw, state)
+        self.assertEqual(handoff.actors.digest(), hashlib.sha256(expected).digest())
+        for override in (dict(level=5), dict(random_seed=True), dict(random_seed=-1), dict(random_seed=1 << 32),
+                         dict(dimensions=[52, 140]), dict(logic_tick=18236),
+                         dict(tiles_hex='47', words_hex='00' * 21839), dict(debris=[[0] * 8]),
+                         dict(collapse=[[0] * 14]), dict(collapse=[[0] * 14 + [True]])):
+            with self.subTest(field=next(iter(override))), self.assertRaisesRegex(EvidenceError, 'handoff'):
+                handoff.observe(22120, raw, dict(state, **override))
+        for tick, record in ((22119, raw), (22120, raw[:-1]), (23813, raw)):
+            with self.subTest(tick=tick), self.assertRaisesRegex(EvidenceError, 'handoff'):
+                handoff.observe(tick, record, state)
+
+
+    def test_mountain_scratch(self):
+        for profile in (five.REPLAY, six.REPLAY):
+            tick = profile.first
+            post = 16 if profile.level == 5 else 6
+            present = 40756 if profile.level == 5 else 40628
+            rows = [dict(tick=tick, phase='input'),
+                    dict(tick=tick, phase='present', actor_scratch=[present, 31]),
+                    dict(tick=tick, phase='after_nonplayers', actor_scratch=[40948, 31]),
+                    dict(tick=tick, phase='post_update', actor_scratch=[post, 0])]
+            shared = struct.pack('<HHHBHB', tick, present, tick, 31, post, 0)
+            window = profile._replace(shared=hashlib.sha256(shared).hexdigest(),
+                                      cpp_elapsed=hashlib.sha256().hexdigest(),
+                                      cursor=hashlib.sha256(struct.pack('<HH', tick, 40948)).hexdigest(),
+                                      ink=hashlib.sha256(struct.pack('<HB', tick, 31)).hexdigest())
+
+            def check(samples):
+                trace = ActorScratch(window)
+                for row in samples:
+                    trace.observe(row)
+                trace.finish()
+
+            check(rows)
+            for i in (1, 2, 3):
+                for field in (0, 1):
+                    altered = deepcopy(rows)
+                    altered[i]['actor_scratch'][field] ^= 1
+                    with self.subTest(level=window.level, phase=i, field=field), self.assertRaises(EvidenceError):
+                        check(altered)
+            with self.assertRaisesRegex(EvidenceError, 'input scratch'):
+                check([dict(rows[0], actor_scratch=[0, 0]), *rows[1:]])
+            with self.assertRaisesRegex(EvidenceError, 'actor scratch'):
+                check([rows[0], dict(tick=tick, phase='present'), *rows[2:]])
+            with self.assertRaisesRegex(EvidenceError, 'boss_scratch'):
+                check([dict(rows[0], boss_scratch=[0, 0]), *rows[1:]])
+
+    def test_hud_replaces_clock(self):
+        for window, tick, word in ((five.REPLAY, 12533, 0x9f34), (six.REPLAY, 21003, 0x9db4)):
+            self.assertEqual((window.clock + tick - window.first) % 30, 0)
+            for cursor in (word, *range(0x9db4, 0x9db4 + 640, 64), word + 1):
+                trace = ActorScratch(window)
+                trace.observe(dict(tick=tick, phase='present', actor_scratch=[cursor, 1]))
+                trace.observe(dict(tick=tick, phase='after_nonplayers', actor_scratch=[cursor, 0]))
+                data = struct.pack('<HH', tick, cursor)
+                elapsed = cursor == word + 1
+                self.assertEqual(trace.elapsed.digest(), hashlib.sha256(data if elapsed else b'').digest())
+                self.assertEqual(trace.cursor.digest(), hashlib.sha256(b'' if elapsed else data).digest())
+
+    def test_instruction_handoff_scratch(self):
+        def sample(tick, before, now, ink=0):
+            observed = ActorScratch(campaign.REPLAY)
+            observed.observe(dict(tick=tick, phase='present', boss_scratch=[before, 0]))
+            observed.observe(dict(tick=tick, phase='after_nonplayers', boss_scratch=[now, ink]))
+            return observed.cursor.digest(), observed.ink.digest()
+
+        # 18240 is a clock poll. Only a genuine unchanged sample is local.
+        for value in (445, 122):
+            self.assertEqual(sample(22123, value, value)[0], hashlib.sha256().digest())
+        for tick, before, now in ((22123, 445, 1), (22123, 0x9db4, 0x9db4), (22122, 445, 445)):
+            with self.subTest(tick=tick, before=before):
+                cursor, ink = sample(tick, before, now, 7)
+                self.assertEqual(cursor, hashlib.sha256(struct.pack('<HH', tick, now)).digest())
+                self.assertEqual(ink, hashlib.sha256(struct.pack('<HB', tick, 7)).digest())
+        self.assertNotEqual(sample(22123, 445, 445, 0)[1], sample(22123, 445, 445, 1)[1])
 
     def test_head_sample_order(self):
         # Cell 0 is a valid match; odd columns are not sampled. The owner
@@ -130,16 +404,17 @@ class BossEffectTests(unittest.TestCase):
         row = dict(tick=campaign.FIRST, phase='present')
         for bad in (None, [], [0], [1, 2, 3], [0.0, 0], [False, 1], [1, True], [0, -1], [65536, 0], [0, 256]):
             with self.subTest(bad=bad), self.assertRaisesRegex(EvidenceError, 'boss scratch'):
-                campaign.boss_scratch(dict(row, boss_scratch=bad))
-        shared, elapsed = hashlib.sha256(), hashlib.sha256()
-        campaign.observe_scratch(shared, elapsed, 22120, [1, 31], [2, 0])
-        campaign.observe_scratch(shared, elapsed, 22123, [9225, 0], [3, 0])
-        campaign.observe_scratch(shared, elapsed, 22513, [0x9db4, 1], [4, 1])
+                ActorScratch(campaign.REPLAY).observe(dict(row, boss_scratch=bad))
+        trace = ActorScratch(campaign.REPLAY)
+        for tick, before, after in ((22120, [1, 31], [2, 0]), (22123, [9225, 0], [3, 0]),
+                                    (22513, [0x9db4, 1], [4, 1])):
+            trace.observe(dict(tick=tick, phase='present', boss_scratch=before))
+            trace.observe(dict(tick=tick, phase='post_update', boss_scratch=after))
         direct = (struct.pack('<HHHBHB', 22120, 1, 22120, 31, 2, 0)
                   + struct.pack('<HBHB', 22123, 0, 3, 0)
                   + struct.pack('<HHHBHB', 22513, 0x9db4, 22513, 1, 4, 1))
-        self.assertEqual(shared.digest(), hashlib.sha256(direct).digest())
-        self.assertEqual(elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
+        self.assertEqual(trace.shared.digest(), hashlib.sha256(direct).digest())
+        self.assertEqual(trace.elapsed.digest(), hashlib.sha256(struct.pack('<HH', 22123, 9225)).digest())
 
     def head_snapshot(self, player_x, point, speed, delay, hp, sprite, hotspot):
         raw = bytearray(1612)
@@ -451,6 +726,119 @@ class Level6EffectTests(unittest.TestCase):
         bomb['fuse'][0] = 400
         with self.assertRaisesRegex(EvidenceError, 'phase'):
             effects.check_bomb(bomb, ds, 7, indices, 17406, 'post_update', True)
+
+
+class BossLinkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[1]
+        cls.bank = (root / 'GRAN.MST').read_bytes()
+        cls.descriptors = list(blast.sprite_indices((root / 'PROVA.SPR').read_bytes()))
+
+    def test_orbit_pairs(self):
+        table = boss_links.BossLinks(self.descriptors).table
+        digest = hashlib.sha256()
+        for radius in range(256):
+            for phase in range(128):
+                digest.update(struct.pack('<hh', boss_links.sine(table, phase + 32, radius),
+                                          boss_links.sine(table, phase, radius)))
+        # The independent original-instruction sweep in audit_gran_orbit.py.
+        self.assertEqual(digest.hexdigest(),
+                         '85e1a2992e28cf1bff1958c6c8f79f67657c324a80ac4ba8e0d06ea087320420')
+
+    def test_spring_signed_word_boundaries(self):
+        for speed, impulse, expected in ((60, 22, 82), (60, 23, 1), (-60, -22, -82), (-60, -23, -1),
+                                         (32767, 1, -32768), (32767, 2, -32685), (-32768, -1, 32685)):
+            with self.subTest(speed=speed, impulse=impulse):
+                self.assertEqual(boss_links.spring(speed, impulse, 82), expected)
+
+    def test_first_six_segments(self):
+        # Reconstruct the consumed fields of the first presentation from GRAN.
+        before = bytearray(1612)
+        before[-4:-2] = bytes((7, 9))
+        before[1495:1592] = self.bank[302:]
+        for slot in range(7):
+            dx, dy = struct.unpack_from('<hh', self.bank, 274 + 4 * slot)
+            visual = 1232 + 8 * slot
+            struct.pack_into('<hh', before, visual, 100 + dx, 100 + dy)
+            before[visual+4:visual+8] = self.descriptors[self.bank[267 + slot] - 1]
+        for serial in range(1, 7):
+            actor, link = 76 + 38 * serial, 1480 + 16 * serial
+            start = 1 + 38 * serial
+            before[actor:actor+38] = self.bank[start:start+38]
+            before[actor + 1] += 2
+            before[actor + 2] = 6
+            before[link] += 2
+            before[link + 1] += 2
+        for serial, first, delay in ((1, 41, 2), (2, 43, 3)):
+            anim = 76 + 38 * serial + 22
+            before[anim:anim+6] = bytes((first, first, first + 1, delay, delay, 1))
+
+        after = bytearray(before)
+        # Expected outputs at tick 22120: two springs and four absolute orbits.
+        outputs = ((9, 60, -50), (9, 0, -24), (35, 88, 116), (69, 93, 109),
+                   (100, 142, 104), (5, 138, 111))
+        for serial, (phase, x, y) in enumerate(outputs, 1):
+            actor, link = 76 + 38 * serial, 1480 + 16 * serial
+            after[link + 6] = phase
+            struct.pack_into('<hh', after, link + 11, x, y)
+            after[actor + 2] = 249
+            image = 1216 + 8 * after[actor + 1]
+            if serial <= 2:
+                struct.pack_into('<hhHH', after, actor + 6, x, y, x, y + 256)
+                after[actor + 25] = 0
+                after[actor + 22] += 1
+                after[image+4:image+8] = self.descriptors[after[actor + 22] - 1]
+                x, y = (92, 117) if serial == 1 else (139, 116)
+            struct.pack_into('<hh', after, image, x, y)
+
+        links = boss_links.BossLinks(self.descriptors)
+        links.step(22120, 18237, before, after, live=True)
+        # Link count, output, phase, parameter, velocity, animation, position and descriptor.
+        for offset in (1495, 1507, 1534, 1548, 120, 136, 177, 1232, 1276):
+            with self.subTest(offset=offset), self.assertRaises(EvidenceError):
+                bad = bytearray(after)
+                bad[offset] ^= 1
+                links.step(22120, 18237, before, bad, live=True)
+        with self.assertRaisesRegex(EvidenceError, 'coverage'):
+            links.finish()
+
+    def test_removed_slots_and_inactive_tail(self):
+        # At 23678 link two reads self 5 before effects in slots 4 and 2
+        # retire. At 23750 all six links still read physical slot 2.
+        for tick, target, slots, phases, positions, outputs in (
+                (23678, 3, (4, 5, 2, 2, 2, 2), (9, 9, 98, 4, 35, 68),
+                 ((820, 324), (813, 328), (825, 315)),
+                 ((45, 160), (612, 444), (808, 328), (813, 336), (862, 340), (858, 332))),
+                (23750, 2, (2,) * 6, (9, 9, 58, 92, 123, 28), ((1022, 243),),
+                 ((-60, 220), (702, 282), (1010, 254), (1015, 247), (1064, 253), (1060, 259)))):
+            before = bytearray(1612)
+            before[1495:1592] = self.bank[302:]
+            before[-4:-2] = bytes((6, 8) if tick == 23678 else (0, 2))
+            if tick == 23678:
+                for serial, slot in enumerate((4, 2), 1):
+                    pos = 76 + 38 * serial
+                    before[pos+1:pos+3] = bytes((slot, 1))
+                    before[pos + 21] = 5
+            for index, xy in enumerate(positions, target):
+                struct.pack_into('<hh', before, 1216 + index * 8, *xy)
+            after = bytearray(before)
+            for i, (own, phase) in enumerate(zip(slots, phases)):
+                link = 1496 + 16 * i
+                before[link:link+2] = bytes((target, own))
+                before[link + 6] = phase
+                after[link:link+2] = bytes((2, 3 if own > 2 else 2))
+                after[link + 6] = phase if i < 2 else (phase + 3) & 127
+                struct.pack_into('<hh', after, link + 11, *outputs[i])
+            links = boss_links.BossLinks(self.descriptors)
+            frame = campaign.DOS_CLOCK + tick - campaign.FIRST
+            links.step(tick, frame, before, after, live=False)
+            self.assertEqual(links.counts['tail'], 0 if tick == 23678 else 6)
+            for offset in (1496, 1513, 1529, 1534, 1539):
+                with self.subTest(tick=tick, offset=offset), self.assertRaisesRegex(EvidenceError, 'link'):
+                    bad = bytearray(after)
+                    bad[offset] ^= 1
+                    links.step(tick, frame, before, bad, live=False)
 
 
 if __name__ == '__main__':

@@ -20,12 +20,24 @@ class GameplayOwnershipTests(unittest.TestCase):
     def test_real_owner_and_detached_replay_contract(self):
         guard.check_session_ownership(ROOT)
 
+    def test_gran_alias_must_be_a_direct_operation_member(self):
+        header = (ROOT / FILES[1]).read_text()
+        declaration = "const GranBank& gran_;"
+        self.assertEqual(header.count(declaration), 1)
+        header = header.replace(declaration, declaration + "\n    void nested() {\n        " + declaration + "\n    }")
+        members = guard.direct_class_lines(header, "GameplayOperations")
+        direct, nested = (n for n, line in enumerate(header.splitlines(), 1) if line.strip() == declaration)
+        self.assertIn(direct, members)
+        self.assertNotIn(nested, members)
+
     def test_forged_ownership_and_alias_lifetimes_are_rejected(self):
         cases = (
             (FILES[0], 'class GameSession final', 'class GameSession'),
             (FILES[0], 'private detail::GameplayOperations', 'public detail::GameplayOperations'),
             (FILES[2], 'private gameplay::detail::GameplayOperations', 'public gameplay::detail::GameplayOperations'),
             (FILES[0], 'private:\n', 'private:\n    friend class GameplayReplay;\n'),
+            (FILES[1], 'protected GameplayFields', 'public GameplayFields'),
+            (FILES[1], 'std::unique_ptr<GameplayFixture>', 'GameplayFixture*'),
             (FILES[1], 'protected:\n', 'public:\n'),
             (FILES[1], '    GameplayOperations(const GameplayOperations&) = delete;\n', ''),
             (FILES[1], '    GameplayOperations& operator=(const GameplayOperations&) = delete;\n', ''),
@@ -100,7 +112,8 @@ class GameplaySourceTests(unittest.TestCase):
 
     def test_only_matching_private_members_are_internal(self):
         declaration = "void resume(int frame);"
-        header = "class GameplayOperations { protected: void tick(int frame); private: " + declaration + " };"
+        header = ("class GameplayOperations : protected GameplayFields<std::unique_ptr<GameplayFixture>>"
+                  " { protected: void tick(int frame); private: " + declaration + " };")
         helper = "void GameplayOperations::resume(int frame) { resetTimer(frame); }\n"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

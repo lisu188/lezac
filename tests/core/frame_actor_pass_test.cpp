@@ -49,40 +49,20 @@ void compare(DosGetTimeRegisters actual,DosGetTimeRegisters expected,unsigned in
         throw std::runtime_error("Frame actor pass register/control trace differs");
     }
 }
-uint64_t irqCheck(FrameActorPassOperation active,Memory memory,uint8_t partialSize) {
-    memory.store(0x70,0x0fbe);memory.store(0x72,0x1000);memory.store(0x46c,100);memory.store(0x46e,0);
-    memory.bytes[0x440]=2;memory.bytes[0x43f]=0xa5;memory.bytes[0x1aa20+0x79c4]=0;
-    const auto bus=memory.bus();const auto all=[](uint16_t n) { return n; };
-    if (partialSize) {
-        const auto before=active.registers();const auto writes=memory.writes.size();
-        require(before.cx>1,"Pass partial-copy IRQ lacks transfers");
-        active.advance(1,bus,[](uint16_t) { return uint16_t{1}; });
-        require(active.registers().ip==before.ip && active.registers().cx==before.cx-1 &&
-            memory.writes.size()==writes+1 && memory.writes.back().size==partialSize,
-            "Pass partial-copy transfer differs");
-    }
-    const auto before=active.registers();const auto saved=active.snapshot();
-    active.deliverTimerInterrupt(bus);
-    bool nested=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { nested=true; }
-    require(nested && active.snapshot().timerDeliveries==saved.timerDeliveries+1,"Pass IRQ nesting/accounting differs");
-    unsigned steps=0;
-    while (active.interruptInProgress()) {
-        require(steps++<4096,"Pass IRQ did not return");active.advance(1,bus,all);
-        active=FrameActorPassOperation(active.snapshot());
-    }
-    const auto instructions=active.snapshot().timerInstructions-saved.timerInstructions;
-    require(instructions==36 && active.registers()==before && memory.word(0x40,0x6c)==101 &&
-        active.snapshot().dispatchedInstructions==saved.dispatchedInstructions+36,"Pass IRQ CPU/tick/accounting differs");
-    auto other=active;auto otherMemory=memory;const auto otherBus=otherMemory.bus();
-    while (!active.finished()) { require(steps++<3000000,"Pass IRQ continuation stalled");active.advance(1,bus,all); }
-    while (!other.finished()) {
-        require(steps++<6000000,"Pass IRQ alternate stalled");other.advance(17,otherBus,all);
-        other=FrameActorPassOperation(other.snapshot());
-    }
-    require(active.snapshot()==other.snapshot() && memory.bytes==otherMemory.bytes && memory.writes==otherMemory.writes,
-        "Pass IRQ continuation grant/snapshot differs");
-    bool ended=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { ended=true; }
-    require(ended,"Finished pass admitted IRQ");return instructions;
+uint64_t irqCheck(FrameActorPassOperation active, Memory memory, uint8_t partialSize) {
+    traceio::TimerReplay replay(active, memory, "Pass IRQ");
+    if (partialSize)
+        replay.partialCopy("Pass partial-copy IRQ lacks transfers", "Pass partial-copy transfer differs", partialSize);
+
+    const auto before = active.registers();
+    const auto saved = active.snapshot();
+    replay.interrupt(saved.timerDeliveries + 1);
+    const auto elapsed = active.snapshot().timerInstructions - saved.timerInstructions;
+    require(elapsed == 36 && active.registers() == before && memory.word(0x40, 0x6c) == 101 &&
+            active.snapshot().dispatchedInstructions == saved.dispatchedInstructions + 36,
+            "Pass IRQ CPU/tick/accounting differs");
+    require(replay.finishAndRejectIrq(), "Finished pass admitted IRQ");
+    return elapsed;
 }
 void replay(const char* path,const char* root,std::optional<unsigned> selected=std::nullopt) {
     auto input = openChecked(path, kProjectionBytes);

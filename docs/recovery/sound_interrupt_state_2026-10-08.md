@@ -107,3 +107,37 @@ Native IRQ count/phase, host cadence, waveform and device latency need separate
 verification. No natural sound-timing or preemption parity is claimed.
 `sound_runtime_parity_claim=false`, `original_fidelity_claim=false`,
 `port_functionally_complete=false`, and `whole_game_complete=false` remain.
+
+## Level 7 Request Interleaving (2026-12-30)
+
+At campaign tick 23547 the DOS samples at 7A57 and 8283 give the following
+seven bytes. The cursor is a little-endian word; all values below are decimal.
+
+| Boundary | Active | Priority | Cursor | Accumulator | Gate | Period |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7A57 | 0 | 4 | 60000 | 0 | 1 | 1 |
+| 8283 | 1 | 12 | 61 | 1 | 2 | 2 |
+
+Replaying the original update with a constructed stack and no interrupts
+reaches 165A twice: (cursor 39, priority 6), then (61, 12). The second
+request replaces the cursor and priority but keeps the counters. Interrupts
+before the first request are idle. One interrupt between the calls loads
+gate and period 2; the next increments the accumulator, on either side of
+the second call. Without an intervening interrupt the first bank step
+would instead use cursor 61 and advance it to 62.
+
+The `sound_interrupt_runtime` test replays all 165 distributions of zero
+through eight INT 1Ch calls before, between and after those requests. Within
+that bound, the original handler matches the sampled endpoint in 32 cases:
+at least one call between requests, then one after for an odd intervening
+count or none for an even count. The two minimum schedules are (0,1,1) and
+(0,2,0). Neither is an observed interrupt trace.
+
+Across 10,082 Level 5-7 updates, a private replay recorded 10,895 requests
+at 165A. Starting from each DOS input state and preserving request order,
+the relocated original handlers (emulated ports), GCC and MSVC produced
+the same 133,181 distinct per-tick, per-count outcomes and multiplicities.
+Minimum compatible counts 0 through 5 occurred on 8,662, 868, 523, 17, 10
+and 2 updates, respectively. Only tick 23547 required an interrupt strictly
+between requests in this search. These are endpoint constraints, not proof
+of the host schedule, the exact interrupt count or audible parity.

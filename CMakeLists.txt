@@ -8527,7 +8527,7 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_bios_menu_window.py)
         set_tests_properties(bios_menu_window_contract PROPERTIES
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} TIMEOUT 30
-            PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=21 ownership=pid visible=1 badwindow_only=1 no_game_restart=1")
+            PASS_REGULAR_EXPRESSION "bios_menu_window_contract=ok cases=26 ownership=pid visible=1 stale_focus=1 no_game_restart=1")
         add_test(NAME level_intro_trail_original
             COMMAND ${Python3_EXECUTABLE} -S -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_level_intro_trail.py
                     $<TARGET_FILE:lezac_cpp>)
@@ -9311,7 +9311,7 @@ if(BUILD_TESTING)
                 PASS_REGULAR_EXPRESSION "bios_menu_live=ok control_noncharacters=15 enhanced_cases=8 alt_release=1 alt_modulo=1 alt_zero=1 alt_overlap=1 intro_noncharacters=1 intro_release=1 normal_entry_point=1 audio=dummy gameplay_seeded=0 whole_game_parity=0 keypad_alt=6 keypad_control=5 keypad_intro=1 alt_decimal_zero=1")
             add_test(NAME buffered_menu_repeat_live_xvfb
                 COMMAND ${CMAKE_COMMAND} -E env SDL_AUDIODRIVER=dummy
-                        ${XVFB_RUN_EXECUTABLE} -a ${Python3_EXECUTABLE} -B
+                        ${XVFB_RUN_EXECUTABLE} -a -s "${LEZAC_BIOS_XVFB_ARGS}" ${Python3_EXECUTABLE} -B
                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_buffered_menu_repeat_xdotool.py
                         --exe $<TARGET_FILE:lezac_cpp> --out ${CMAKE_CURRENT_BINARY_DIR}/buffered-menu-live-checks)
             set_tests_properties(buffered_menu_repeat_live_xvfb PROPERTIES

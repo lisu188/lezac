@@ -5,12 +5,15 @@ import json
 import struct
 from pathlib import Path
 
+from campaign_actor_pass import ActorHandoff, ActorScratch, ReplayWindow
 from campaign_effect_playback import CampaignEffects
+from level7_boss_links import BossLinks
 import campaign_actor_backing as backing
 from level7_boss_motion import BossMotion, CLEANUP, DEFEAT, DOS_CLOCK, FIRST
 import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
+from level7_campaign_timers import TimedActors
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
@@ -25,11 +28,21 @@ DOS_HEAD_DEBITS_SHA = '2fec9a3294287e119ba8e352088f687ebdb8c6a046755515fe562e1c0
 DOS_SCRATCH_SHA = '97929d692046a8ab7c371d6882ba9d6a2b059c7f5d7cad1558ebaebebc4e0fa9'
 # Elapsed hundredths have different inputs: observed DOS clock vs. the pinned step.
 DOS_ELAPSED_SHA = 'bb49e1c4003af4bc03b465e7a24ac3f530a6d34d1aba2067f56160ef9a242e7d'
-CPP_ELAPSED_SHA = 'c9ffa6ebda837f5c8cf8597ac37142402c52e50161ca73184934117b2d9ac409'
 # C++ result ticks only. natural_final_score.py checks the separate DOS drawing events.
 # The final HUD advance is visible under the result text at ticks 23813..23996.
 CPP_RESULTS_SHA = '27c57567c649998073d2c9c49435b3e548c8213bc4a7c2fa688b0b6187b3154a'
 PICKUP, CLEAR, LAST = 23758, 23812, 24165
+
+# Original instruction replay, distinct from the two observed DOS phases.
+REPLAY = ReplayWindow(
+    7, FIRST, CLEAR, DOS_CLOCK, 140, 52,
+    actors='0c9dba1ec81f7646fed8ea1aa44e08ff6502c333e5a680f9556cd27f039a65be',
+    damage='45c9e2d74fe9cdd886a4775c3b79c43b18db13a6a4a3831bf31a36d4ecdb3d49',
+    shared=DOS_SCRATCH_SHA, dos_elapsed=DOS_ELAPSED_SHA,
+    cpp_elapsed='c9ffa6ebda837f5c8cf8597ac37142402c52e50161ca73184934117b2d9ac409',
+    cursor='8d5d49951089dd6c87ef4d115314b0306dba287290f7dac9a2d244708ba741f3',
+    ink='719b93bcb5caf321b1b472036c8b740dbeceda7cf826ea52bf81d7373c1e6f61',
+)
 RESULTS = ((42, 5690), (34, 17970), (58, 46290), (42, 57640),
            (58, 80010), (66, 125210), (41, 152980))
 
@@ -75,23 +88,6 @@ def check_update(tick, state, flags):
                 'final settlement differs')
     if tick == LAST:
         require(state['flow'][5] == 1 and player['score'] == RESULTS[-1][1], 'final score not settled')
-
-
-def boss_scratch(row):
-    pair = row.get('boss_scratch')
-    require(isinstance(pair, list) and len(pair) == 2 and
-            integer(pair[0], 0, 65535) and integer(pair[1], 0, 255),
-            f"{row['tick']} {row['phase']}: invalid boss scratch")
-    return pair
-
-
-def observe_scratch(shared, elapsed, tick, present, post):
-    cursor, ink = present
-    # 7903 samples elapsed centiseconds every 30 updates. Dirty HUD digits
-    # can replace that word before presentation. Keep both streams exact.
-    timed = (DOS_CLOCK + tick - FIRST) % 30 == 0 and cursor != 0x9db4
-    (elapsed if timed else shared).update(struct.pack('<HH', tick, cursor))
-    shared.update(struct.pack('<HBHB', tick, ink, *post))
 
 
 def head_contact(state, raw):
@@ -229,23 +225,20 @@ def check_case(case):
     result_pixels = hashlib.sha256()
     gameplay = hashlib.sha256()
     storage = hashlib.sha256()
+    actor_pass = ActorHandoff(REPLAY)
+    scratch_trace = ActorScratch(REPLAY)
     hit_cells = hashlib.sha256()
-    debits, shared, elapsed = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
-    hp_before = contact = last_cell = present = None
+    debits = hashlib.sha256()
+    hp_before = contact = last_cell = None
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
+    links = BossLinks(effects.descriptors)
     motion = BossMotion(effects.descriptors)
+    timers = TimedActors(effects.descriptors, defeat=DEFEAT)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
         check_live_segments(row, raw)
-        if phase == 'input':
-            require('boss_scratch' not in row, f'{tick}: unexpected input scratch')
-        else:
-            scratch = boss_scratch(row)
-            if phase == 'present':
-                present = scratch
-            elif phase == 'post_update' and tick <= CLEAR:
-                observe_scratch(shared, elapsed, tick, present, scratch)
+        scratch = scratch_trace.observe(row)
         if tick <= DEFEAT:
             # Final DS:2072 is reused by later calls. Observe the App at
             # the nonplayer handoff, selecting hits by the two DOS-backed
@@ -262,8 +255,13 @@ def check_case(case):
             if phase == 'present':
                 before, tiles, seed = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
             elif phase == 'after_nonplayers':
+                handoff = raw, state['random_seed']
+                links.step(tick, DOS_CLOCK + tick - FIRST, before, raw, live=tick < DEFEAT)
                 debit = contact[3] if tick <= DEFEAT else 0
                 motion.step(tick, before, raw, tiles, seed, state['random_seed'], debit, actor_pass=True)
+            elif phase == 'post_update':
+                timers.step(tick, DOS_CLOCK + tick - FIRST, before, raw, tiles, seed,
+                            state['random_seed'], handoff=handoff)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
             projection = dict(campaign.projection(state), level=state['level'],
@@ -275,6 +273,9 @@ def check_case(case):
             projection['xy'] = [int(v) for v in projection['xy']]
             gameplay.update(json.dumps(projection, sort_keys=True, separators=(',', ':')).encode('ascii'))
             storage.update(raw)
+        if phase == 'after_nonplayers':
+            validate_state(state)
+            actor_pass.observe(tick, raw, state)
         if phase == 'present':
             digest = pixels if tick <= CLEAR else result_pixels
             digest.update(read_ppm(safe_file(run, row['frame'])))
@@ -284,15 +285,16 @@ def check_case(case):
     require(pixels.hexdigest() == DOS_RGB_SHA, 'Level 7 gameplay pixels differ from DOS')
     require(gameplay.hexdigest() == DOS_STATE_SHA, 'Level 7 gameplay or map differs from DOS')
     require(storage.hexdigest() == DOS_BACKING_SHA, 'Level 7 physical actor records differ from DOS')
+    actor_pass.finish()
     require(hit_cells.hexdigest() == DOS_HIT_CELLS_SHA, 'Level 7 boss hit cells differ from DOS planes')
     require(debits.hexdigest() == DOS_HEAD_DEBITS_SHA, 'Level 7 head debits differ from DOS')
-    require(shared.hexdigest() == DOS_SCRATCH_SHA, 'Level 7 shared scratch differs from DOS')
-    require(elapsed.hexdigest() == CPP_ELAPSED_SHA, 'Level 7 fixed-step elapsed words changed')
+    scratch_trace.finish()
     require(result_pixels.hexdigest() == CPP_RESULTS_SHA, 'C++ final score frames changed')
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                checkpoints=count, effects=totals, boss_motion=motion.finish(), original_fidelity_claim=False)
+                boss_links=links.finish(), boss_motion=motion.finish(), timed=timers.finish(),
+                checkpoints=count, effects=totals, original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

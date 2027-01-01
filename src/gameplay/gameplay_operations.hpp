@@ -38,15 +38,13 @@ struct GameplayServices {
     std::function<void()> resetGameplayInput{};
 };
 namespace detail {
-class GameplayOperations {
+class GameplayOperations : protected GameplayFields<std::unique_ptr<GameplayFixture>> {
 protected:
     explicit GameplayOperations(GameplayServices services);
     GameplayOperations(const GameplayOperations&) = delete;
     GameplayOperations& operator=(const GameplayOperations&) = delete;
     GameplayOperations(GameplayOperations&&) = delete;
     GameplayOperations& operator=(GameplayOperations&&) = delete;
-    std::unique_ptr<GameplayFixture> ownedFixture_ = std::make_unique<GameplayFixture>();
-    GameplayFixture& fixture_ = *ownedFixture_;
     GameplayServices services_;
     const AssetCatalog& assets_;
     const resources::SpriteAtlas& sprites_;
@@ -77,87 +75,10 @@ protected:
     std::function<void(const char*)>& debugReentryBoundaryObserver_;
     uint32_t presentationMilliseconds() const { return services_.milliseconds(); }
     void flushBufferedMenuKeys() { services_.flushMenuKeys(); }
-    decltype(fixture_.clockedSoundEnabled_)& clockedSoundEnabled_ = fixture_.clockedSoundEnabled_;
-    decltype(fixture_.soundTimeline_)& soundTimeline_ = fixture_.soundTimeline_;
-    decltype(fixture_.level_)& level_ = fixture_.level_;
-    decltype(fixture_.levelIndex_)& levelIndex_ = fixture_.levelIndex_;
-    decltype(fixture_.playerCount_)& playerCount_ = fixture_.playerCount_;
-    decltype(fixture_.player_)& player_ = fixture_.player_;
-    decltype(fixture_.player2_)& player2_ = fixture_.player2_;
-    decltype(fixture_.spawnerStates_)& spawnerStates_ = fixture_.spawnerStates_;
-    decltype(fixture_.spawnerStorage_)& spawnerStorage_ = fixture_.spawnerStorage_;
-    decltype(fixture_.monsters_)& monsters_ = fixture_.monsters_;
-    decltype(fixture_.bossLinks_)& bossLinks_ = fixture_.bossLinks_;
-    decltype(fixture_.bossPresent_)& bossPresent_ = fixture_.bossPresent_;
-    decltype(fixture_.bossDefeated_)& bossDefeated_ = fixture_.bossDefeated_;
-    decltype(fixture_.bonusDrops_)& bonusDrops_ = fixture_.bonusDrops_;
-    PlayerContacts& playerContacts_ = fixture_.playerContacts_;
-    decltype(fixture_.bombs_)& bombs_ = fixture_.bombs_;
-    decltype(fixture_.flashes_)& flashes_ = fixture_.flashes_;
-    decltype(fixture_.launchPadMarkers_)& launchPadMarkers_ = fixture_.launchPadMarkers_;
-    decltype(fixture_.transientActors_)& transientActors_ = fixture_.transientActors_;
-    decltype(fixture_.cameraShakeTicks_)& cameraShakeTicks_ = fixture_.cameraShakeTicks_;
-    decltype(fixture_.cameraShakeOffset_)& cameraShakeOffset_ = fixture_.cameraShakeOffset_;
-    decltype(fixture_.explosionEffects_)& explosionEffects_ = fixture_.explosionEffects_;
-    decltype(fixture_.flameRecords_)& flameRecords_ = fixture_.flameRecords_;
-    decltype(fixture_.debrisQueue_)& debrisQueue_ = fixture_.debrisQueue_;
-    decltype(fixture_.collapseQueue_)& collapseQueue_ = fixture_.collapseQueue_;
-    decltype(fixture_.damageLaneData_)& damageLaneData_ = fixture_.damageLaneData_;
-    decltype(fixture_.mapPlaneMemory_)& mapPlaneMemory_ = fixture_.mapPlaneMemory_;
-    decltype(fixture_.nextCollapseFragmentWord_)& nextCollapseFragmentWord_ = fixture_.nextCollapseFragmentWord_;
-    decltype(fixture_.bonusRainTicks_)& bonusRainTicks_ = fixture_.bonusRainTicks_;
-    decltype(fixture_.collected_)& collected_ = fixture_.collected_;
-    decltype(fixture_.destroyed_)& destroyed_ = fixture_.destroyed_;
-    decltype(fixture_.completeTimer_)& completeTimer_ = fixture_.completeTimer_;
-    decltype(fixture_.portalCooldown_)& portalCooldown_ = fixture_.portalCooldown_;
-    decltype(fixture_.triggerCooldown_)& triggerCooldown_ = fixture_.triggerCooldown_;
-    decltype(fixture_.portalCooldown2_)& portalCooldown2_ = fixture_.portalCooldown2_;
-    decltype(fixture_.triggerCooldown2_)& triggerCooldown2_ = fixture_.triggerCooldown2_;
-    decltype(fixture_.portalDownConsumed_)& portalDownConsumed_ = fixture_.portalDownConsumed_;
-    decltype(fixture_.energy_)& energy_ = fixture_.energy_;
-    decltype(fixture_.energy2_)& energy2_ = fixture_.energy2_;
-    decltype(fixture_.lives_)& lives_ = fixture_.lives_;
-    decltype(fixture_.lives2_)& lives2_ = fixture_.lives2_;
-    decltype(fixture_.playerDead_)& playerDead_ = fixture_.playerDead_;
-    decltype(fixture_.player2Dead_)& player2Dead_ = fixture_.player2Dead_;
-    decltype(fixture_.reentryTimer_)& reentryTimer_ = fixture_.reentryTimer_;
-    decltype(fixture_.reentryTimer2_)& reentryTimer2_ = fixture_.reentryTimer2_;
     PlayerFireLatches& fireLatches_ = fixture_.fireLatches_;
-    decltype(fixture_.reentryGate_)& reentryGate_ = fixture_.reentryGate_;
     SharedReentryWait& sharedWait_ = fixture_.sharedWait_;
-    decltype(fixture_.levelIntroFrame_)& levelIntroFrame_ = fixture_.levelIntroFrame_;
-    decltype(fixture_.deathStateTimer_)& deathStateTimer_ = fixture_.deathStateTimer_;
-    decltype(fixture_.deathStateTimer2_)& deathStateTimer2_ = fixture_.deathStateTimer2_;
-    decltype(fixture_.pendingLifeLoss_)& pendingLifeLoss_ = fixture_.pendingLifeLoss_;
-    decltype(fixture_.pendingLifeLoss2_)& pendingLifeLoss2_ = fixture_.pendingLifeLoss2_;
-    decltype(fixture_.state2Visual_)& state2Visual_ = fixture_.state2Visual_;
-    decltype(fixture_.state2Visual2_)& state2Visual2_ = fixture_.state2Visual2_;
-    decltype(fixture_.state2Effect_)& state2Effect_ = fixture_.state2Effect_;
-    decltype(fixture_.state2Effect2_)& state2Effect2_ = fixture_.state2Effect2_;
-    decltype(fixture_.state2VisualCursorPreview_)& state2VisualCursorPreview_ = fixture_.state2VisualCursorPreview_;
-    decltype(fixture_.state2VisualRowPreview_)& state2VisualRowPreview_ = fixture_.state2VisualRowPreview_;
-    decltype(fixture_.damageCooldown_)& damageCooldown_ = fixture_.damageCooldown_;
-    decltype(fixture_.damageCooldown2_)& damageCooldown2_ = fixture_.damageCooldown2_;
-    decltype(fixture_.levelResetGeneration_)& levelResetGeneration_ = fixture_.levelResetGeneration_;
-    decltype(fixture_.bombInventory_)& bombInventory_ = fixture_.bombInventory_;
-    decltype(fixture_.bombInventory2_)& bombInventory2_ = fixture_.bombInventory2_;
-    decltype(fixture_.weaponSwitchHoldTicks_)& weaponSwitchHoldTicks_ = fixture_.weaponSwitchHoldTicks_;
-    decltype(fixture_.weaponSwitchHoldTicks2_)& weaponSwitchHoldTicks2_ = fixture_.weaponSwitchHoldTicks2_;
-    decltype(fixture_.logicTick_)& logicTick_ = fixture_.logicTick_;
-    decltype(fixture_.nextActorOrder_)& nextActorOrder_ = fixture_.nextActorOrder_;
-    decltype(fixture_.actorSlots_)& actorSlots_ = fixture_.actorSlots_;
-    decltype(fixture_.monsterTileDamageDelta_)& monsterTileDamageDelta_ = fixture_.monsterTileDamageDelta_;
-    decltype(fixture_.tileSeederResult_)& tileSeederResult_ = fixture_.tileSeederResult_;
-    decltype(fixture_.legacyActorSeedsEnabled_)& legacyActorSeedsEnabled_ = fixture_.legacyActorSeedsEnabled_;
-    decltype(fixture_.legacyActorAdoptions_)& legacyActorAdoptions_ = fixture_.legacyActorAdoptions_;
-    decltype(fixture_.legacyActorRetirements_)& legacyActorRetirements_ = fixture_.legacyActorRetirements_;
-    decltype(fixture_.pendingActorConversions_)& pendingActorConversions_ = fixture_.pendingActorConversions_;
-    decltype(fixture_.orderedActorPass_)& orderedActorPass_ = fixture_.orderedActorPass_;
-    decltype(fixture_.randomSeed_)& randomSeed_ = fixture_.randomSeed_;
-    decltype(fixture_.corpseRewardRoll_)& corpseRewardRoll_ = fixture_.corpseRewardRoll_;
-    decltype(fixture_.score_)& score_ = fixture_.score_;
-    decltype(fixture_.score2_)& score2_ = fixture_.score2_;
-    GameplayView currentView() const { return {fixture_.clockedSoundEnabled_, fixture_.soundTimeline_, fixture_.level_, fixture_.levelIndex_, fixture_.playerCount_, fixture_.player_, fixture_.player2_, fixture_.spawnerStates_, fixture_.spawnerStorage_, fixture_.monsters_, fixture_.bossLinks_, fixture_.bossPresent_, fixture_.bossDefeated_, fixture_.bonusDrops_, fixture_.playerContacts_, fixture_.bombs_, fixture_.flashes_, fixture_.launchPadMarkers_, fixture_.transientActors_, fixture_.cameraShakeTicks_, fixture_.cameraShakeOffset_, fixture_.explosionEffects_, fixture_.flameRecords_, fixture_.debrisQueue_, fixture_.collapseQueue_, fixture_.damageLaneData_, fixture_.mapPlaneMemory_, fixture_.nextCollapseFragmentWord_, fixture_.bonusRainTicks_, fixture_.collected_, fixture_.destroyed_, fixture_.completeTimer_, fixture_.portalCooldown_, fixture_.triggerCooldown_, fixture_.portalCooldown2_, fixture_.triggerCooldown2_, fixture_.portalDownConsumed_, fixture_.energy_, fixture_.energy2_, fixture_.lives_, fixture_.lives2_, fixture_.playerDead_, fixture_.player2Dead_, fixture_.reentryTimer_, fixture_.reentryTimer2_, fireLatches_.first, fireLatches_.second, fixture_.reentryGate_, sharedWait_.ticks, sharedWait_.promoted, fixture_.levelIntroFrame_, fixture_.deathStateTimer_, fixture_.deathStateTimer2_, fixture_.pendingLifeLoss_, fixture_.pendingLifeLoss2_, fixture_.state2Visual_, fixture_.state2Visual2_, fixture_.state2Effect_, fixture_.state2Effect2_, fixture_.state2VisualCursorPreview_, fixture_.state2VisualRowPreview_, fixture_.damageCooldown_, fixture_.damageCooldown2_, fixture_.levelResetGeneration_, fixture_.bombInventory_, fixture_.bombInventory2_, fixture_.weaponSwitchHoldTicks_, fixture_.weaponSwitchHoldTicks2_, fixture_.logicTick_, fixture_.nextActorOrder_, fixture_.actorSlots_, fixture_.monsterTileDamageDelta_, fixture_.tileSeederResult_, fixture_.legacyActorSeedsEnabled_, fixture_.legacyActorAdoptions_, fixture_.legacyActorRetirements_, fixture_.pendingActorConversions_, fixture_.orderedActorPass_, fixture_.randomSeed_, fixture_.corpseRewardRoll_, fixture_.score_, fixture_.score2_}; }
+
+    GameplayView currentView() const { return GameplayView{fixture_}; }
     void setFireLatch(uint8_t player, bool held) { fireLatches_.forPlayer(player) = held; }
     void fireAtPlayer(uint8_t player, int x, int y) {
         tryActivePlayerFireAt(player == 2 ? player2_ : player_, x, y, player);

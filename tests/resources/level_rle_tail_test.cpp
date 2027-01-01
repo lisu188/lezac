@@ -21,7 +21,7 @@ void unit() {
     const auto second = decodeLevelRle3WithTail({0x0f, 0x17, 0x28}, 2);
     require(second.bytes == std::vector<uint8_t>({0x17, 0x28}) &&
             second.tail == std::vector<uint8_t>(16, 0x28), "maximum inclusive second-run tail");
-    const auto shortInput = decodeLevelRle3WithTail({0, 0x11, 0x22}, 4);
+    const auto shortInput = decodeLevelRle3WithTail({0, 0x11, 0x22, 0xff, 0x33}, 4);
     require(shortInput.bytes == std::vector<uint8_t>({0x11, 0x22, 0x22, 0}) &&
             shortInput.tail.empty(), "do not retain unwritten scratch capacity");
     const auto empty = decodeLevelRle3WithTail({}, 3);

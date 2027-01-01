@@ -112,6 +112,41 @@ records and gameplay frames matched DOS. Only the diagnostic projection
 changes. On the fatal update the head becomes kind 14, so offset 2 and
 `health[2]` are again the ordinary timer (60), not the reserve.
 
+### Six segment links
+
+The [GRAN file layout](gran_resource_layout.md) ends in six 16-byte links.
+At `1000:7EBB` a nonzero count at DS:79F9 calls `432A` before the actor
+pass. Read coordinates from the **presentation**, not the moved head.
+The two springs multiply the relative displacement plus offset by the gain
+and add a signed Y bias. The four orbits advance a 7-bit phase and use
+the original Real48 sine table at DS:7BDA (X is 32 samples ahead).
+The independent [orbit sweep](../../tools/audit_gran_orbit.py) covers
+all 32,768 phase/radius pairs. No host trigonometric approximation is used.
+
+On this route each of the six live segments uses exactly one forward serial
+at actor offset 14 (`6362..63BD`). The spring response at `5872` only
+subtracts resistance from magnitudes strictly above the threshold.
+An orbit replaces the position and clears velocity, retaining the fractional
+words. Before the fatal hit the checker predicts all 38 actor bytes and
+eight visual bytes for 2,854 spring and 5,708 orbit steps, including 833
+animation advances. At tick 22,120 the first spring gives (60, -50) in
+8.8 units, moving (92, 118) to (92, 117) with remainders (60, 206).
+
+The links themselves keep updating through tick 23,812, including the
+fatal tick and after cleanup. At `3441` and `3453` removing a visual
+decrements only indices **above** the removed one. At 23,666 removing
+8 and 2 moves target 6 to 5 but leaves self 2 alone. At 23,678 slots 4
+and 2 both precede self 5, moving it to 3. At 23,750 only the two player
+visuals remain active, yet the links read (1022, 243) from physical row 2.
+
+Run `python -B tools/audit_boss_effects.py <private-level7.zip>` to check
+the DOS presentation and post-update records and all 3,386 sine tables.
+`natural_campaign_clear_cpp` checks the same predictions at the earlier
+C++ `after_nonplayers` handoff. Both cover 10,158 links, 158 phase wraps,
+26 rebased records after effect removals, and 60 reads outside the active
+visual count. The intermediate C++ boundary is a prediction, not a third
+DOS sample. This does not cover arbitrary GRAN groups or two-player play.
+
 ### Which flame wins
 
 The optional Level 7 damage trace adds `boss_scratch`: the physical
@@ -150,6 +185,18 @@ The DOS audit identifies elapsed hundredths from the two clock samples.
 The other five polls retain the HUD digit source 0x9DB4 and are compared
 directly. The C++ elapsed digest is a regression, not clock equivalence.
 The comparison ends at 23,812; no result-screen DOS scratch is inferred.
+
+Levels 5 and 6 use the same check, with `actor_scratch` instead of
+`boss_scratch` on each non-input checkpoint. The two values are the
+DS:2074 word and DS:661E byte. The DOS audit subtracts the previous
+post-update clock from the current presentation clock modulo 65,536.
+The C++ checker independently recognizes all ten HUD digit sources
+(`0x9db4 + digit * 64`), not just zero. Of 279 polls across both levels,
+53 display a digit source and 226 retain a clock sample. Each clock
+stream is pinned separately. Original instruction replay excludes only
+the 18 unmodified clock words at `7EEA`: the other 208 were overwritten
+before player movement and must match. These checks cover the pinned
+routes, not arbitrary timer values that might alias a glyph address.
 
 ### Live head motion
 
@@ -213,6 +260,78 @@ These include 82 gravity steps, eight landings, 37 braking steps and
 boundary observations below; the two counts are not additional routes.
 This does not test arbitrary terrain, seeds or intervening writes.
 
+### Post-actor instruction replay
+
+The archive has no screenshot or DS dump at `1000:7EEA`. Reproduce that
+point with [the offline interpreter check](../../tools/audit_level7_actor_pass.py).
+For each tick from 22120 through 23812, start a fresh copy of the canonical
+MZ code with the captured presentation DS and both map planes. Use synthetic
+registers and stack. Run from `7A57` to the exit of the nonplayer loop
+at `7EEA`, then resume to `8283` without injecting the later state. Only
+VGA palette writes are accepted and counted. No device input, interrupts,
+game code patches, or calls to the port are part of the replay.
+
+At the split the two C++ builds and both independent instruction replays
+agree on 1,693 records. Hash a little-endian 16-bit tick followed by the
+1,612 bytes of physical actor storage, the 32-bit RNG seed, 7,280 object
+bytes and 14,560 word-plane bytes. The order and empty slots matter.
+The live damage comparison includes 39,739 debris and 4,613 collapse
+observations, using the [native field order](../../tools/natural_level2.py).
+It does not compare the inactive damage bank at this extra sample.
+
+Track writes to the shared word at `DS:2074` on all 57 clock polls. Of the
+52 with a clock value at presentation, 44 carry it unchanged and eight
+overwrite it before the split. Compare the 44 carried values to each run's
+own presentation, already checked by the separate elapsed digests. Compare
+the other 1,649 words and all 1,693 ink bytes directly across sources.
+
+At the end of each update the actor backing, RNG and both map planes
+match the archive. Of the 1,693 complete data segments, 1,289 match
+byte for byte. Across the other 404 updates the only differing addresses
+are `78C0..78C1`, `799E`, `79A0..79A2` and `79C4`. Pin the complete computed
+post-update stream and the complete bytewise XOR with the DOS observations,
+including those differences. This does not establish interrupt or sound timing.
+
+Run the optional audit on Linux with the private archive and the interpreter
+pinned by `tools/requirements-unicorn-linux.txt`:
+
+```sh
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py "$LEVEL7_ARCHIVE"
+```
+
+The regular `natural_campaign_clear_cpp` CTest only needs the reference
+digests. Neither private recordings nor an interpreter are needed to run it.
+
+### Reusing the replay on Levels 5 and 6
+
+The [Level 5](natural_level5_storage.md#before-player-movement) and
+[Level 6](natural_level6_storage.md#before-player-movement) comparisons
+use the same split and byte order. The DOS captures have `CS=07AD` and
+`DS=124F`, instead of `CS=02AD` and `DS=0D4F`. Check the captured PSP, clock,
+dimensions, and both pairs of map pointers before executing the relocated
+code. Read the later DOS boundary only after the replay reaches `8283`.
+
+| Level | Updates | Entire post-update DS equal | DS different | Terrain changed by 7EEA |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 3,500 | 3,064 | 436 | 0 |
+| 6 | 4,889 | 4,309 | 580 | 10 |
+
+All post-update actor bytes, seeds and planes match. The differences are
+confined to the same seven addresses as on Level 7 and are included in
+the pinned XOR streams. These two C++ traces expose no boss scratch pair.
+The replay checks cursor and ink internally; it does not claim C++ equality
+for those fields or the inactive damage slots at the split.
+
+Use the original capture **directories** with the optional interpreter:
+
+```sh
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py --level 5 "$LEVEL5_CAPTURE"
+env SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy \
+  python3 -B tools/audit_level7_actor_pass.py --level 6 "$LEVEL6_CAPTURE"
+```
+
 ### Why the physical rows matter
 
 The [typed comparison](../../tools/campaign_effect_playback.py) checks the
@@ -240,6 +359,36 @@ Run `ctest --test-dir build -R '^boss_effect_playback_guard$'` for negative
 controls. For the fourth inventory type see the [Level 6 Super comparison](natural_level6_flash.md#super-playback).
 These routes do not establish every animation on other maps, all writes
 between observations or physical input timing.
+
+### Timed actors between updates
+
+The [Level 7 timer check](../../tools/level7_campaign_timers.py) starts each
+tick from the presentation sample. It uses the pre-update map, sprite bank,
+frame counter and RNG seed, not the next tick's actor list. The DOS archive
+brackets an update; only the C++ trace has an extra `after_nonplayers`
+sample. The middle sample is a prediction, not a third DOS observation.
+
+- The loop at `1000:7ECB` reads the current count on each iteration. Expiry
+  at `65C3` compacts actors and visuals separately, then `65C6` rewinds
+  the cursor. A survivor can shift twice and still move once (23678).
+  Burst fragments appended at `7750` run before the loop finishes. Ten
+  updates both retire actors and append particles.
+- In 1693 updates the check follows 3181 moving timers and 7192 transient
+  steps, including all 149 particles from 63 bursts. There are 2329
+  animation advances, 149 reversals, 71 wraps and 244 expiries. Compare
+  10129 surviving timed records with their visuals and 30576 inactive
+  slot pairs. The first conversion of the seven boss parts is separate.
+- The middle sample exposes 89 additional tail slots reused later in
+  the tick: 56 throws, 15 score popups, 15 smoke markers and three pad
+  markers. At 23529 left input slows the player's X speed from 954 to
+  890. The throw uses 1335 before wall reflection changes the player
+  to -445. At 23776 the pickup uses the original cell but places its
+  popup at Y 242, ten pixels below the snapped Y of 232.
+
+The check verifies smoke alignment and constructor fields. It does not
+infer every fracture origin from the bracketing maps: the cell at (480,
+320) is empty in both samples of tick 22596. These are route-specific
+observations, not a claim about all levels or arbitrary input.
 
 ## First differences
 

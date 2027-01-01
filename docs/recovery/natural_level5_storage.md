@@ -33,6 +33,21 @@ effect history. A mismatch retains both sets of diagnostics.
   and 15593 respectively. Results wait for collapse retirement at 15770
   post-update: eight pickups, 657 destroyed cells, six HP and score 73440.
 
+## Before player movement
+
+The [instruction replay](natural_campaign_clear.md#post-actor-instruction-replay)
+also runs from each of the 3,500 presentations here. The C++ checker binds
+the tick, all 1,612 actor bytes, RNG seed and both planes (77,266,000 bytes
+in order), plus 186,575 live debris and 24,170 live collapse records.
+This is the state at `7EEA`, not another captured DOS phase. It includes
+the last link byte even when the player update would hide a difference.
+
+The [shared scratch check](natural_campaign_clear.md#shared-scratch)
+covers DS:2074 and DS:661E. Of 116 clock polls, 26 present a HUD digit
+address and 90 retain an elapsed time. Only 8 of those times survive
+to the player handoff. All post-update words and all three ink samples
+per tick are compared against DOS or the instruction replay.
+
 ## Ordered walker and flyer contacts
 
 Both readers predict a tick from its presentation and test the result at

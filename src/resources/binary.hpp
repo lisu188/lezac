@@ -57,4 +57,7 @@ std::vector<std::array<uint8_t, N>> getFixedRecords(const std::vector<uint8_t>& 
 std::vector<uint8_t> getBytes(const std::vector<uint8_t>& data, std::size_t& off,
                               std::size_t size);
 
+// Return the bytes advanced by whole runs, stopping at or beyond the target.
+std::vector<uint8_t> expandRle3(std::span<const uint8_t> encoded, std::size_t targetSize);
+
 }

@@ -49,6 +49,12 @@ public:
 
     uint16_t columns() const { return columns_; }
 
+    [[nodiscard]] uint16_t fractureActorCell(uint16_t distance) const noexcept {
+        // 1000:5597..559C normalizes the translated word offset before subtraction.
+        const auto lastWordOffset = static_cast<uint16_t>(last * 2u);
+        return static_cast<uint16_t>((lastWordOffset >> 1) - distance);
+    }
+
     uint16_t first, topRight = 0, last;
 
 private:

@@ -31,7 +31,7 @@ stale-slot inheritance, mixed actor pools, natural campaign completion,
 rendered parity or sound timing. Hosted compiled comparison remains a separate
 delivery gate; source/oracle checks alone do not prove C++ parity.
 
-The C++23/SDL3 reconstruction of `LEZAC.EXE` is not yet functionally complete.
+The C++26/SDL3 reconstruction of `LEZAC.EXE` is not yet functionally complete.
 The [2026-10-08 PC speaker pitch correction](sound_pitch_2026-10-08.md) fixes
 frequency/reload inversion, low-frequency silence and pitch clamping. Its
 exhaustive compiled conversion and PCM checks are bounded opcode-model
@@ -802,7 +802,10 @@ Resolved: `natural_forward_debris_writeback_3d2d`. The
   The [natural Level 7 boss check](natural_campaign_clear.md#live-head-motion)
   also predicts 1,427 behavior-6 updates from the original terrain and
   actor bytes. This includes floor and side reflections but no ceiling
-  reflection or two-player boss targeting.
+  reflection or two-player boss targeting. Twelve separate [controlled head
+  updates](boss_head_brain_spec.md#controlled-head-writeback) check these
+  cases through actor return and cover signed coordinate wrap on both axes.
+  Natural two-player targeting and ceiling contact remain open.
   **Narrowed.** Two of the listed gaps are now closed by level-2 captures:
   *other levels* -- `tests/fixtures/actor_contact_original_level2.txt` gives
   1232 tick rows of two kind-1 behaviour-3 walkers on level 2, confirming the

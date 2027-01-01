@@ -957,9 +957,7 @@ public:
         energy_ = 0;
         lives_ = 3;
         lives2_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         int timeoutLevel = levelIndex_;
         float player2XBeforeTimeout = player2_.x;
         float player2YBeforeTimeout = player2_.y;
@@ -979,17 +977,15 @@ public:
         energy2_ = 0;
         lives_ = 3;
         lives2_ = 3;
-        damageCooldown2_ = 0;
         size_t beforePlayer2ReentryBombs = bombs_.size();
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
                  reentryTimer2_ <= 0 || playerDead_,
                  "player 2 death did not enter reentry state");
         pushKeyDown(SDLK_KP_0);
         processEvents(running);
         rejectIf(!player2Dead_ || energy2_ != 100 ||
-                 bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0,
+                 bombs_.size() != beforePlayer2ReentryBombs,
                  "keypad 0 bypassed player 2 state-2 death gate");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(2);
@@ -998,7 +994,7 @@ public:
         processEvents(running);
         updateWithControls({}, 0);
         rejectIf(player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
-                 bombs_.size() != beforePlayer2ReentryBombs || damageCooldown2_ != 0,
+                 bombs_.size() != beforePlayer2ReentryBombs,
                  "keypad 0 did not reenter player 2 after death");
         size_t afterPlayer2ReentryBombs = bombs_.size();
         int player2BombsAfterReentry = bombInventory2_.counts[0];
@@ -1012,9 +1008,7 @@ public:
         energy2_ = 0;
         lives_ = 3;
         lives2_ = 0;
-        damageCooldown2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         rejectIf(ui_.snapshot().menu || !player2Dead_ || lives2_ != 0 || !pendingLifeLoss2_ ||
                  lives_ != 3 || playerDead_,
                  "player 2 final life did not enter state-2");
@@ -1031,9 +1025,7 @@ public:
 
         energy_ = 0;
         lives_ = 0;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(ui_.snapshot().menu || !playerDead_ || lives_ != 0 || !pendingLifeLoss_,
                  "player 1 final life did not enter state-2");
         for (int i = 0; i < kDeathStateTicks; ++i) {
@@ -1053,20 +1045,19 @@ public:
 
         energy_ = 0;
         lives_ = 3;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || reentryTimer_ <= 0,
                  "player death did not enter reentry state");
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        rejectIf(!playerDead_ || damageCooldown_ != 0, "fire key bypassed state-2 death gate");
+        rejectIf(!playerDead_, "fire key bypassed state-2 death gate");
         for (int i = 0; i < kDeathStateTicks; ++i) {
             gameplayReplay_.updateReentry(1);
         }
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         updateWithControls({}, 0);
-        rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 || damageCooldown_ != 0,
+        rejectIf(playerDead_ || energy_ != 100 || lives_ != 2,
                  "fire key did not reenter after death");
 
         auto objectivePos = findObjectiveTileForSmoke();
@@ -1075,9 +1066,7 @@ public:
                  "objective destruction did not block reentry");
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
@@ -1100,7 +1089,6 @@ public:
         rejectIf(bombInventory_.counts[0] != smallBombs - 1, "N key did not consume bomb inventory");
 
         energy_ = 100;
-        damageCooldown_ = 0;
         // A fragment record alone must not bypass the player's terrain scan.
         DebrisRecord debris;
         debris.tileIndex = (static_cast<int>(player_.y + 8.0f) / 8) * level_.width +
@@ -1120,7 +1108,6 @@ public:
         rejectIf(bombs_.size() != bombCount + 2, "second fire did not create another bomb in the same cell");
 
         energy_ = 100;
-        damageCooldown_ = 0;
         BombProfile contactProfile = bombProfile(BombType::Small);
         Bomb contactBomb{(static_cast<int>(player_.x) + 4) / 8,
                          static_cast<int>(player_.y) / 8,
@@ -1243,8 +1230,8 @@ public:
             ui_.setMenu(false);
             for (auto& spawner : spawnerStates_) spawner.remaining = 0;
             energy_ = energy2_ = 0;
-            damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_, damageCooldown_, 1);
-            damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
+            applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
+            applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
             for (int i = 0; i < kDeathStateTicks - 1; ++i) {
                 gameplayReplay_.updateReentry(1);
                 gameplayReplay_.updateReentry(2);
@@ -4015,9 +4002,7 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-death-start");
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
                  reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks,
                  "death autoplayer did not enter state-2");
@@ -4027,14 +4012,14 @@ public:
 
         pushKeyDown(SDLK_SPACE);
         processEvents(running);
-        rejectIf(!playerDead_ || damageCooldown_ != 0, "death autoplayer early reentry was accepted");
+        rejectIf(!playerDead_, "death autoplayer early reentry was accepted");
 
         FrameControls idle;
         for (int i = 0; i < kDeathStateTicks; ++i) {
             updateWithControls(idle, 1.0f / 60.0f);
         }
         rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 ||
-                 deathStateTimer_ != 0 || reentryTimer_ != 0 || damageCooldown_ != 0 || !bombs_.empty(),
+                 deathStateTimer_ != 0 || reentryTimer_ != 0 || !bombs_.empty(),
                  "death autoplayer did not reenter after countdown");
 
         FrameInspection reentryFrame = inspectRenderedFrame("autoplayer-reentered");
@@ -4055,9 +4040,7 @@ public:
                           profile.fuseTicks, 1});
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
                  reentryTimer_ != kReentryTicks || deathStateTimer_ != kDeathStateTicks ||
                  bombs_.empty(),
@@ -4102,9 +4085,7 @@ public:
         int unwinnableGeneration = levelResetGeneration_;
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
                  reentryTimer_ != kDeathStateTicks || deathStateTimer_ != kDeathStateTicks ||
                  remainingObjectiveTiles() != missingObjectiveTiles,
@@ -4151,9 +4132,7 @@ public:
         FrameInspection startFrame = inspectRenderedFrame("autoplayer-death-visual-start");
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || !state2Visual_.active ||
                  state2Visual_.animation.current != kState2VisualStartFrame ||
                  deathStateTimer_ != kDeathStateTicks,
@@ -5481,9 +5460,7 @@ public:
 
         energy2_ = 0;
         lives2_ = 3;
-        damageCooldown2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         State2VisualRow row4a = visualRowFor(kState2VisualStartFrame);
         rejectIf(playerDead_ || !player2Dead_ || state2Effect_.active ||
                  !state2Visual2_.active ||
@@ -5516,9 +5493,7 @@ public:
 
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || !player2Dead_ || !state2Effect_.active ||
                  !state2Effect2_.active ||
                  !effectMatches(state2Effect_, player_, kState2VisualStartFrame,
@@ -5575,9 +5550,7 @@ public:
 
         energy2_ = 0;
         lives2_ = 3;
-        damageCooldown2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         rejectIf(!player2Dead_ || lives2_ != 3 || !pendingLifeLoss2_ ||
                  deathStateTimer2_ != kDeathStateTicks || !state2Visual2_.active,
                  "two-player progression did not enter player-2 state-2");
@@ -5605,7 +5578,7 @@ public:
         processEvents(running);
         updateWithControls(idle, 1.0f / 60.0f);
         rejectIf(player2Dead_ || lives2_ != 2 || energy2_ != 100 ||
-                 damageCooldown2_ != 0 || state2Visual2_.active,
+                 state2Visual2_.active,
                  "two-player progression keypad 0 did not reenter player 2");
         FrameInspection reentryFrame = inspectRenderedFrame("autoplayer-two-progress-reentry");
         rejectIf(reentryFrame.hash == p2DeathFrame.hash, "two-player progression reentry frame did not change");
@@ -8556,12 +8529,11 @@ public:
         lives_ = 3;
         playerDead_ = false;
         reentryTimer_ = 0;
-        damageCooldown_ = 0;
         clearSoundLatch();
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        queuePlayerDamage(1);
+        drainPlayerDamageCounters();
         rejectIf(energy_ != 99 || playerDead_ || lives_ != 3 ||
-                 damageCooldown_ != 0 || !sound_.latch().active ||
+                 !sound_.latch().active ||
                  sound_.latch().latchedOffset != kPlayerDamageSoundCursor ||
                  sound_.latch().currentSelector != kPlayerDamageSoundPriority,
                  "player damage sound request mismatch");
@@ -8572,8 +8544,8 @@ public:
                  "player damage sound pump mismatch");
 
         clearSoundLatch();
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        queuePlayerDamage(1);
+        drainPlayerDamageCounters();
         bool secondDamageAccepted = energy_ == 98 && sound_.latch().active &&
                                     sound_.latch().latchedOffset == kPlayerDamageSoundCursor;
         rejectIf(!secondDamageAccepted, "player damage sound did not accept second hit");
@@ -8602,9 +8574,7 @@ public:
         lives_ = 3;
         playerDead_ = false;
         reentryTimer_ = 0;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(energy_ != 100 || !playerDead_ || lives_ != 3 || !pendingLifeLoss_ ||
                  reentryTimer_ != kReentryTicks || !sound_.latch().active ||
                  sound_.latch().latchedOffset != kPlayerDeathSoundCursor ||
@@ -8895,11 +8865,9 @@ public:
         player_.grounded = true;
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
         deathStateTimer_ = 0;
         clearSoundLatch();
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
                  reentryTimer_ != kReentryTicks ||
                  deathStateTimer_ != kDeathStateTicks ||
@@ -8911,7 +8879,7 @@ public:
         gameplayReplay_.tryReenterPlayer(1);
         rejectIf(!playerDead_ || lives_ != 3 || !pendingLifeLoss_ || energy_ != 100 ||
                  reentryTimer_ != kReentryTicks ||
-                 deathStateTimer_ != kDeathStateTicks || damageCooldown_ != 0,
+                 deathStateTimer_ != kDeathStateTicks,
                  "player state-2 early reentry was accepted");
         for (int i = 0; i < 59; ++i) {
             gameplayReplay_.updateReentry(1);
@@ -8924,7 +8892,7 @@ public:
         gameplayReplay_.tryReenterPlayer(1);
         rejectIf(playerDead_ || lives_ != 2 || energy_ != 100 ||
                  reentryTimer_ != 0 || deathStateTimer_ != 0 ||
-                 damageCooldown_ != 0 || player_.vx != 0.0f ||
+                 player_.vx != 0.0f ||
                  player_.vy != 0.0f || player_.grounded,
                  "player state-2 reentry clear mismatch");
 
@@ -8934,10 +8902,8 @@ public:
         resetLevel(0);
         ui_.setMenu(false);
         energy2_ = 0;
-        damageCooldown2_ = 0;
         deathStateTimer2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         rejectIf(ui_.snapshot().menu || playerDead_ || !player2Dead_ || lives_ != 3 || lives2_ != 1 ||
                  !pendingLifeLoss2_ || energy2_ != 100 || reentryTimer2_ != kReentryTicks ||
                  deathStateTimer2_ != kDeathStateTicks,
@@ -9193,12 +9159,11 @@ public:
                 auto& lives = marker == 1 ? lives_ : lives2_;
                 auto& dead = marker == 1 ? playerDead_ : player2Dead_;
                 auto& timer = marker == 1 ? reentryTimer_ : reentryTimer2_;
-                auto& cooldown = marker == 1 ? damageCooldown_ : damageCooldown2_;
                 FrameControls controls{};
                 (marker == 1 ? controls.p1Reenter : controls.p2Reenter) = true;
                 for (int death = 1; death <= 3; ++death) {
                     energy = 0;
-                    damagePlayer(player, energy, lives, dead, timer, cooldown, marker);
+                    applyPlayerDamage(player, energy, lives, dead, timer, 1, marker);
                     for (int tick = 1; tick < 60; ++tick) {
                         updatePlayerReentryPrepass(controls);
                         rejectIf(ui_.snapshot().menu || !dead || lives != 3 - death || timer != 60 - tick,
@@ -10920,15 +10885,13 @@ public:
         ui_.setMenu(false);
         energy_ = 0;
         lives_ = 3;
-        damageCooldown_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
                  reentryTimer_ != kReentryTicks,
                  "player return-active death setup mismatch");
         gameplayReplay_.tryReenterPlayer(1);
         rejectIf(!playerDead_ || deathStateTimer_ != kDeathStateTicks ||
-                 reentryTimer_ != kReentryTicks || damageCooldown_ != 0,
+                 reentryTimer_ != kReentryTicks,
                  "player return-active immediate gate mismatch");
         for (int i = 0; i < 59; ++i) {
             gameplayReplay_.updateReentry(1);
@@ -10938,8 +10901,7 @@ public:
         gameplayReplay_.updateReentry(1);
         gameplayReplay_.tryReenterPlayer(1);
         rejectIf(playerDead_ || energy_ != 100 || lives_ != 2 ||
-                 deathStateTimer_ != 0 || reentryTimer_ != 0 ||
-                 damageCooldown_ != 0,
+                 deathStateTimer_ != 0 || reentryTimer_ != 0,
                  "player return-active gate restore mismatch");
 
         playerCount_ = 2;
@@ -10948,20 +10910,16 @@ public:
         resetLevel(0);
         ui_.setMenu(false);
         energy2_ = 0;
-        damageCooldown2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         gameplayReplay_.tryReenterPlayer(2);
-        rejectIf(!player2Dead_ || deathStateTimer2_ != kDeathStateTicks ||
-                 damageCooldown2_ != 0,
+        rejectIf(!player2Dead_ || deathStateTimer2_ != kDeathStateTicks,
                  "player 2 immediate gate mismatch");
         for (int i = 0; i < 60; ++i) {
             gameplayReplay_.updateReentry(2);
         }
         gameplayReplay_.tryReenterPlayer(2);
         rejectIf(player2Dead_ || energy2_ != 100 || lives2_ != 2 ||
-                 deathStateTimer2_ != 0 || reentryTimer2_ != 0 ||
-                 damageCooldown2_ != 0,
+                 deathStateTimer2_ != 0 || reentryTimer2_ != 0,
                  "player 2 gate restore mismatch");
 
         lives_ = 3;
@@ -10969,9 +10927,7 @@ public:
         resetLevel(0);
         ui_.setMenu(false);
         energy2_ = 0;
-        damageCooldown2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_,
-                     damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         for (int i = 0; i < 60; ++i) {
             gameplayReplay_.updateReentry(2);
         }
@@ -10980,16 +10936,14 @@ public:
                  deathStateTimer2_ != 0,
                  "player 2 zero-reserve reentry mismatch");
         energy2_ = 0;
-        damagePlayer(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, damageCooldown2_, 2);
+        applyPlayerDamage(player2_, energy2_, lives2_, player2Dead_, reentryTimer2_, 1, 2);
         for (int i = 0; i < 60; ++i) gameplayReplay_.updateReentry(2);
         bool p2OutStaysDead = player2Dead_ && lives2_ == -1 && deathStateTimer2_ == 0;
         int p2ReentryTimerBefore = reentryTimer2_;
-        int p2DamageCooldownBefore = damageCooldown2_;
         int p2EnergyBefore = energy2_;
         gameplayReplay_.tryReenterPlayer(2);
         bool p2ReenterBlocked = player2Dead_ && lives2_ == -1 &&
                                 reentryTimer2_ == p2ReentryTimerBefore &&
-                                damageCooldown2_ == p2DamageCooldownBefore &&
                                 energy2_ == p2EnergyBefore;
         bool p1AliveAfterP2Out = !playerDead_ && lives_ > 0 && !ui_.snapshot().menu;
         rejectIf(!p2OutStaysDead || !p2ReenterBlocked || !p1AliveAfterP2Out,
@@ -10997,11 +10951,9 @@ public:
 
         lives_ = 0;
         energy_ = 0;
-        damageCooldown_ = 0;
         deathStateTimer_ = 0;
         pendingLifeLoss_ = false;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         rejectIf(!playerDead_ || !pendingLifeLoss_ ||
                  deathStateTimer_ != kDeathStateTicks || lives_ != 0,
                  "player 1 final-life state-2 setup mismatch");
@@ -12631,7 +12583,6 @@ public:
         ui_.setMenu(false);
         energy_ = 0;
         lives_ = 0;
-        damageCooldown_ = 0;
         bombs_.clear();
         flashes_.clear();
         explosionEffects_.clear();
@@ -12652,7 +12603,6 @@ public:
         ui_.setMenu(false);
         energy_ = 0;
         lives_ = 0;
-        damageCooldown_ = 0;
         bombs_.clear();
         flashes_.clear();
         explosionEffects_.clear();
@@ -15973,7 +15923,6 @@ public:
         player_.grounded = true;
         energy_ = 100;
         lives_ = 3;
-        damageCooldown_ = 0;
 
         // A stationary behavior-3 actor supplies the original contact-counter
         // path (1000:63F0 -> frame-loop 7F68). The former arbitrary collapse
@@ -16039,14 +15988,12 @@ public:
             throw std::runtime_error(oss.str());
         }
         gameplayReplay_.tryReenterPlayer(1);
-        if (playerDead_ || energy_ != 100 || lives_ != 2 ||
-            damageCooldown_ != 0) {
+        if (playerDead_ || energy_ != 100 || lives_ != 2) {
             std::ostringstream oss;
             oss << "live repeated hazard did not reenter after state-2 countdown"
                 << " energy=" << energy_
                 << " lives=" << lives_
                 << " dead=" << (playerDead_ ? 1 : 0)
-                << " cooldown=" << damageCooldown_
                 << " death_timer=" << deathStateTimer_;
             throw std::runtime_error(oss.str());
         }
@@ -17400,7 +17347,6 @@ public:
         // flashes and portals have no live state in this capture.
         auto runTick = [&](bool hole) {
             ++logicTick_;
-            updateDamageCooldowns();
             updateMonsterSpawners();
             updateMonsters(1.0f);
             if (hole) {
@@ -22072,8 +22018,7 @@ public:
         ui_.setMenu(false);
         std::filesystem::create_directories(outDir);
         energy_ = 0;
-        damagePlayer(player_, energy_, lives_, playerDead_, reentryTimer_,
-                     damageCooldown_, 1);
+        applyPlayerDamage(player_, energy_, lives_, playerDead_, reentryTimer_, 1, 1);
         int frame = 0;
         for (int tick = 0; tick < 240; ++tick) {
             update(1.0f / 60.0f);
@@ -22842,9 +22787,8 @@ public:
                     auto& lives = profile.lost == 1 ? lives_ : lives2_;
                     auto& dead = profile.lost == 1 ? playerDead_ : player2Dead_;
                     auto& timer = profile.lost == 1 ? reentryTimer_ : reentryTimer2_;
-                    auto& cooldown = profile.lost == 1 ? damageCooldown_ : damageCooldown2_;
-                    energy = 0; cooldown = 0;
-                    damagePlayer(player, energy, lives, dead, timer, cooldown, profile.lost);
+                    energy = 0;
+                    applyPlayerDamage(player, energy, lives, dead, timer, 1, profile.lost);
                     for (int tick = 0; tick < 59; ++tick)
                         gameplayReplay_.updateReentry(profile.lost);
                     if (remainingPlayerCount() != 2 || lives != profile.reserve || timer != 1)
@@ -23084,7 +23028,7 @@ private:
                 {"animation", effectiveAnimation}, {"animation_backup", animation(p.animationBackup)},
                 {"sprite", numbers({p.spriteIndex, p.singlePixelSprite, p.idleTicks, p.dropTicks, p.grounded})},
                 {"health", numbers({second ? energy2_ : energy_, second ? lives2_ : lives_,
-                    second ? player2Dead_ : playerDead_, second ? damageCooldown2_ : damageCooldown_,
+                    second ? player2Dead_ : playerDead_, 0, // Reserved scout cooldown field.
                     playerContacts_.hits[second ? 1 : 0]})},
                 {"waiting", numbers({second ? reentryTimer2_ : reentryTimer_, second ? deathStateTimer2_ : deathStateTimer_,
                     second ? pendingLifeLoss2_ : pendingLifeLoss_, second ? reentryFire2_ : reentryFire1_})},
@@ -23309,8 +23253,6 @@ private:
     decltype(GameplayFixture::state2Effect2_)& state2Effect2_ = replayState_.state2Effect2_;
     decltype(GameplayFixture::state2VisualCursorPreview_)& state2VisualCursorPreview_ = replayState_.state2VisualCursorPreview_;
     decltype(GameplayFixture::state2VisualRowPreview_)& state2VisualRowPreview_ = replayState_.state2VisualRowPreview_;
-    decltype(GameplayFixture::damageCooldown_)& damageCooldown_ = replayState_.damageCooldown_;
-    decltype(GameplayFixture::damageCooldown2_)& damageCooldown2_ = replayState_.damageCooldown2_;
     decltype(GameplayFixture::levelResetGeneration_)& levelResetGeneration_ = replayState_.levelResetGeneration_;
     decltype(GameplayFixture::bombInventory_)& bombInventory_ = replayState_.bombInventory_;
     decltype(GameplayFixture::bombInventory2_)& bombInventory2_ = replayState_.bombInventory2_;
@@ -23822,8 +23764,6 @@ private:
         portalDownConsumed_.fill(false);
         energy_ = 100;
         energy2_ = 100;
-        damageCooldown_ = 0;
-        damageCooldown2_ = 0;
         playerContacts_.hits.fill(0);
         bombInventory_ = {};
         bombInventory2_ = {};
@@ -23989,8 +23929,6 @@ private:
 
     void releaseMonsterSlot(ActiveMonster& monster) { return gameplayReplay_.releaseMonsterSlot(monster); }
 
-    void updateDamageCooldowns() { return gameplayReplay_.updateDamageCooldowns(); }
-
     void queuePlayerDamage(uint8_t startMarker, uint8_t amount = 1) { return gameplayReplay_.queuePlayerDamage(startMarker, amount); }
 
     void finishPlayerSlot(uint8_t marker, bool refreshScore) { return gameplayReplay_.finishPlayerSlot(marker, refreshScore); }
@@ -24012,9 +23950,6 @@ private:
                                   uint8_t startMarker) {
         applyPlayerDamage(player, energy, lives, dead, timer, std::exchange(pending, 0), startMarker);
     }
-
-    void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
-                      int& timer, int& damageCooldown, uint8_t startMarker) { return gameplayReplay_.damagePlayer(player, energy, lives, dead, timer, damageCooldown, startMarker); }
 
     bool playerOverlapsTileArea(const Player& player, int tx0, int ty0,
                                 int tx1, int ty1) const { return gameplayReplay_.playerOverlapsTileArea(player, tx0, ty0, tx1, ty1); }

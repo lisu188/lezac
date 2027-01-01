@@ -92,6 +92,7 @@ def audit(path):
         raw = backing.original_backing(ds)
         motion.observe(tick, phase, raw, planes, struct.unpack_from('<I', ds, 0x1afe)[0],
                        backing.original_sources(ds))
+        storage.check_player_contacts(tick, phase, tuple(ds[0x79e8:0x79ea]), ds[0x1bac])
         hashes['actors'].update(raw)
         hashes['typed'].update(bytes.fromhex(backing.original_pair(ds)[1]))
         hashes['player'].update(original_player(ds))

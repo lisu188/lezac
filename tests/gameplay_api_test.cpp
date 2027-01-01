@@ -30,21 +30,16 @@ void require(bool condition, const char* message) {
 using test::Host;
 using test::writeCanvasFrame;
 
-void checkPlayerContacts() {
+void checkPlayerContacts(const resources::AssetCatalog& assets) {
     for (std::size_t slot = 0; slot < 2; ++slot) {
-        for (const bool dying : {false, true}) {
-            for (const int cooldown : {-1, 0, 1}) {
-                for (int before = 0; before < 256; ++before) {
-                    for (int amount = 0; amount < 256; ++amount) {
-                        PlayerContacts contacts{{13, 27}, {4, 2}};
-                        contacts.hits[slot] = static_cast<uint8_t>(before);
-                        auto expected = contacts;
-                        if (dying || cooldown <= 0)
-                            expected.hits[slot] = static_cast<uint8_t>((before + amount) % 256);
-                        contacts.queueDamage(slot, static_cast<uint8_t>(amount), dying, cooldown);
-                        require(contacts == expected, "Contact counter, cooldown or neighboring latch changed");
-                    }
-                }
+        for (int before = 0; before < 256; ++before) {
+            for (int amount = 0; amount < 256; ++amount) {
+                PlayerContacts contacts{{13, 27}, {4, 2}};
+                contacts.hits[slot] = static_cast<uint8_t>(before);
+                auto expected = contacts;
+                expected.hits[slot] = static_cast<uint8_t>((before + amount) % 256);
+                contacts.queueDamage(slot, static_cast<uint8_t>(amount));
+                require(contacts == expected, "Contact counter or neighboring latch changed");
             }
         }
     }
@@ -53,6 +48,24 @@ void checkPlayerContacts() {
     active.clear();
     require(active == PlayerContacts{} && saved == PlayerContacts{{255, 7}, {4, 1}},
             "Clearing player contacts changed the saved frame");
+
+    Host host(assets);
+    diagnostics::GameplayReplay replay(host.services());
+    auto& state = replay.fixture();
+    state.playerCount_ = 2;
+    replay.resetLevel(0);
+    state.energy_ = 6;
+    state.pendingLifeLoss2_ = state.player2Dead_ = true;
+    for (int energy : {5, 4, 3}) {
+        state.playerContacts_.clear();
+        replay.queuePlayerDamage(1);
+        replay.queuePlayerDamage(2);
+        replay.finishPlayerSlot(1, false);
+        replay.finishPlayerSlot(2, false);
+        require(state.playerContacts_.hits == std::array<uint8_t, 2>{1, 1} &&
+                state.energy_ == energy && state.actorSlots_.playerRecord(0)[36] == energy &&
+                state.energy2_ == 100, "Consecutive contact or dying-player debit differs");
+    }
 }
 
 void checkSharedReentryWait() {
@@ -1896,7 +1909,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     require(argc == 1, "unexpected gameplay API test argument");
-    checkPlayerContacts();
+    checkPlayerContacts(assets);
     checkSharedReentryWait();
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/video.txt", 189);
     compareSoundTimeline(assets, "tests/fixtures/sound_timeline/timing.txt", 196);

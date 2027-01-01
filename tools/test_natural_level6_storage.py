@@ -63,6 +63,23 @@ class Joins(unittest.TestCase):
                         self.replay((tick, phase, target))
 
 
+class PlayerContacts(unittest.TestCase):
+    def test_adjacent_hits_are_not_coalesced_or_charged_early(self):
+        check = storage.check_player_contacts
+        check(19772, 'present', (0, 0), 6)
+        for tick, before in ((19772, 6), (19773, 5), (19774, 4), (20190, 3)):
+            check(tick, 'after_nonplayers', (1, 0), before)
+            check(tick, 'post_update', (1, 0), before - 1)
+            check(tick + 1, 'present', (1, 0), before - 1)
+            self.assertRaises(EvidenceError, check, tick, 'after_nonplayers', (1, 0), before - 1)
+            self.assertRaises(EvidenceError, check, tick, 'post_update', (1, 0), before)
+            self.assertRaises(EvidenceError, check, tick + 1, 'present', (0, 0), before - 1)
+            for hits in ((0, 0), (0, 1), (2, 0), (1, 1)):
+                self.assertRaises(EvidenceError, check, tick, 'post_update', hits, before - 1)
+        check(19775, 'after_nonplayers', (0, 0), 3)
+        self.assertRaises(EvidenceError, check, 19775, 'post_update', (1, 0), 3)
+
+
 class Pickups(unittest.TestCase):
     @staticmethod
     def map_with(*items):

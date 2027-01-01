@@ -91,6 +91,20 @@ def joined_rows(case):
     require(not overlap and next_tick == LAST, 'incomplete Level 6 joins')
 
 
+# Energy after 7F75. The contact byte survives the next presentation;
+# the non-player pass has recorded the hit but has not charged it yet.
+CONTACT_ENERGY = {19772: 5, 19773: 4, 19774: 3, 20190: 2}
+
+
+def check_player_contacts(tick, phase, hits, energy):
+    updated = tick - int(phase == 'present')
+    after = CONTACT_ENERGY.get(updated)
+    require(hits == (int(after is not None), 0), f'{tick} {phase}: Level 6 hit counters differ')
+    if after is not None:
+        require(energy == after + int(phase == 'after_nonplayers'),
+                f'{tick} {phase}: Level 6 contact debit differs')
+
+
 def compare(case):
     sprites = (entry.ROOT / 'BOMOMIMK.SPR').read_bytes()
     effects = CampaignEffects(sprites, FIRST, FIRST - 3153)
@@ -103,6 +117,9 @@ def compare(case):
     for row, raw, orders, pixels in joined_rows(case):
         scratch.observe(row)
         tick, phase, state = row['tick'], row['phase'], row['state']
+        if phase != 'input':
+            players = state['players']
+            check_player_contacts(tick, phase, tuple(p['health'][4] for p in players), players[0]['health'][0])
         if phase == 'after_nonplayers':
             require(handoff is None and tick == motion.tick and motion.before is not None,
                     f'{tick}: unexpected Level 6 actor-pass map')

@@ -73,8 +73,9 @@ struct PlayerContacts {
 
     constexpr bool operator==(const PlayerContacts&) const = default;
 
-    constexpr void queueDamage(std::size_t slot, uint8_t amount, bool dying, int cooldown) {
-        if (amount == 0 || (!dying && cooldown > 0)) return;
+    // 63F0 and 6491 increment even during the death animation. The player
+    // pass at 7F61 decides whether to charge the accumulated byte.
+    constexpr void queueDamage(std::size_t slot, uint8_t amount) {
         auto& counter = hits.at(slot);
         counter = static_cast<uint8_t>(counter + amount);
     }
@@ -145,8 +146,6 @@ struct GameplayFixture {
     State2EffectEntry state2Effect2_;
     bool state2VisualCursorPreview_ = false;
     bool state2VisualRowPreview_ = false;
-    int damageCooldown_ = 0;
-    int damageCooldown2_ = 0;
     int levelResetGeneration_ = 0;
     BombInventory bombInventory_;
     BombInventory bombInventory2_;
@@ -241,8 +240,6 @@ public:
     decltype((fixture_.state2Effect2_)) state2Effect2_ = fixture_.state2Effect2_;
     decltype((fixture_.state2VisualCursorPreview_)) state2VisualCursorPreview_ = fixture_.state2VisualCursorPreview_;
     decltype((fixture_.state2VisualRowPreview_)) state2VisualRowPreview_ = fixture_.state2VisualRowPreview_;
-    decltype((fixture_.damageCooldown_)) damageCooldown_ = fixture_.damageCooldown_;
-    decltype((fixture_.damageCooldown2_)) damageCooldown2_ = fixture_.damageCooldown2_;
     decltype((fixture_.levelResetGeneration_)) levelResetGeneration_ = fixture_.levelResetGeneration_;
     decltype((fixture_.bombInventory_)) bombInventory_ = fixture_.bombInventory_;
     decltype((fixture_.bombInventory2_)) bombInventory2_ = fixture_.bombInventory2_;

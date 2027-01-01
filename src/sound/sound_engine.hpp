@@ -18,6 +18,13 @@ public:
     void setRequestAttemptCounting(bool enabled) { countRequestAttempts_ = enabled; }
     uint64_t requestAttemptCount() const { return requestAttemptCount_; }
     void clearRequestAttemptCount() { requestAttemptCount_ = 0; }
+    void traceRequests(bool enabled) {
+        requestTrace_.clear();
+        tracingRequests_ = enabled;
+    }
+    const std::vector<uint8_t>* tracedRequests() const {
+        return tracingRequests_ ? &requestTrace_ : nullptr;
+    }
     SoundInterruptState interruptState() const { return soundInterrupt_; }
     SoundClockState clockState() const { return soundClock_; }
     SoundInterruptWorkState interruptWorkState() const { return soundInterruptWork_; }
@@ -83,6 +90,8 @@ private:
     uint16_t requestCursor_ = 0;
     uint8_t requestSelector_ = 0;
     bool countRequestAttempts_ = false;
+    bool tracingRequests_ = false;
+    std::vector<uint8_t> requestTrace_;
     uint64_t requestAttemptCount_ = 0;
     SoundInterruptState soundInterrupt_;
     SoundClockState soundClock_;

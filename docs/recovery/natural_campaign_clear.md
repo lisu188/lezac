@@ -198,6 +198,27 @@ the 18 unmodified clock words at `7EEA`: the other 208 were overwritten
 before player movement and must match. These checks cover the pinned
 routes, not arbitrary timer values that might alias a glyph address.
 
+### Ordered sound requests
+
+The damage replay records every call to the priority latch, including
+rejected requests. At entry to `1000:165A`, read the word at `DS:2074`
+and byte at `DS:799F`. Compare the C++ attempts in two batches per tick:
+presentation to `7EEA`, then `7EEA` to `8283`. Each batch hashes a
+little-endian 32-bit tick and one-byte count followed by the ordered
+`<HB` cursor and selector pairs. Empty batches still contribute a header.
+
+| Level | Updates | Before player movement | Later in the update |
+| --- | ---: | ---: | ---: |
+| 5 | 3,500 | 16 | 3,502 |
+| 6 | 4,889 | 48 | 6,707 |
+| 7 | 1,693 | 75 | 547 |
+
+At tick 23,547 both requests occur before player movement: (39, 6)
+then (61, 12). The final cursor alone cannot distinguish the two calls
+from just the second one. The 10,895 calls are derived from replay of
+the original instructions, not a recording of interrupt timing, accepted
+requests or speaker output. Result screens are outside this comparison.
+
 ### Live head motion
 
 The [motion check](../../tools/level7_boss_motion.py) predicts the 38 actor

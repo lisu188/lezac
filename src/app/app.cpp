@@ -438,16 +438,25 @@ public:
                 {"tick", std::to_string(tick)}, {"phase", trace::quote(phase)},
                 {"time_ms", std::to_string(replayMilliseconds())}, {"events", trace::array(events)},
                 {"state", level1TraceState()}};
-            const bool boundary = std::string_view(phase) == "present" || std::string_view(phase) == "post_update";
+            const std::string_view stage = phase;
+            const bool boundary = stage == "present" || stage == "post_update";
             if (boundary && captureDamage)
                 row["damage_storage_hex"] = lezac::diagnostics::damageStorageHex(flameRecords_, debrisQueue_, collapseQueue_);
             const bool captureActorScratch = detail == ReplayDetail::CampaignDamage &&
                                             (levelIndex_ == 4 || levelIndex_ == 5);
-            if (campaignDamage && (bossPresent_ || captureActorScratch) && std::string_view(phase) != "input") {
+            if (campaignDamage && (bossPresent_ || captureActorScratch) && stage != "input") {
                 const auto field = bossPresent_ ? "boss_scratch" : "actor_scratch";
                 row[field] = trace::numbers({sound_.requestCursor(), damageLaneData_[kLaneHelperNeighborLaneScratch]});
             }
-            if (capturePickups && std::string_view(phase) != "input") {
+            if (detail == ReplayDetail::CampaignDamage && levelIndex_ >= 4) {
+                if (stage == "present") {
+                    sound_.traceRequests(!levelFlow_.outro().active);
+                } else if (const auto* requests = sound_.tracedRequests()) {
+                    row["sound_requests_hex"] = trace::quote(trace::hexBytes(*requests));
+                    sound_.traceRequests(stage == "after_nonplayers");
+                }
+            }
+            if (capturePickups && stage != "input") {
                 const auto& pickups = gameplayView().playerContacts_.pickups;
                 row["pickup_latches"] = trace::numbers({pickups[0], pickups[1]});
             }
@@ -456,9 +465,9 @@ public:
                                                        presentation_.hudDestructionComplete()});
                 if (captureContacts)
                     lezac::diagnostics::writeFractureStorage(fractureStorage, tick,
-                        std::string_view(phase) == "post_update", flameRecords_, debrisQueue_, collapseQueue_);
+                        stage == "post_update", flameRecords_, debrisQueue_, collapseQueue_);
             }
-            if (campaign && std::string_view(phase) == "present") {
+            if (campaign && stage == "present") {
                 const auto& work = gameRenderer_.lastCompletedWorldRasterWork();
                 if (work.completedDraws != rasterDrawsAtInput) {
                     row["raster_work"] = trace::object({
@@ -623,6 +632,7 @@ public:
             debugResultReelObserver_ = {};
             debugActorPassObserver_ = {};
             debugFragmentObserver_ = {};
+            sound_.traceRequests(false);
             replayKeyboard_ = nullptr;
             clockedSoundEnabled_ = false;
             replayClockEnabled_ = false;
@@ -634,6 +644,7 @@ public:
         debugResultTypingObserver_ = {};
         debugActorPassObserver_ = {};
         debugFragmentObserver_ = {};
+        sound_.traceRequests(false);
         debugResultReelObserver_ = {};
         replayKeyboard_ = nullptr;
         clockedSoundEnabled_ = false;

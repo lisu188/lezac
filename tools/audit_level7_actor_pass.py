@@ -90,7 +90,7 @@ def code_image(recording):
 
 # Original PSP + 16 paragraphs. Keep the stack and all registers other
 # than CS and DS synthetic: the capture did not retain the register file.
-def replay(recording, tick, code, initial, planes, palette):
+def replay(recording, tick, code, initial, planes, palette, requests):
     w = recording.window
     cells = w.width * w.height
     require(len(initial) == 65536 and len(planes) == 3 * cells, f'{tick}: truncated DOS sample')
@@ -122,6 +122,13 @@ def replay(recording, tick, code, initial, planes, palette):
         require(width == 1 and port in (0x3c8, 0x3c9), f'{tick}: non-palette output')
         palette[port] += 1
 
+    def request(machine, address, size, user):
+        ds = machine.reg_read(UC_X86_REG_DS) * 16
+        batch.extend(machine.mem_read(ds + 0x2074, 2))
+        batch.extend(machine.mem_read(ds + 0x799f, 1))
+
+    entry = recording.cs * 16 + 0x165a
+    cpu.hook_add(unicorn.UC_HOOK_CODE, request, None, entry, entry)
     cpu.hook_add(unicorn.UC_HOOK_INTR, unexpected)
     cpu.hook_add(unicorn.UC_HOOK_INSN, unexpected, None, 1, 0, UC_X86_INS_IN)
     cpu.hook_add(unicorn.UC_HOOK_INSN, output, None, 1, 0, UC_X86_INS_OUT)
@@ -139,7 +146,9 @@ def replay(recording, tick, code, initial, planes, palette):
     # Split the original instruction stream without injecting data at the split.
     samples = []
     for first, last in ((0x7a57, 0x7eea), (0x7eea, 0x8283)):
+        batch = bytearray()
         cpu.emu_start(recording.cs * 16 + first, recording.cs * 16 + last, count=2_000_000)
+        requests.update(struct.pack('<IB', tick, len(batch) // 3) + batch)
         require(cpu.reg_read(UC_X86_REG_CS) == recording.cs and
                 cpu.reg_read(UC_X86_REG_DS) == recording.ds and
                 cpu.reg_read(UC_X86_REG_IP) == last, f'{tick}: replay missed {last:04x}')
@@ -182,13 +191,13 @@ def audit(capture, level=7):
 
     handoff, replayed, deltas = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     live, cursors, ink = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
-    shared, elapsed = hashlib.sha256(), hashlib.sha256()
+    shared, elapsed, requests = hashlib.sha256(), hashlib.sha256(), hashlib.sha256()
     previous = None
     palette, changes, sites = Counter(), Counter(), Counter()
     different = carried = 0
     for tick in range(w.first, w.last + 1):
         initial, planes = boundary(tick, 'present')
-        ((mid, terrain), (post, final)), writes = replay(recording, tick, code, initial, planes, palette)
+        ((mid, terrain), (post, final)), writes = replay(recording, tick, code, initial, planes, palette, requests)
         tag = struct.pack('<H', tick)
         handoff.update(tag + original_backing(mid) + mid[0x1afe:0x1b02] + terrain)
         live.update(json.dumps(native_damage(mid), sort_keys=True, separators=(',', ':')).encode('ascii'))
@@ -227,10 +236,11 @@ def audit(capture, level=7):
             f'Level {level} observed scratch or clock differs')
     require(cursors.hexdigest() == w.cursor and ink.hexdigest() == w.ink,
             f'Level {level} replay scratch differs')
+    require(requests.hexdigest() == w.requests, f'Level {level} replay sound requests differ')
     require(live.hexdigest() == w.damage, f'Level {level} replay damage differs')
     require(handoff.hexdigest() == w.actors, f'Level {level} instruction handoff differs')
     return dict(frames=w.last - w.first + 1, handoff=handoff.hexdigest(), carried_clock_samples=carried,
-                different_frames=different,
+                requests=requests.hexdigest(), different_frames=different,
                 offsets={hex(i): n for i, n in sorted(changes.items())}, whole_game_claim=False)
 
 

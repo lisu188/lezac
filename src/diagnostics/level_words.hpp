@@ -8,6 +8,7 @@
 namespace lezac::diagnostics {
 
 void reportLevels(std::span<const resources::Level> levels, std::ostream& out);
+void reportSpawners(std::span<const resources::Level> levels, std::ostream& out);
 
 // Compare both decoded banks against each other and the shipped SCH headers.
 void reportLevelRoundtrip(std::span<const resources::Level> rawLevels,

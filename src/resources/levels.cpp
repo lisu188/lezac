@@ -99,8 +99,8 @@ void setStartingCounts(Level& level, size_t tileCount, const std::string& path, 
 void visitSpawnerFields(auto& spawner, auto field) {
     field(0, "x", spawner.x);
     field(2, "y", spawner.y);
-    field(4, "tileIndex", spawner.tileIndex);
-    field(6, "savedWordOrLink", spawner.savedWordOrLink);
+    field(4, "tileIndex", spawner.storedCell);
+    field(6, "savedWordOrLink", spawner.storedMapWord);
     field(8, "enabled", spawner.enabled);
     field(9, "spawnBudget", spawner.spawnBudget);
     field(10, "liveAllowance", spawner.liveAllowance);

@@ -11,8 +11,9 @@ namespace lezac::resources {
 struct MonsterSpawner {
     uint16_t x = 0;
     uint16_t y = 0;
-    uint16_t tileIndex = 0;
-    uint16_t savedWordOrLink = 0;
+    // SCH +4/+6 are stored separately from x/y. Level 2 uses different cells.
+    uint16_t storedCell = 0;
+    uint16_t storedMapWord = 0;
     uint8_t enabled = 0;
     uint8_t spawnBudget = 0;
     uint8_t liveAllowance = 0;

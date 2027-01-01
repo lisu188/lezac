@@ -54,6 +54,29 @@ void checkLevelListing() {
     }
 }
 
+void checkSpawnerListing() {
+    Level level;
+    std::ostringstream out;
+    const auto list = [&] {
+        out.str("");
+        lezac::diagnostics::reportSpawners(std::span{&level, 1}, out);
+        return out.view();
+    };
+    if (list() != "level_1_spawners=0\nspawner_total=0\nmonster_kind_counts=none\nbehavior_counts=none\n") {
+        throw std::runtime_error("empty spawner listing changed");
+    }
+    // A custom row need not satisfy the shipped map relationships.
+    level.monsterSpawners.push_back({.x = 8, .y = 24, .storedCell = 77, .storedMapWord = 0xabcd,
+                                    .monsterKind = 255, .spawnArg = 4});
+    if (list() != "level_1_spawners=1\n"
+                  "spawner level=1 index=1 enabled=0 budget=0 live=0 kind=255 behavior=4"
+                  " xy=8,24 tile_index=77 saved=0xabcd ai0=0+0 ai1=0+0 ai2=0+0 random_hp=0+0"
+                  " cooldown=0 reset=0 anim_delay=0\n"
+                  "spawner_total=1\nmonster_kind_counts=255:1\nbehavior_counts=4:1\n") {
+        throw std::runtime_error("stored spawner listing changed");
+    }
+}
+
 void rejectsBank(std::span<const Level> raw, std::span<const Level> json, std::string_view reason) {
     std::ostringstream out;
     try {
@@ -89,6 +112,17 @@ void checkRoundtrip(const std::vector<Level>& raw, const std::vector<Level>& jso
     rejectsBoth([](auto& bank) { ++bank.back().firstFreeFragmentWord; }, "raw level 7 embedded field words changed");
     rejectsBoth([](auto& bank) { ++bank.front().destructionDenominator; }, "raw level 1 embedded field words changed");
     rejectsBoth([](auto& bank) { cell(bank.front(), 0x4000) = 1; }, "raw level physical damage count mismatch");
+    // Identical decoders can both lose the SCH record's stored cell or word.
+    rejectsBoth([](auto& bank) { bank[1].monsterSpawners.at(0).storedCell = 4571; },
+                "raw level 2 stored spawner cell changed");
+    rejectsBoth([](auto& bank) { bank[1].monsterSpawners.at(1).storedCell = 2850; },
+                "raw level 2 stored spawner cell changed");
+    rejectsBoth([](auto& bank) { bank.front().monsterSpawners.at(0).storedCell = 0xffff; },
+                "raw level 1 stored spawner cell changed");
+    rejectsBoth([](auto& bank) { bank[3].monsterSpawners.at(0).storedMapWord = 0; },
+                "raw level 4 stored spawner word changed");
+    rejectsBoth([](auto& bank) { bank.front().monsterSpawners.at(0).storedMapWord = 1; },
+                "raw level 1 stored spawner word changed");
     rejectsBoth([](auto& bank) { bank.front().portals.clear(); }, "raw level aggregate counts changed");
     rejectsBoth([](auto& bank) { ++bank.front().tileEncodedSize; }, "raw level fixture assertions changed");
     rejectsBoth([](auto& bank) { bank.front().monsterSpawners.at(0).spawnArg = 255; },
@@ -101,6 +135,7 @@ int main() {
         auto levels = lezac::resources::loadRawLevels("LIVELS.SCH");
         const auto json = lezac::resources::loadLevels("LIVELS.SCH.json");
         checkLevelListing();
+        checkSpawnerListing();
         checkRoundtrip(levels, json);
         const auto text = report(levels);
         if (text != report(json) ||

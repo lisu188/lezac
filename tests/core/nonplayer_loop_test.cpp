@@ -46,40 +46,19 @@ Event event(const Memory& memory,const DosGetTimeRegisters& r,uint32_t row) {
         memory.word(r.ss,static_cast<uint16_t>(r.bp-6u)),memory.word(r.ss,static_cast<uint16_t>(r.bp-8u)),
         memory.word(r.ss,static_cast<uint16_t>(r.bp-10u))}};
 }
-uint64_t irqCheck(NonplayerLoopOperation active,Memory memory,bool partial) {
-    memory.store(0x70,0x0fbe);memory.store(0x72,0x1000);memory.store(0x46c,100);memory.store(0x46e,0);
-    memory.bytes[0x440]=2;memory.bytes[0x43f]=0xa5;memory.bytes[0x1aa20+0x79c4]=0;
-    const auto bus=memory.bus();const auto all=[](uint16_t n) { return n; };
-    if (partial) {
-        const auto before=active.registers();const auto count=memory.writes.size();
-        require(before.cx>1,"Loop partial-copy IRQ lacks bytes");
-        active.advance(1,bus,[](uint16_t) { return uint16_t{1}; });
-        require(active.registers().ip==before.ip && active.registers().cx==before.cx-1 &&
-            memory.writes.size()==count+1,"Loop partial copy did not transfer one byte");
-    }
-    const auto before=active.registers();const auto deliveries=active.snapshot().timerDeliveries;
-    const auto instructions=active.snapshot().timerInstructions;
-    active.deliverTimerInterrupt(bus);
-    bool nested=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { nested=true; }
-    require(nested && active.snapshot().timerDeliveries==deliveries+1,"Loop IRQ nesting/accounting differs");
-    unsigned steps=0;
-    while (active.interruptInProgress()) {
-        require(steps++<4096,"Loop IRQ did not return");active.advance(1,bus,all);
-        active=NonplayerLoopOperation(active.snapshot());
-    }
-    require(active.registers()==before && memory.word(0x40,0x6c)==101,"Loop IRQ did not restore CPU/BIOS tick");
-    auto other=active;auto otherMemory=memory;const auto otherBus=otherMemory.bus();
-    const auto irqInstructions=active.snapshot().timerInstructions-instructions;
-    while (!active.finished()) { require(steps++<3000000,"Loop IRQ continuation stalled");active.advance(1,bus,all); }
-    while (!other.finished()) {
-        require(steps++<6000000,"Loop IRQ alternate stalled");other.advance(17,otherBus,all);
-        other=NonplayerLoopOperation(other.snapshot());
-    }
-    require(active.snapshot()==other.snapshot() && memory.bytes==otherMemory.bytes && memory.writes==otherMemory.writes,
-        "Loop IRQ continuation grant/snapshot differs");
-    bool ended=false;try { active.deliverTimerInterrupt(bus); } catch (const std::logic_error&) { ended=true; }
-    require(ended && irqInstructions>0,"Finished loop admitted IRQ or IRQ did not dispatch");
-    return irqInstructions;
+uint64_t irqCheck(NonplayerLoopOperation active, Memory memory, bool partial) {
+    traceio::TimerReplay replay(active, memory, "Loop IRQ");
+    if (partial)
+        replay.partialCopy("Loop partial-copy IRQ lacks bytes", "Loop partial copy did not transfer one byte");
+
+    const auto before = active.registers();
+    const auto instructions = active.snapshot().timerInstructions;
+    replay.interrupt(active.snapshot().timerDeliveries + 1);
+    require(active.registers() == before && memory.word(0x40, 0x6c) == 101,
+            "Loop IRQ did not restore CPU/BIOS tick");
+    const auto elapsed = active.snapshot().timerInstructions - instructions;
+    require(replay.finishAndRejectIrq() && elapsed > 0, "Finished loop admitted IRQ or IRQ did not dispatch");
+    return elapsed;
 }
 void replay(const char* path,const char* root) {
     auto input = files.open(path);

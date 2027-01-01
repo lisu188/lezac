@@ -34,10 +34,10 @@ def marker(row, picture, plane, clock, draws, desc, stats):
     struct.pack_into('<h', picture, 2, y + row[20])
 
 
-def allocation(tick, old, slot, pre, raw, desc):
+def allocation(tick, old, slot, pre, raw, desc, *, level=6):
     row, picture = record(raw, slot), visual(raw, slot)
     kind, timer = row[0], row[2]
-    message = f'{tick}: unexpected Level 6 allocation at slot {slot}'
+    message = f'{tick}: unexpected Level {level} allocation at slot {slot}'
     require(row[3:6] == old[3:6] and row[14:20] == old[14:20] and row[29:] == old[29:] and
             row[10:14] == bytes(4), message)
     if kind in (13, 16):

@@ -276,6 +276,36 @@ controls. For the fourth inventory type see the [Level 6 Super comparison](natur
 These routes do not establish every animation on other maps, all writes
 between observations or physical input timing.
 
+### Timed actors between updates
+
+The [Level 7 timer check](../../tools/level7_campaign_timers.py) starts each
+tick from the presentation sample. It uses the pre-update map, sprite bank,
+frame counter and RNG seed, not the next tick's actor list. The DOS archive
+brackets an update; only the C++ trace has an extra `after_nonplayers`
+sample. The middle sample is a prediction, not a third DOS observation.
+
+- The loop at `1000:7ECB` reads the current count on each iteration. Expiry
+  at `65C3` compacts actors and visuals separately, then `65C6` rewinds
+  the cursor. A survivor can shift twice and still move once (23678).
+  Burst fragments appended at `7750` run before the loop finishes. Ten
+  updates both retire actors and append particles.
+- In 1693 updates the check follows 3181 moving timers and 7192 transient
+  steps, including all 149 particles from 63 bursts. There are 2329
+  animation advances, 149 reversals, 71 wraps and 244 expiries. Compare
+  10129 surviving timed records with their visuals and 30576 inactive
+  slot pairs. The first conversion of the seven boss parts is separate.
+- The middle sample exposes 89 additional tail slots reused later in
+  the tick: 56 throws, 15 score popups, 15 smoke markers and three pad
+  markers. At 23529 left input slows the player's X speed from 954 to
+  890. The throw uses 1335 before wall reflection changes the player
+  to -445. At 23776 the pickup uses the original cell but places its
+  popup at Y 242, ten pixels below the snapped Y of 232.
+
+The check verifies smoke alignment and constructor fields. It does not
+infer every fracture origin from the bracketing maps: the cell at (480,
+320) is empty in both samples of tick 22596. These are route-specific
+observations, not a claim about all levels or arbitrary input.
+
 ## First differences
 
 - At 22120 the first presentation has the loader's 6 in each segment's +2.

@@ -12,6 +12,7 @@ from level7_boss_motion import BossMotion, CLEANUP, DEFEAT, DOS_CLOCK, FIRST
 import natural_level5_entry as campaign
 from level1_fidelity import (ASSETS, fnv1a64, integer, read_ppm, read_route, require, safe_file,
                              sha256, strict_json, validate_state)
+from level7_campaign_timers import TimedActors
 
 ROUTE = campaign.ROOT / 'tests/fixtures/natural_campaign_clear.route'
 ROUTE_SHA = 'fff85c863be809dcb0e4973f39dcdaa24e45ec5fdb63d55020a5c4e2cb444480'
@@ -236,6 +237,7 @@ def check_case(case):
     effects = CampaignEffects((campaign.ROOT / 'PROVA.SPR').read_bytes(), FIRST, DOS_CLOCK, defeat=DEFEAT)
     links = BossLinks(effects.descriptors)
     motion = BossMotion(effects.descriptors)
+    timers = TimedActors(effects.descriptors, defeat=DEFEAT)
     count = 0
     for row, raw, orders in campaign_rows(case, first=FIRST, last=LAST, level=7, clear=CLEAR, route_sha=ROUTE_SHA):
         tick, phase, state = row['tick'], row['phase'], row['state']
@@ -264,9 +266,13 @@ def check_case(case):
             if phase == 'present':
                 before, tiles, seed = raw, bytes.fromhex(state['tiles_hex']), state['random_seed']
             elif phase == 'after_nonplayers':
+                handoff = raw, state['random_seed']
                 links.step(tick, DOS_CLOCK + tick - FIRST, before, raw, live=tick < DEFEAT)
                 debit = contact[3] if tick <= DEFEAT else 0
                 motion.step(tick, before, raw, tiles, seed, state['random_seed'], debit, actor_pass=True)
+            elif phase == 'post_update':
+                timers.step(tick, DOS_CLOCK + tick - FIRST, before, raw, tiles, seed,
+                            state['random_seed'], handoff=handoff)
         if tick <= CLEAR and phase in backing.PHASES:
             effects.observe(row, raw, orders)
             projection = dict(campaign.projection(state), level=state['level'],
@@ -295,8 +301,8 @@ def check_case(case):
     totals = effects.finish(DOS_DAMAGE_SHA, placements=56, boundaries=3386, bombs=5064, markers=58,
                             transients=14029, flames=8896, converted=1298, debris=79479, collapse=9226)
     return dict(levels=len(RESULTS), score=RESULTS[-1][1], frames=LAST - FIRST + 1,
-                boss_links=links.finish(),
-                checkpoints=count, effects=totals, boss_motion=motion.finish(), original_fidelity_claim=False)
+                boss_links=links.finish(), boss_motion=motion.finish(), timed=timers.finish(),
+                checkpoints=count, effects=totals, original_fidelity_claim=False)
 
 
 if __name__ == '__main__':

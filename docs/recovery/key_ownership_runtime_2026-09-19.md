@@ -79,8 +79,16 @@ same governed loop, event handler, keyboard adapter and `update` as normal
 play. Four isolated left/right cases, one opposing-player chord and two
 isolated jumps verify seven actual movement cases. The other player must
 remain stationary on the checked axis. No player/actor positions are seeded.
-The helper checks the active audio driver is `dummy`, inspects nonblank
-frames, writes a state trace, and terminates the owned child on failures.
+The Xvfb check uses SDL's software renderer and dummy audio. It samples each
+gameplay tick, including every update in a catch-up batch, and rejects gaps
+during the movement cases. The idle intervals are minima: both horizontal
+velocities must reach zero before the next case. A released key can leave
+a player sliding for several ticks.
+
+The helper inspects nonblank frames, writes a state trace, and terminates
+the owned child on failures. With `--out`, each attempt gets its own
+`lezac-key-live-*` subdirectory so a partial run cannot inherit a previous
+run's checkpoints.
 
 ```sh
 env SDL_AUDIODRIVER=dummy xvfb-run -a \

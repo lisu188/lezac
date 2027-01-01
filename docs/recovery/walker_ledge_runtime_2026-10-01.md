@@ -56,9 +56,10 @@ Read-only `objdump` inspection of the pinned `LEZAC.EXE` establishes:
 The port previously used `solidPixel(X-2 or X+15,Y+17)`, whose destruction and
 passable-word predicates are unrelated to this native rule. Tagged structure
 words therefore made a continuing roof appear unsupported. The repair uses
-the cached cell coordinates and existing `solidTileBottom` predicate. The
-landing Y mask remains within the same tile row, so these coordinates preserve
-the scan made before integration. Player/general pixel collision is unchanged.
+the cached cell coordinates and the support rule now in
+`ActorTerrainWindow::supports`. The landing Y mask remains within the same
+tile row, so these coordinates preserve the scan made before integration.
+Player/general pixel collision is unchanged.
 
 Sixteen synthetic model cases cover tagged floor cells, tile 1, the side-solid
 and jump-through boundaries, missing cells on either side, both missing,

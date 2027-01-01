@@ -119,12 +119,10 @@ protected:
     ActorTerrainWindow cacheActorTerrain(int x, int y);
     TerrainDamage scanTerrainDamage(uint16_t origin, TerrainDamage::Subject subject);
     static bool solidTileSide(uint8_t t);
-    static bool solidTileBottom(uint8_t t);
     ActorEdges scanActorEdges(int x, int yCollide) const;
     bool scanActorStrongBottom(int x, int yCollide) const;
     bool collides(float x, float y) const;
     bool monsterCollides(float x, float y) const;
-    bool playerOverlaps(const Player& player, float x, float y, float w, float h) const;
     int bombTypeIndex(BombType type) const;
     int explosionVisualType(BombType type) const;
     uint8_t explosionDispatcherState(int visualSelector) const;
@@ -241,9 +239,6 @@ protected:
                            uint8_t startMarker);
     void damagePlayer(Player& player, int& energy, int& lives, bool& dead,
                       int& timer, int& damageCooldown, uint8_t startMarker);
-    bool playerOverlapsTileArea(const Player& player, int tx0, int ty0,
-                                int tx1, int ty1) const;
-    void damagePlayersInTileArea(int tx0, int ty0, int tx1, int ty1);
     void beginPlayerDeath(Player& player, int& energy, int& lives, bool& dead,
                           int& timer, uint8_t startMarker);
     State2VisualCursor& state2VisualCursorFor(uint8_t startMarker);
@@ -265,7 +260,6 @@ protected:
     uint8_t originalPlayerState(uint8_t player) const;
     bool updateSharedReentryFallback();
     void tryReenterPlayer(uint8_t marker) { resumePlayer(reentrySlot(marker)); }
-    void respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker);
     void restartCurrentLevelAfterDeath();
     bool scoreQualifies(uint32_t score) const;
     uint32_t& scoreForPlayer(uint8_t player);
@@ -327,9 +321,6 @@ protected:
     bool rectsOverlap(float ax, float ay, float aw, float ah,
                       float bx, float by, float bw, float bh) const;
     void damageMonster(ActiveMonster& monster, int damage, bool updatedThisTick = false);
-    bool playerOverlapsAnyExplosionTile(const Player& player,
-                                        const std::vector<std::array<int, 2>>& tiles) const;
-    void damagePlayersInExplosion(const std::vector<std::array<int, 2>>& tiles);
     int monsterCorpseSprite(const ActiveMonster& monster) const;
     void enterMonsterDeath(ActiveMonster& monster, bool updatedThisTick = false);
     void spawnBonusDrop(float x, float y, BonusType type);

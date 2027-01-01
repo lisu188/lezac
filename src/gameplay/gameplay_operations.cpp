@@ -538,8 +538,6 @@ bool GameplayOperations::solidPixel(float px, float py) const {
 
 bool GameplayOperations::solidTileSide(uint8_t t) { return ActorTerrainWindow::solid(t); }
 
-bool GameplayOperations::solidTileBottom(uint8_t t) { return ActorTerrainWindow::supports(t); }
-
 ActorTerrainWindow GameplayOperations::actorTerrainWindow(int x, int y) const {
         return ActorTerrainWindow::sample(static_cast<uint16_t>(x), static_cast<uint16_t>(y),
             static_cast<uint16_t>(level_.width), [this](uint16_t cell) {
@@ -580,10 +578,6 @@ bool GameplayOperations::collides(float x, float y) const {
 bool GameplayOperations::monsterCollides(float x, float y) const {
         return solidPixel(x, y) || solidPixel(x + 13.0f, y) ||
                solidPixel(x, y + 15.0f) || solidPixel(x + 13.0f, y + 15.0f);
-    }
-
-bool GameplayOperations::playerOverlaps(const Player& player, float x, float y, float w, float h) const {
-        return rectsOverlap(player.x, player.y, 12.0f, 16.0f, x, y, w, h);
     }
 
 int GameplayOperations::bombTypeIndex(BombType type) const {
@@ -2100,30 +2094,6 @@ void GameplayOperations::damagePlayer(Player& player, int& energy, int& lives, b
         applyPlayerDamage(player, energy, lives, dead, timer, 1, startMarker);
     }
 
-bool GameplayOperations::playerOverlapsTileArea(const Player& player, int tx0, int ty0,
-                                int tx1, int ty1) const {
-        float x = static_cast<float>(tx0 * kTileSize);
-        float y = static_cast<float>(ty0 * kTileSize);
-        float w = static_cast<float>((tx1 - tx0 + 1) * kTileSize);
-        float h = static_cast<float>((ty1 - ty0 + 1) * kTileSize);
-        return playerOverlaps(player, x, y, w, h);
-    }
-
-void GameplayOperations::damagePlayersInTileArea(int tx0, int ty0, int tx1, int ty1) {
-        tx0 = std::clamp(tx0, 0, std::max(0, level_.width - 1));
-        tx1 = std::clamp(tx1, 0, std::max(0, level_.width - 1));
-        ty0 = std::clamp(ty0, 0, std::max(0, level_.height - 1));
-        ty1 = std::clamp(ty1, 0, std::max(0, level_.height - 1));
-        if (tx0 > tx1) std::swap(tx0, tx1);
-        if (ty0 > ty1) std::swap(ty0, ty1);
-        if (playerOverlapsTileArea(player_, tx0, ty0, tx1, ty1)) {
-            queuePlayerDamage(1);
-        }
-        if (playerCount_ > 1 && playerOverlapsTileArea(player2_, tx0, ty0, tx1, ty1)) {
-            queuePlayerDamage(2);
-        }
-    }
-
 void GameplayOperations::beginPlayerDeath(Player& player, int& energy, int& lives, bool& dead,
                           int& timer, uint8_t startMarker) {
         // 30B1..30F5: the death request precedes the tile scan. The HUD
@@ -2329,14 +2299,6 @@ void GameplayOperations::resumePlayer(ReentrySlot slot) {
         actorSlots_.setPlayerBehavior(startMarker - 1, startMarker - 1);
         slot.energy = 100;
         writePlayerHealth(startMarker, slot.energy);
-    }
-
-void GameplayOperations::respawnPlayerAtStart(Player& player, int& energy, uint8_t startMarker) {
-        energy = 100;
-        player.vx = 0.0f;
-        player.vy = 0.0f;
-        player.grounded = false;
-        placePlayerAtStart(player, startMarker);
     }
 
 void GameplayOperations::restartCurrentLevelAfterDeath() {
@@ -2956,23 +2918,6 @@ void GameplayOperations::damageMonster(ActiveMonster& monster, int damage, bool 
         }
         if (monster.hp == 0) {
             enterMonsterDeath(monster, updatedThisTick);
-        }
-    }
-
-bool GameplayOperations::playerOverlapsAnyExplosionTile(const Player& player,
-                                        const std::vector<std::array<int, 2>>& tiles) const {
-        return anyExplosionTile(tiles, [&](float x, float y) {
-            return playerOverlaps(player, x, y, kTileSize, kTileSize);
-        });
-    }
-
-void GameplayOperations::damagePlayersInExplosion(const std::vector<std::array<int, 2>>& tiles) {
-        if (!playerDead_ && playerOverlapsAnyExplosionTile(player_, tiles)) {
-            queuePlayerDamage(1);
-        }
-        if (playerCount_ > 1 && !player2Dead_ &&
-            playerOverlapsAnyExplosionTile(player2_, tiles)) {
-            queuePlayerDamage(2);
         }
     }
 
